@@ -1,5 +1,10 @@
 ---
 import Canvas from "../components/Canvas.astro";
+
+const pageTitle = "Notes";
+const pageDescription = "A visual notes canvas for organizing ideas into connected groups.";
+const pageUrl = "https://notes.darketomaly.com";
+const previewImageUrl = "https://darketomaly.com/darketomaly_profile_picture.png";
 ---
 
 <html lang="en">
@@ -8,7 +13,20 @@ import Canvas from "../components/Canvas.astro";
 		<link rel="icon" type="image/x-icon" href="https://darketomaly.com/favicon.ico" />
 		<meta name="viewport" content="width=device-width" />
 		<meta name="generator" content={Astro.generator} />
-		<title>Notes Canvas</title>
+		<title>{pageTitle}</title>
+		<meta name="description" content={pageDescription} />
+		<link rel="canonical" href={pageUrl} />
+		<meta property="og:type" content="website" />
+		<meta property="og:site_name" content="Darketomaly Notes" />
+		<meta property="og:title" content={pageTitle} />
+		<meta property="og:description" content={pageDescription} />
+		<meta property="og:url" content={pageUrl} />
+		<meta property="og:image" content={previewImageUrl} />
+		<meta property="og:image:alt" content="Darketomaly Notes preview image" />
+		<meta name="twitter:card" content="summary" />
+		<meta name="twitter:title" content={pageTitle} />
+		<meta name="twitter:description" content={pageDescription} />
+		<meta name="twitter:image" content={previewImageUrl} />
 	</head>
 	<body>
 		<Canvas />

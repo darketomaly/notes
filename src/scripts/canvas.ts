@@ -404,6 +404,9 @@ export function initCanvas(): void {
 			});
 			dom.boardBreadcrumbs.appendChild(link);
 		}
+
+		const activeBoardTitle = (currentBoard().title || "Home").trim() || "Home";
+		document.title = `Notes | ${activeBoardTitle}`;
 	}
 
 	function canOpenCanvasMenu(eventTarget: EventTarget | null): boolean {

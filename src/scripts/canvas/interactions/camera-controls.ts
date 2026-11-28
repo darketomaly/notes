@@ -1,0 +1,226 @@
+import { getRelativePoint, type Point } from "../model";
+
+const WHEEL_PAN_EASING = 0.26;
+const WHEEL_PAN_SNAP_DISTANCE = 0.45;
+
+interface CreateCameraControlsOptions {
+	canvas: HTMLElement;
+	itemsLayer: HTMLElement;
+	connectionsCameraLayer: SVGGElement;
+	onTransform?: () => void;
+}
+
+export interface CameraControls {
+	applyTransform: () => void;
+	getViewportPoint: (clientX: number, clientY: number) => Point;
+	viewportToWorldPoint: (point: Point) => Point;
+	worldToViewportPoint: (point: Point) => Point;
+	getWorldPoint: (clientX: number, clientY: number) => Point;
+	getWheelPixelDeltas: (event: WheelEvent) => Point;
+	panBy: (viewportDeltaX: number, viewportDeltaY: number, snapToInteger?: boolean) => void;
+	queueSmoothPan: (viewportDeltaX: number, viewportDeltaY: number) => void;
+	stopWheelPanAnimation: () => void;
+	beginMiddlePan: (pointerId: number, clientX: number, clientY: number) => void;
+	updateMiddlePan: (pointerId: number, clientX: number, clientY: number) => void;
+	endMiddlePan: (pointerId: number) => void;
+	stopMiddlePan: () => void;
+	stopAllPan: () => void;
+	isMiddlePanning: () => boolean;
+}
+
+export function createCameraControls({
+	canvas,
+	itemsLayer,
+	connectionsCameraLayer,
+	onTransform,
+}: CreateCameraControlsOptions): CameraControls {
+	const camera = { x: 0, y: 0, zoom: 1 };
+	let middlePanPointerId: number | null = null;
+	let middlePanLastPoint: Point | null = null;
+	let wheelPanTarget: Point | null = null;
+	let wheelPanAnimationFrame: number | null = null;
+
+	const applyTransform = (): void => {
+		const translateScale = `translate3d(${camera.x}px, ${camera.y}px, 0) scale(${camera.zoom})`;
+		itemsLayer.style.transform = translateScale;
+		connectionsCameraLayer.setAttribute(
+			"transform",
+			`translate(${camera.x} ${camera.y}) scale(${camera.zoom})`,
+		);
+		onTransform?.();
+	};
+
+	const getViewportPoint = (clientX: number, clientY: number): Point =>
+		getRelativePoint(canvas, clientX, clientY);
+
+	const viewportToWorldPoint = (point: Point): Point => ({
+		x: (point.x - camera.x) / camera.zoom,
+		y: (point.y - camera.y) / camera.zoom,
+	});
+
+	const worldToViewportPoint = (point: Point): Point => ({
+		x: point.x * camera.zoom + camera.x,
+		y: point.y * camera.zoom + camera.y,
+	});
+
+	const getWorldPoint = (clientX: number, clientY: number): Point =>
+		viewportToWorldPoint(getViewportPoint(clientX, clientY));
+
+	const stopWheelPanAnimation = (): void => {
+		if (wheelPanAnimationFrame !== null) {
+			cancelAnimationFrame(wheelPanAnimationFrame);
+			wheelPanAnimationFrame = null;
+		}
+		wheelPanTarget = null;
+	};
+
+	const setCameraPosition = (
+		positionX: number,
+		positionY: number,
+		snapToInteger: boolean,
+	): void => {
+		camera.x = snapToInteger ? Math.round(positionX) : positionX;
+		camera.y = snapToInteger ? Math.round(positionY) : positionY;
+		applyTransform();
+	};
+
+	const panBy = (
+		viewportDeltaX: number,
+		viewportDeltaY: number,
+		snapToInteger = camera.zoom === 1,
+	): void => {
+		if (viewportDeltaX === 0 && viewportDeltaY === 0) {
+			return;
+		}
+		setCameraPosition(
+			camera.x + viewportDeltaX,
+			camera.y + viewportDeltaY,
+			snapToInteger,
+		);
+	};
+
+	const scheduleSmoothWheelPan = (): void => {
+		if (wheelPanAnimationFrame !== null) {
+			return;
+		}
+
+		const step = () => {
+			if (!wheelPanTarget) {
+				wheelPanAnimationFrame = null;
+				return;
+			}
+
+			const remainingX = wheelPanTarget.x - camera.x;
+			const remainingY = wheelPanTarget.y - camera.y;
+			if (
+				Math.abs(remainingX) <= WHEEL_PAN_SNAP_DISTANCE &&
+				Math.abs(remainingY) <= WHEEL_PAN_SNAP_DISTANCE
+			) {
+				setCameraPosition(wheelPanTarget.x, wheelPanTarget.y, camera.zoom === 1);
+				wheelPanTarget = null;
+				wheelPanAnimationFrame = null;
+				return;
+			}
+
+			panBy(
+				remainingX * WHEEL_PAN_EASING,
+				remainingY * WHEEL_PAN_EASING,
+				false,
+			);
+			wheelPanAnimationFrame = requestAnimationFrame(step);
+		};
+
+		wheelPanAnimationFrame = requestAnimationFrame(step);
+	};
+
+	const queueSmoothPan = (viewportDeltaX: number, viewportDeltaY: number): void => {
+		if (viewportDeltaX === 0 && viewportDeltaY === 0) {
+			return;
+		}
+
+		if (!wheelPanTarget) {
+			wheelPanTarget = { x: camera.x, y: camera.y };
+		}
+		wheelPanTarget.x += viewportDeltaX;
+		wheelPanTarget.y += viewportDeltaY;
+		scheduleSmoothWheelPan();
+	};
+
+	const getWheelPixelDeltas = (event: WheelEvent): Point => {
+		if (event.deltaMode === WheelEvent.DOM_DELTA_PIXEL) {
+			return { x: event.deltaX, y: event.deltaY };
+		}
+		if (event.deltaMode === WheelEvent.DOM_DELTA_LINE) {
+			const lineHeight = 16;
+			return { x: event.deltaX * lineHeight, y: event.deltaY * lineHeight };
+		}
+		return {
+			x: event.deltaX * canvas.clientWidth,
+			y: event.deltaY * canvas.clientHeight,
+		};
+	};
+
+	const beginMiddlePan = (pointerId: number, clientX: number, clientY: number): void => {
+		middlePanPointerId = pointerId;
+		middlePanLastPoint = getViewportPoint(clientX, clientY);
+		canvas.classList.add("is-middle-panning");
+	};
+
+	const updateMiddlePan = (pointerId: number, clientX: number, clientY: number): void => {
+		if (middlePanPointerId === null || middlePanLastPoint === null) {
+			return;
+		}
+		if (pointerId !== middlePanPointerId) {
+			return;
+		}
+
+		const nextPoint = getViewportPoint(clientX, clientY);
+		const viewportDeltaX = nextPoint.x - middlePanLastPoint.x;
+		const viewportDeltaY = nextPoint.y - middlePanLastPoint.y;
+		if (viewportDeltaX === 0 && viewportDeltaY === 0) {
+			middlePanLastPoint = nextPoint;
+			return;
+		}
+
+		panBy(viewportDeltaX, viewportDeltaY);
+		middlePanLastPoint = nextPoint;
+	};
+
+	const stopMiddlePan = (): void => {
+		if (middlePanPointerId === null) {
+			return;
+		}
+		middlePanPointerId = null;
+		middlePanLastPoint = null;
+		canvas.classList.remove("is-middle-panning");
+	};
+
+	const endMiddlePan = (pointerId: number): void => {
+		if (middlePanPointerId === pointerId) {
+			stopMiddlePan();
+		}
+	};
+
+	const stopAllPan = (): void => {
+		stopMiddlePan();
+		stopWheelPanAnimation();
+	};
+
+	return {
+		applyTransform,
+		getViewportPoint,
+		viewportToWorldPoint,
+		worldToViewportPoint,
+		getWorldPoint,
+		getWheelPixelDeltas,
+		panBy,
+		queueSmoothPan,
+		stopWheelPanAnimation,
+		beginMiddlePan,
+		updateMiddlePan,
+		endMiddlePan,
+		stopMiddlePan,
+		stopAllPan,
+		isMiddlePanning: () => middlePanPointerId !== null,
+	};
+}

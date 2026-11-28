@@ -12,7 +12,6 @@ import {
 	createBoard,
 	createId,
 	getItemFallbackSize,
-	getRelativePoint,
 	type Board,
 	type CanvasItem,
 	type Connection,
@@ -51,15 +50,11 @@ import {
 	refreshImageResizeHandleContrast,
 } from "./canvas/items/image";
 import { createCanvasContextMenu } from "./canvas/context-menu";
+import { createCameraControls } from "./canvas/interactions/camera-controls";
+import { createSelectionControls } from "./canvas/interactions/selection-controls";
 
 interface ConnectionDraft {
 	fixedItemId: string;
-}
-
-interface CameraState {
-	x: number;
-	y: number;
-	zoom: number;
 }
 
 interface DomRefs {
@@ -184,171 +179,51 @@ export function initCanvas(): void {
 	let connectionPreviewMousePoint: Point | null = null;
 	let activeRichEditor: HTMLElement | null = null;
 	let activeRichNote: NoteItem | null = null;
-	const selectedItemIds = new Set<string>();
-	const marqueeBox = document.createElement("div");
-	marqueeBox.className = "selection-marquee";
-	marqueeBox.hidden = true;
-	dom.canvas.appendChild(marqueeBox);
-	const snapGuideVertical = document.createElement("div");
-	snapGuideVertical.className = "snap-guide snap-guide-vertical";
-	snapGuideVertical.hidden = true;
-	dom.canvas.appendChild(snapGuideVertical);
-	const snapGuideHorizontal = document.createElement("div");
-	snapGuideHorizontal.className = "snap-guide snap-guide-horizontal";
-	snapGuideHorizontal.hidden = true;
-	dom.canvas.appendChild(snapGuideHorizontal);
-	let marqueeStartPoint: Point | null = null;
-	let marqueeCurrentPoint: Point | null = null;
+	const selectionControls = createSelectionControls({ canvas: dom.canvas });
+	const selectedItemIds = selectionControls.selectedItemIds;
 	let suppressNextCanvasClick = false;
 	let activeDropTargetOrganizerId: string | null = null;
-	const camera: CameraState = { x: 0, y: 0, zoom: 1 };
-	let middlePanPointerId: number | null = null;
-	let middlePanLastPoint: Point | null = null;
-	let wheelPanTarget: Point | null = null;
-	let wheelPanAnimationFrame: number | null = null;
-	const WHEEL_PAN_EASING = 0.26;
-	const WHEEL_PAN_SNAP_DISTANCE = 0.45;
+	const cameraControls = createCameraControls({
+		canvas: dom.canvas,
+		itemsLayer: dom.itemsLayer,
+		connectionsCameraLayer: dom.connectionsCameraLayer,
+		onTransform: () => {
+			if (activeRichEditor && !dom.textToolbar.hidden) {
+				positionTextToolbar(activeRichEditor);
+			}
+		},
+	});
 
 	function applyCameraTransform(): void {
-		const translateScale = `translate3d(${camera.x}px, ${camera.y}px, 0) scale(${camera.zoom})`;
-		dom.itemsLayer.style.transform = translateScale;
-		dom.connectionsCameraLayer.setAttribute(
-			"transform",
-			`translate(${camera.x} ${camera.y}) scale(${camera.zoom})`,
-		);
-		if (activeRichEditor && !dom.textToolbar.hidden) {
-			positionTextToolbar(activeRichEditor);
-		}
+		cameraControls.applyTransform();
 	}
 
 	function getViewportPoint(clientX: number, clientY: number): Point {
-		return getRelativePoint(dom.canvas, clientX, clientY);
+		return cameraControls.getViewportPoint(clientX, clientY);
 	}
 
 	function viewportToWorldPoint(point: Point): Point {
-		return {
-			x: (point.x - camera.x) / camera.zoom,
-			y: (point.y - camera.y) / camera.zoom,
-		};
+		return cameraControls.viewportToWorldPoint(point);
 	}
 
 	function worldToViewportPoint(point: Point): Point {
-		return {
-			x: point.x * camera.zoom + camera.x,
-			y: point.y * camera.zoom + camera.y,
-		};
+		return cameraControls.worldToViewportPoint(point);
 	}
 
 	function getWorldPoint(clientX: number, clientY: number): Point {
-		return viewportToWorldPoint(getViewportPoint(clientX, clientY));
-	}
-
-	function stopMiddleMousePan(): void {
-		if (middlePanPointerId === null) {
-			return;
-		}
-		middlePanPointerId = null;
-		middlePanLastPoint = null;
-		dom.canvas.classList.remove("is-middle-panning");
+		return cameraControls.getWorldPoint(clientX, clientY);
 	}
 
 	function stopWheelPanAnimation(): void {
-		if (wheelPanAnimationFrame !== null) {
-			cancelAnimationFrame(wheelPanAnimationFrame);
-			wheelPanAnimationFrame = null;
-		}
-		wheelPanTarget = null;
-	}
-
-	function setCameraPosition(
-		positionX: number,
-		positionY: number,
-		snapToInteger: boolean,
-	): void {
-		camera.x = snapToInteger ? Math.round(positionX) : positionX;
-		camera.y = snapToInteger ? Math.round(positionY) : positionY;
-		applyCameraTransform();
-	}
-
-	function panCameraBy(
-		viewportDeltaX: number,
-		viewportDeltaY: number,
-		snapToInteger = camera.zoom === 1,
-	): void {
-		if (viewportDeltaX === 0 && viewportDeltaY === 0) {
-			return;
-		}
-
-		setCameraPosition(
-			camera.x + viewportDeltaX,
-			camera.y + viewportDeltaY,
-			snapToInteger,
-		);
-	}
-
-	function scheduleSmoothWheelPan(): void {
-		if (wheelPanAnimationFrame !== null) {
-			return;
-		}
-
-		const step = () => {
-			if (!wheelPanTarget) {
-				wheelPanAnimationFrame = null;
-				return;
-			}
-
-			const remainingX = wheelPanTarget.x - camera.x;
-			const remainingY = wheelPanTarget.y - camera.y;
-			if (
-				Math.abs(remainingX) <= WHEEL_PAN_SNAP_DISTANCE &&
-				Math.abs(remainingY) <= WHEEL_PAN_SNAP_DISTANCE
-			) {
-				setCameraPosition(
-					wheelPanTarget.x,
-					wheelPanTarget.y,
-					camera.zoom === 1,
-				);
-				wheelPanTarget = null;
-				wheelPanAnimationFrame = null;
-				return;
-			}
-
-			panCameraBy(
-				remainingX * WHEEL_PAN_EASING,
-				remainingY * WHEEL_PAN_EASING,
-				false,
-			);
-			wheelPanAnimationFrame = requestAnimationFrame(step);
-		};
-
-		wheelPanAnimationFrame = requestAnimationFrame(step);
+		cameraControls.stopWheelPanAnimation();
 	}
 
 	function queueSmoothWheelPan(viewportDeltaX: number, viewportDeltaY: number): void {
-		if (viewportDeltaX === 0 && viewportDeltaY === 0) {
-			return;
-		}
-
-		if (!wheelPanTarget) {
-			wheelPanTarget = { x: camera.x, y: camera.y };
-		}
-		wheelPanTarget.x += viewportDeltaX;
-		wheelPanTarget.y += viewportDeltaY;
-		scheduleSmoothWheelPan();
+		cameraControls.queueSmoothPan(viewportDeltaX, viewportDeltaY);
 	}
 
 	function getWheelPixelDeltas(event: WheelEvent): Point {
-		if (event.deltaMode === WheelEvent.DOM_DELTA_PIXEL) {
-			return { x: event.deltaX, y: event.deltaY };
-		}
-		if (event.deltaMode === WheelEvent.DOM_DELTA_LINE) {
-			const lineHeight = 16;
-			return { x: event.deltaX * lineHeight, y: event.deltaY * lineHeight };
-		}
-		return {
-			x: event.deltaX * dom.canvas.clientWidth,
-			y: event.deltaY * dom.canvas.clientHeight,
-		};
+		return cameraControls.getWheelPixelDeltas(event);
 	}
 
 	function currentBoard(): Board {
@@ -788,116 +663,27 @@ export function initCanvas(): void {
 	}
 
 	function refreshSelectedItemUI(): void {
-		for (const [id, element] of itemElements.entries()) {
-			element.classList.toggle("is-selected", selectedItemIds.has(id));
-		}
+		selectionControls.refreshSelectedItemUI(itemElements);
 	}
 
 	function setSingleSelectedItem(id: string | null): void {
-		selectedItemIds.clear();
-		if (id) {
-			selectedItemIds.add(id);
-		}
-		refreshSelectedItemUI();
+		selectionControls.setSingleSelectedItem(itemElements, id);
 	}
 
 	function setSelectedItems(ids: Set<string>): void {
-		selectedItemIds.clear();
-		for (const id of ids) {
-			selectedItemIds.add(id);
-		}
-		refreshSelectedItemUI();
-	}
-
-	function getMarqueeBounds(from: Point, to: Point): {
-		left: number;
-		top: number;
-		right: number;
-		bottom: number;
-	} {
-		return {
-			left: Math.min(from.x, to.x),
-			top: Math.min(from.y, to.y),
-			right: Math.max(from.x, to.x),
-			bottom: Math.max(from.y, to.y),
-		};
-	}
-
-	function updateMarqueeVisual(): void {
-		if (!marqueeStartPoint || !marqueeCurrentPoint) {
-			marqueeBox.hidden = true;
-			return;
-		}
-
-		const bounds = getMarqueeBounds(marqueeStartPoint, marqueeCurrentPoint);
-		marqueeBox.hidden = false;
-		marqueeBox.style.left = `${bounds.left}px`;
-		marqueeBox.style.top = `${bounds.top}px`;
-		marqueeBox.style.width = `${Math.max(1, bounds.right - bounds.left)}px`;
-		marqueeBox.style.height = `${Math.max(1, bounds.bottom - bounds.top)}px`;
-	}
-
-	function updateMarqueeSelection(): void {
-		if (!marqueeStartPoint || !marqueeCurrentPoint) {
-			return;
-		}
-
-		const bounds = getMarqueeBounds(marqueeStartPoint, marqueeCurrentPoint);
-		const worldTopLeft = viewportToWorldPoint({ x: bounds.left, y: bounds.top });
-		const worldBottomRight = viewportToWorldPoint({ x: bounds.right, y: bounds.bottom });
-		const worldBounds = {
-			left: Math.min(worldTopLeft.x, worldBottomRight.x),
-			top: Math.min(worldTopLeft.y, worldBottomRight.y),
-			right: Math.max(worldTopLeft.x, worldBottomRight.x),
-			bottom: Math.max(worldTopLeft.y, worldBottomRight.y),
-		};
-		const nextSelected = new Set<string>();
-
-		for (const [id, element] of itemElements.entries()) {
-			const left = element.offsetLeft;
-			const top = element.offsetTop;
-			const right = left + element.offsetWidth;
-			const bottom = top + element.offsetHeight;
-			const intersects =
-				right >= worldBounds.left &&
-				left <= worldBounds.right &&
-				bottom >= worldBounds.top &&
-				top <= worldBounds.bottom;
-			if (intersects) {
-				nextSelected.add(id);
-			}
-		}
-
-		setSelectedItems(nextSelected);
+		selectionControls.setSelectedItems(itemElements, ids);
 	}
 
 	function stopMarqueeSelection(): void {
-		marqueeStartPoint = null;
-		marqueeCurrentPoint = null;
-		marqueeBox.hidden = true;
+		selectionControls.stopMarqueeSelection();
 	}
 
 	function hideSnapGuides(): void {
-		snapGuideVertical.hidden = true;
-		snapGuideHorizontal.hidden = true;
+		selectionControls.hideSnapGuides();
 	}
 
 	function showSnapGuides(x: number | null, y: number | null): void {
-		if (x === null) {
-			snapGuideVertical.hidden = true;
-		} else {
-			const viewportPoint = worldToViewportPoint({ x, y: 0 });
-			snapGuideVertical.hidden = false;
-			snapGuideVertical.style.left = `${viewportPoint.x}px`;
-		}
-
-		if (y === null) {
-			snapGuideHorizontal.hidden = true;
-		} else {
-			const viewportPoint = worldToViewportPoint({ x: 0, y });
-			snapGuideHorizontal.hidden = false;
-			snapGuideHorizontal.style.top = `${viewportPoint.y}px`;
-		}
+		selectionControls.showSnapGuides(x, y, worldToViewportPoint);
 	}
 
 	function setActiveDropTargetOrganizer(organizerId: string | null): void {
@@ -1326,8 +1112,16 @@ export function initCanvas(): void {
 						return;
 					}
 
-					let appliedDx = event.dx / camera.zoom;
-					let appliedDy = event.dy / camera.zoom;
+					const worldDelta = {
+						x:
+							viewportToWorldPoint({ x: event.dx, y: event.dy }).x -
+							viewportToWorldPoint({ x: 0, y: 0 }).x,
+						y:
+							viewportToWorldPoint({ x: event.dx, y: event.dy }).y -
+							viewportToWorldPoint({ x: 0, y: 0 }).y,
+					};
+					let appliedDx = worldDelta.x;
+					let appliedDy = worldDelta.y;
 
 					const draggedItems: Array<{ data: CanvasItem; element: HTMLElement }> = [];
 					for (const id of draggedIds) {
@@ -1793,9 +1587,7 @@ export function initCanvas(): void {
 
 		event.preventDefault();
 		stopWheelPanAnimation();
-		middlePanPointerId = event.pointerId;
-		middlePanLastPoint = getViewportPoint(event.clientX, event.clientY);
-		dom.canvas.classList.add("is-middle-panning");
+		cameraControls.beginMiddlePan(event.pointerId, event.clientX, event.clientY);
 		closeContextMenu();
 		hideSnapGuides();
 		setActiveDropTargetOrganizer(null);
@@ -1804,40 +1596,19 @@ export function initCanvas(): void {
 	});
 
 	document.addEventListener("pointermove", (event) => {
-		if (middlePanPointerId === null || middlePanLastPoint === null) {
-			return;
-		}
-		if (event.pointerId !== middlePanPointerId) {
-			return;
-		}
-
-		const nextPoint = getViewportPoint(event.clientX, event.clientY);
-		const viewportDeltaX = nextPoint.x - middlePanLastPoint.x;
-		const viewportDeltaY = nextPoint.y - middlePanLastPoint.y;
-		if (viewportDeltaX === 0 && viewportDeltaY === 0) {
-			middlePanLastPoint = nextPoint;
-			return;
-		}
-
-		panCameraBy(viewportDeltaX, viewportDeltaY);
-		middlePanLastPoint = nextPoint;
+		cameraControls.updateMiddlePan(event.pointerId, event.clientX, event.clientY);
 	});
 
 	document.addEventListener("pointerup", (event) => {
-		if (event.pointerId === middlePanPointerId) {
-			stopMiddleMousePan();
-		}
+		cameraControls.endMiddlePan(event.pointerId);
 	});
 
 	document.addEventListener("pointercancel", (event) => {
-		if (event.pointerId === middlePanPointerId) {
-			stopMiddleMousePan();
-		}
+		cameraControls.endMiddlePan(event.pointerId);
 	});
 
 	window.addEventListener("blur", () => {
-		stopMiddleMousePan();
-		stopWheelPanAnimation();
+		cameraControls.stopAllPan();
 	});
 
 	dom.canvas.addEventListener(
@@ -1874,7 +1645,7 @@ export function initCanvas(): void {
 			if (panDeltaX === 0 && panDeltaY === 0) {
 				return;
 			}
-			if (middlePanPointerId !== null) {
+			if (cameraControls.isMiddlePanning()) {
 				return;
 			}
 
@@ -1999,7 +1770,7 @@ export function initCanvas(): void {
 		const target = event.target instanceof Element ? event.target : null;
 		if (
 			!target ||
-			middlePanPointerId !== null ||
+			cameraControls.isMiddlePanning() ||
 			target.closest(".item") ||
 			target.closest("#context-menu") ||
 			target.closest("#text-toolbar") ||
@@ -2009,28 +1780,29 @@ export function initCanvas(): void {
 			return;
 		}
 
-		marqueeStartPoint = getViewportPoint(event.clientX, event.clientY);
-		marqueeCurrentPoint = marqueeStartPoint;
-		updateMarqueeVisual();
-		setSelectedItems(new Set<string>());
+		selectionControls.startMarqueeSelection(
+			getViewportPoint(event.clientX, event.clientY),
+			itemElements,
+		);
 	});
 
 	document.addEventListener("pointermove", (event) => {
-		if (!marqueeStartPoint) {
+		if (!selectionControls.hasActiveMarqueeSelection()) {
 			return;
 		}
 
-		marqueeCurrentPoint = getViewportPoint(event.clientX, event.clientY);
-		updateMarqueeVisual();
-		updateMarqueeSelection();
+		selectionControls.updateMarqueeSelection(
+			getViewportPoint(event.clientX, event.clientY),
+			itemElements,
+			viewportToWorldPoint,
+		);
 	});
 
 	document.addEventListener("pointerup", () => {
-		if (!marqueeStartPoint) {
-			return;
+		const hadMarqueeSelection = selectionControls.stopMarqueeSelection();
+		if (hadMarqueeSelection) {
+			suppressNextCanvasClick = true;
 		}
-		suppressNextCanvasClick = true;
-		stopMarqueeSelection();
 	});
 
 	dom.createNoteAction.addEventListener("click", () => {

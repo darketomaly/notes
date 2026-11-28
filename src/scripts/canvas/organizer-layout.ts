@@ -81,11 +81,7 @@ export function layoutOrganizerItems({
 	}
 
 	const bounds = getOrganizerBodyBounds(organizer, headerHeight);
-	const availableBodyWidth = Math.max(1, organizer.width - ORGANIZER_BODY_INSET * 2);
-	const bodyRight = bounds.left + availableBodyWidth;
-	let cursorX = bounds.left;
 	let cursorY = bounds.top;
-	let rowHeight = 0;
 	let usedRight = bounds.left;
 	let usedBottom = bounds.top;
 
@@ -100,13 +96,7 @@ export function layoutOrganizerItems({
 		const itemWidth = element?.offsetWidth ?? fallbackSize.width;
 		const itemHeight = element?.offsetHeight ?? fallbackSize.height;
 
-		if (cursorX > bounds.left && cursorX + itemWidth > bodyRight) {
-			cursorX = bounds.left;
-			cursorY += rowHeight + ORGANIZER_GRID_SIZE;
-			rowHeight = 0;
-		}
-
-		contained.x = cursorX;
+		contained.x = bounds.left;
 		contained.y = cursorY;
 
 		if (element) {
@@ -116,8 +106,7 @@ export function layoutOrganizerItems({
 		usedRight = Math.max(usedRight, contained.x + itemWidth);
 		usedBottom = Math.max(usedBottom, contained.y + itemHeight);
 
-		cursorX = contained.x + itemWidth + ORGANIZER_GRID_SIZE;
-		rowHeight = Math.max(rowHeight, itemHeight);
+		cursorY = contained.y + itemHeight + ORGANIZER_GRID_SIZE;
 	}
 
 	const requiredWidth = Math.max(
@@ -137,6 +126,39 @@ export function layoutOrganizerItems({
 			organizerElement.style.height = `${organizer.height}px`;
 		}
 	}
+}
+
+export function moveContainedItemToOrganizerEnd({
+	board,
+	organizerId,
+	itemId,
+}: {
+	board: Board;
+	organizerId: string;
+	itemId: string;
+}): void {
+	const sourceIndex = board.items.findIndex(
+		(candidate) => isContainableItem(candidate) && candidate.id === itemId,
+	);
+	if (sourceIndex === -1) {
+		return;
+	}
+
+	const item = board.items[sourceIndex];
+	if (!isContainableItem(item) || item.parentOrganizerId !== organizerId) {
+		return;
+	}
+
+	board.items.splice(sourceIndex, 1);
+	let insertIndex = board.items.length;
+	for (let index = board.items.length - 1; index >= 0; index -= 1) {
+		const candidate = board.items[index];
+		if (isContainableItem(candidate) && candidate.parentOrganizerId === organizerId) {
+			insertIndex = index + 1;
+			break;
+		}
+	}
+	board.items.splice(insertIndex, 0, item);
 }
 
 export function reorderContainedItemInOrganizer({

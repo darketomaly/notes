@@ -25,6 +25,7 @@ import {
 	getOrganizerBodyBounds as getOrganizerBodyBoundsImpl,
 	isContainableItem,
 	layoutOrganizerItems as layoutOrganizerItemsImpl,
+	moveContainedItemToOrganizerEnd,
 	resolveOrganizerForPoint as resolveOrganizerForPointImpl,
 } from "./canvas/organizer-layout";
 import {
@@ -924,16 +925,18 @@ export function initCanvas(): void {
 				},
 				end(event) {
 					const pointerWorld = getDragEventWorldPoint(event as DragPointerLikeEvent);
+					const board = currentBoard();
 					const affectedOrganizerIds = new Set<string>();
 					for (const movedId of draggedIds) {
-						const movedItem = currentBoard().items.find((candidate) => candidate.id === movedId);
+						const movedItem = board.items.find((candidate) => candidate.id === movedId);
 						const movedElement = itemElements.get(movedId);
 						if (!movedItem || !movedElement || !isContainableItem(movedItem)) {
 							continue;
 						}
 
-						if (movedItem.parentOrganizerId) {
-							affectedOrganizerIds.add(movedItem.parentOrganizerId);
+						const previousOrganizerId = movedItem.parentOrganizerId;
+						if (previousOrganizerId) {
+							affectedOrganizerIds.add(previousOrganizerId);
 						}
 						const organizer =
 							pointerWorld && movedItem.id === item.id
@@ -941,8 +944,15 @@ export function initCanvas(): void {
 								: resolveOrganizerForDroppedItem(movedItem, movedElement);
 						if (organizer) {
 							movedItem.parentOrganizerId = organizer.id;
+							if (previousOrganizerId !== organizer.id) {
+								moveContainedItemToOrganizerEnd({
+									board,
+									organizerId: organizer.id,
+									itemId: movedItem.id,
+								});
+							}
 							affectedOrganizerIds.add(organizer.id);
-						} else if (movedItem.parentOrganizerId) {
+						} else if (previousOrganizerId) {
 							delete movedItem.parentOrganizerId;
 						}
 					}

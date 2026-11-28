@@ -52,6 +52,7 @@ import {
 import { createCanvasContextMenu } from "./canvas/context-menu";
 import { createCameraControls } from "./canvas/interactions/camera-controls";
 import { createSelectionControls } from "./canvas/interactions/selection-controls";
+import { createTextToolbarController } from "./canvas/text-toolbar";
 
 interface ConnectionDraft {
 	fixedItemId: string;
@@ -177,21 +178,20 @@ export function initCanvas(): void {
 	const itemElements = new Map<string, HTMLElement>();
 	let connectionDraft: ConnectionDraft | null = null;
 	let connectionPreviewMousePoint: Point | null = null;
-	let activeRichEditor: HTMLElement | null = null;
-	let activeRichNote: NoteItem | null = null;
 	const selectionControls = createSelectionControls({ canvas: dom.canvas });
 	const selectedItemIds = selectionControls.selectedItemIds;
 	let suppressNextCanvasClick = false;
 	let activeDropTargetOrganizerId: string | null = null;
+	const textToolbarController = createTextToolbarController({
+		canvas: dom.canvas,
+		textToolbar: dom.textToolbar,
+		boldAction: dom.boldAction,
+	});
 	const cameraControls = createCameraControls({
 		canvas: dom.canvas,
 		itemsLayer: dom.itemsLayer,
 		connectionsCameraLayer: dom.connectionsCameraLayer,
-		onTransform: () => {
-			if (activeRichEditor && !dom.textToolbar.hidden) {
-				positionTextToolbar(activeRichEditor);
-			}
-		},
+		onTransform: () => textToolbarController.repositionActive(),
 	});
 
 	function applyCameraTransform(): void {
@@ -440,141 +440,31 @@ export function initCanvas(): void {
 	}
 
 	function hideTextToolbar(): void {
-		dom.textToolbar.hidden = true;
-		activeRichEditor = null;
-		activeRichNote = null;
-		dom.boldAction.classList.remove("is-active");
-	}
-
-	function isSelectionInsideEditor(editor: HTMLElement): boolean {
-		const selection = window.getSelection();
-		if (!selection || selection.rangeCount === 0) {
-			return false;
-		}
-
-		const range = selection.getRangeAt(0);
-		const startNode = range.startContainer;
-		const endNode = range.endContainer;
-		return editor.contains(startNode) && editor.contains(endNode);
+		textToolbarController.hide();
 	}
 
 	function positionTextToolbar(editor: HTMLElement): void {
-		const canvasRect = dom.canvas.getBoundingClientRect();
-		const editorRect = editor.getBoundingClientRect();
-		const left = editorRect.left - canvasRect.left + editorRect.width / 2;
-		const top = editorRect.top - canvasRect.top - 18;
-		dom.textToolbar.style.left = `${left}px`;
-		dom.textToolbar.style.top = `${top}px`;
+		textToolbarController.positionToolbar(editor);
 	}
 
 	function refreshBoldButtonState(): void {
-		if (!activeRichEditor || !isSelectionInsideEditor(activeRichEditor)) {
-			dom.boldAction.classList.remove("is-active");
-			return;
-		}
-		const isBold = document.queryCommandState("bold");
-		dom.boldAction.classList.toggle("is-active", Boolean(isBold));
-	}
-
-	function hasTextSelectionInEditor(editor: HTMLElement): boolean {
-		const selection = window.getSelection();
-		if (!selection || selection.rangeCount === 0) {
-			return false;
-		}
-
-		const range = selection.getRangeAt(0);
-		return !range.collapsed && editor.contains(range.commonAncestorContainer);
-	}
-
-	function isCaretInsideTextNode(editor: HTMLElement): boolean {
-		const selection = window.getSelection();
-		if (!selection || selection.rangeCount === 0) {
-			return false;
-		}
-
-		const range = selection.getRangeAt(0);
-		if (!range.collapsed) {
-			return false;
-		}
-
-		const startNode = range.startContainer;
-		return (
-			startNode.nodeType === Node.TEXT_NODE &&
-			editor.contains(startNode) &&
-			Boolean(startNode.textContent)
-		);
+		textToolbarController.refreshBoldButtonState();
 	}
 
 	function syncEditorTypingBold(desiredBold: boolean): void {
-		if (!activeRichEditor) {
-			return;
-		}
-		if (!isSelectionInsideEditor(activeRichEditor)) {
-			return;
-		}
-		if (isCaretInsideTextNode(activeRichEditor)) {
-			refreshBoldButtonState();
-			return;
-		}
-		const current = Boolean(document.queryCommandState("bold"));
-		if (current !== desiredBold) {
-			document.execCommand("bold");
-		}
-		refreshBoldButtonState();
+		textToolbarController.syncEditorTypingBold(desiredBold);
 	}
 
 	function showTextToolbarFor(editor: HTMLElement, note: NoteItem): void {
-		activeRichEditor = editor;
-		activeRichNote = note;
-		positionTextToolbar(editor);
-		dom.textToolbar.hidden = false;
-		refreshBoldButtonState();
+		textToolbarController.showFor(editor, note);
 	}
 
 	function placeCaretNearPoint(editor: HTMLElement, clientX: number, clientY: number): void {
-		const selection = window.getSelection();
-		if (!selection) {
-			return;
-		}
-
-		const caretDocument = document as Document & {
-			caretRangeFromPoint?: (x: number, y: number) => Range | null;
-			caretPositionFromPoint?: (
-				x: number,
-				y: number,
-			) => { offsetNode: Node; offset: number } | null;
-		};
-
-		let range: Range | null = null;
-		if (typeof caretDocument.caretRangeFromPoint === "function") {
-			range = caretDocument.caretRangeFromPoint(clientX, clientY);
-		} else if (typeof caretDocument.caretPositionFromPoint === "function") {
-			const caretPosition = caretDocument.caretPositionFromPoint(clientX, clientY);
-			if (caretPosition) {
-				range = document.createRange();
-				range.setStart(caretPosition.offsetNode, caretPosition.offset);
-				range.collapse(true);
-			}
-		}
-
-		if (range && editor.contains(range.startContainer)) {
-			selection.removeAllRanges();
-			selection.addRange(range);
-			return;
-		}
-
-		const fallbackRange = document.createRange();
-		fallbackRange.selectNodeContents(editor);
-		fallbackRange.collapse(false);
-		selection.removeAllRanges();
-		selection.addRange(fallbackRange);
+		textToolbarController.placeCaretNearPoint(editor, clientX, clientY);
 	}
 
 	function normalizeRichEditorContent(editor: HTMLElement): void {
-		const text = editor.textContent ?? "";
-		if (!text.trim()) {
-			editor.innerHTML = "";
-		}
+		textToolbarController.normalizeRichEditorContent(editor);
 	}
 
 	function getSnapTargetCenters(item: CanvasItem, excludedItemIds: Set<string>): Point[] {
@@ -1625,7 +1515,7 @@ export function initCanvas(): void {
 			) {
 				return;
 			}
-			if (target instanceof Node && activeRichEditor?.contains(target)) {
+			if (textToolbarController.isTargetInsideActiveEditor(target)) {
 				return;
 			}
 			if (isActiveEditableTarget(target)) {
@@ -2019,45 +1909,20 @@ export function initCanvas(): void {
 	});
 
 	dom.boldAction.addEventListener("mousedown", (event) => {
-		event.preventDefault();
+		textToolbarController.handleBoldMouseDown(event);
 	});
 
 	dom.boldAction.addEventListener("click", (event) => {
-		event.preventDefault();
-		event.stopPropagation();
-		if (!activeRichEditor || !activeRichNote) {
-			return;
-		}
-		activeRichEditor.focus();
-		const hasSelectedText = hasTextSelectionInEditor(activeRichEditor);
-		document.execCommand("bold");
-		activeRichEditor.dispatchEvent(new Event("input", { bubbles: true }));
-		if (!hasSelectedText) {
-			activeRichNote.typingBold = Boolean(document.queryCommandState("bold"));
-		}
-		refreshBoldButtonState();
+		textToolbarController.handleBoldClick(event);
 	});
 
 	document.addEventListener("selectionchange", () => {
-		if (!activeRichEditor) {
-			return;
-		}
-		refreshBoldButtonState();
+		textToolbarController.handleSelectionChange();
 	});
 
 	document.addEventListener("pointerdown", (event) => {
 		const target = event.target;
-		if (activeRichEditor) {
-			const clickedInsideToolbar =
-				target instanceof HTMLElement && target.closest("#text-toolbar");
-			const clickedInsideEditor =
-				target instanceof Node && activeRichEditor.contains(target);
-
-			if (!clickedInsideToolbar && !clickedInsideEditor) {
-				activeRichEditor.blur();
-				hideTextToolbar();
-			}
-		}
+		textToolbarController.handleDocumentPointerDown(target);
 
 		if (
 			connectionDraft &&
@@ -2087,8 +1952,8 @@ export function initCanvas(): void {
 
 	hotkeys("esc", { element: document }, (event) => {
 		event.preventDefault();
-		if (activeRichEditor) {
-			activeRichEditor.blur();
+		if (textToolbarController.hasActiveEditor()) {
+			textToolbarController.blurActiveEditor();
 		}
 		closeContextMenu();
 		clearConnectionPreview();
@@ -2097,7 +1962,7 @@ export function initCanvas(): void {
 	});
 
 	hotkeys("f2", { element: document }, (event) => {
-		if (activeRichEditor || isActiveEditableTarget(event.target)) {
+		if (textToolbarController.hasActiveEditor() || isActiveEditableTarget(event.target)) {
 			return;
 		}
 		if (selectedItemIds.size !== 1) {
@@ -2124,7 +1989,7 @@ export function initCanvas(): void {
 	hotkeys("ctrl+d,command+d", { element: document }, (event) => {
 		event.preventDefault();
 		if (
-			activeRichEditor ||
+			textToolbarController.hasActiveEditor() ||
 			isActiveEditableTarget(event.target) ||
 			selectedItemIds.size === 0
 		) {
@@ -2136,7 +2001,7 @@ export function initCanvas(): void {
 	});
 
 	hotkeys("del", { element: document }, (event) => {
-		if (activeRichEditor || isActiveEditableTarget(event.target)) {
+		if (textToolbarController.hasActiveEditor() || isActiveEditableTarget(event.target)) {
 			return;
 		}
 		if (selectedItemIds.size === 0) {

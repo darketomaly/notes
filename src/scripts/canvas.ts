@@ -26,7 +26,7 @@ import {
 	isContainableItem,
 	layoutOrganizerItems as layoutOrganizerItemsImpl,
 	resolveOrganizerForPoint as resolveOrganizerForPointImpl,
-} from "./canvas/organizer";
+} from "./canvas/organizer-layout";
 import {
 	getClosestEdgeAnchor,
 	getElementCenter,

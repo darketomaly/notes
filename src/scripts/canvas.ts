@@ -1,11 +1,8 @@
 import interact from "interactjs";
 import hotkeys from "hotkeys-js";
 import {
-	CONTEXT_MENU_HEIGHT,
 	CONTEXT_MENU_WIDTH,
 	DRAG_SNAP_DISTANCE,
-	EDGE_PADDING,
-	GROUP_HEIGHT,
 	GROUP_WIDTH,
 	NOTE_HEIGHT,
 	NOTE_WIDTH,
@@ -60,8 +57,15 @@ interface ConnectionDraft {
 	fixedItemId: string;
 }
 
+interface CameraState {
+	x: number;
+	y: number;
+	zoom: number;
+}
+
 interface DomRefs {
 	canvas: HTMLElement;
+	itemsLayer: HTMLElement;
 	contextMenu: HTMLElement;
 	createNoteAction: HTMLButtonElement;
 	createGroupAction: HTMLButtonElement;
@@ -79,6 +83,7 @@ interface DomRefs {
 	duplicateSelectionAction: HTMLButtonElement;
 	deleteSelectionAction: HTMLButtonElement;
 	boardBreadcrumbs: HTMLElement;
+	connectionsCameraLayer: SVGGElement;
 	connectionsPermanent: SVGGElement;
 	connectionPreview: SVGLineElement;
 	textToolbar: HTMLElement;
@@ -95,6 +100,7 @@ type ContextMenuState =
 
 export function initCanvas(): void {
 	const canvas = document.getElementById("canvas");
+	const itemsLayer = document.getElementById("canvas-items-layer");
 	const contextMenu = document.getElementById("context-menu");
 	const createNoteAction = document.getElementById("create-note-action");
 	const createGroupAction = document.getElementById("create-group-action");
@@ -112,6 +118,7 @@ export function initCanvas(): void {
 	const duplicateSelectionAction = document.getElementById("duplicate-selection-action");
 	const deleteSelectionAction = document.getElementById("delete-selection-action");
 	const boardBreadcrumbs = document.getElementById("board-breadcrumbs");
+	const connectionsCameraLayer = document.getElementById("connections-camera-layer");
 	const connectionsPermanent = document.getElementById("connections-permanent");
 	const connectionPreview = document.getElementById("connection-preview");
 	const textToolbar = document.getElementById("text-toolbar");
@@ -119,6 +126,7 @@ export function initCanvas(): void {
 
 	if (
 		!(canvas instanceof HTMLElement) ||
+		!(itemsLayer instanceof HTMLElement) ||
 		!(contextMenu instanceof HTMLElement) ||
 		!(createNoteAction instanceof HTMLButtonElement) ||
 		!(createGroupAction instanceof HTMLButtonElement) ||
@@ -136,6 +144,7 @@ export function initCanvas(): void {
 		!(duplicateSelectionAction instanceof HTMLButtonElement) ||
 		!(deleteSelectionAction instanceof HTMLButtonElement) ||
 		!(boardBreadcrumbs instanceof HTMLElement) ||
+		!(connectionsCameraLayer instanceof SVGGElement) ||
 		!(connectionsPermanent instanceof SVGGElement) ||
 		!(connectionPreview instanceof SVGLineElement) ||
 		!(textToolbar instanceof HTMLElement) ||
@@ -151,6 +160,7 @@ export function initCanvas(): void {
 
 	const dom: DomRefs = {
 		canvas,
+		itemsLayer,
 		contextMenu,
 		createNoteAction,
 		createGroupAction,
@@ -168,6 +178,7 @@ export function initCanvas(): void {
 		duplicateSelectionAction,
 		deleteSelectionAction,
 		boardBreadcrumbs,
+		connectionsCameraLayer,
 		connectionsPermanent,
 		connectionPreview,
 		textToolbar,
@@ -200,6 +211,49 @@ export function initCanvas(): void {
 	let marqueeCurrentPoint: Point | null = null;
 	let suppressNextCanvasClick = false;
 	let activeDropTargetOrganizerId: string | null = null;
+	const camera: CameraState = { x: 0, y: 0, zoom: 1 };
+	let middlePanPointerId: number | null = null;
+	let middlePanLastPoint: Point | null = null;
+
+	function applyCameraTransform(): void {
+		const translateScale = `translate3d(${camera.x}px, ${camera.y}px, 0) scale(${camera.zoom})`;
+		dom.itemsLayer.style.transform = translateScale;
+		dom.connectionsCameraLayer.setAttribute(
+			"transform",
+			`translate(${camera.x} ${camera.y}) scale(${camera.zoom})`,
+		);
+	}
+
+	function getViewportPoint(clientX: number, clientY: number): Point {
+		return getRelativePoint(dom.canvas, clientX, clientY);
+	}
+
+	function viewportToWorldPoint(point: Point): Point {
+		return {
+			x: (point.x - camera.x) / camera.zoom,
+			y: (point.y - camera.y) / camera.zoom,
+		};
+	}
+
+	function worldToViewportPoint(point: Point): Point {
+		return {
+			x: point.x * camera.zoom + camera.x,
+			y: point.y * camera.zoom + camera.y,
+		};
+	}
+
+	function getWorldPoint(clientX: number, clientY: number): Point {
+		return viewportToWorldPoint(getViewportPoint(clientX, clientY));
+	}
+
+	function stopMiddleMousePan(): void {
+		if (middlePanPointerId === null) {
+			return;
+		}
+		middlePanPointerId = null;
+		middlePanLastPoint = null;
+		dom.canvas.classList.remove("is-middle-panning");
+	}
 
 	function currentBoard(): Board {
 		return boardStack[boardStack.length - 1];
@@ -827,6 +881,14 @@ export function initCanvas(): void {
 		}
 
 		const bounds = getMarqueeBounds(marqueeStartPoint, marqueeCurrentPoint);
+		const worldTopLeft = viewportToWorldPoint({ x: bounds.left, y: bounds.top });
+		const worldBottomRight = viewportToWorldPoint({ x: bounds.right, y: bounds.bottom });
+		const worldBounds = {
+			left: Math.min(worldTopLeft.x, worldBottomRight.x),
+			top: Math.min(worldTopLeft.y, worldBottomRight.y),
+			right: Math.max(worldTopLeft.x, worldBottomRight.x),
+			bottom: Math.max(worldTopLeft.y, worldBottomRight.y),
+		};
 		const nextSelected = new Set<string>();
 
 		for (const [id, element] of itemElements.entries()) {
@@ -835,10 +897,10 @@ export function initCanvas(): void {
 			const right = left + element.offsetWidth;
 			const bottom = top + element.offsetHeight;
 			const intersects =
-				right >= bounds.left &&
-				left <= bounds.right &&
-				bottom >= bounds.top &&
-				top <= bounds.bottom;
+				right >= worldBounds.left &&
+				left <= worldBounds.right &&
+				bottom >= worldBounds.top &&
+				top <= worldBounds.bottom;
 			if (intersects) {
 				nextSelected.add(id);
 			}
@@ -862,15 +924,17 @@ export function initCanvas(): void {
 		if (x === null) {
 			snapGuideVertical.hidden = true;
 		} else {
+			const viewportPoint = worldToViewportPoint({ x, y: 0 });
 			snapGuideVertical.hidden = false;
-			snapGuideVertical.style.left = `${x}px`;
+			snapGuideVertical.style.left = `${viewportPoint.x}px`;
 		}
 
 		if (y === null) {
 			snapGuideHorizontal.hidden = true;
 		} else {
+			const viewportPoint = worldToViewportPoint({ x: 0, y });
 			snapGuideHorizontal.hidden = false;
-			snapGuideHorizontal.style.top = `${y}px`;
+			snapGuideHorizontal.style.top = `${viewportPoint.y}px`;
 		}
 	}
 
@@ -1300,13 +1364,8 @@ export function initCanvas(): void {
 						return;
 					}
 
-					const canvasBounds = dom.canvas.getBoundingClientRect();
-					let appliedDx = event.dx;
-					let appliedDy = event.dy;
-					let minDx = Number.NEGATIVE_INFINITY;
-					let maxDx = Number.POSITIVE_INFINITY;
-					let minDy = Number.NEGATIVE_INFINITY;
-					let maxDy = Number.POSITIVE_INFINITY;
+					let appliedDx = event.dx / camera.zoom;
+					let appliedDy = event.dy / camera.zoom;
 
 					const draggedItems: Array<{ data: CanvasItem; element: HTMLElement }> = [];
 					for (const id of draggedIds) {
@@ -1317,16 +1376,6 @@ export function initCanvas(): void {
 						}
 
 						draggedItems.push({ data, element: selectedElement });
-						const width = selectedElement.offsetWidth || NOTE_WIDTH;
-						const height = selectedElement.offsetHeight || NOTE_HEIGHT;
-						const itemMinDx = EDGE_PADDING - data.x;
-						const itemMaxDx = canvasBounds.width - width - EDGE_PADDING - data.x;
-						const itemMinDy = EDGE_PADDING - data.y;
-						const itemMaxDy = canvasBounds.height - height - EDGE_PADDING - data.y;
-						minDx = Math.max(minDx, itemMinDx);
-						maxDx = Math.min(maxDx, itemMaxDx);
-						minDy = Math.max(minDy, itemMinDy);
-						maxDy = Math.min(maxDy, itemMaxDy);
 					}
 
 					if (draggedItems.length === 0) {
@@ -1335,8 +1384,6 @@ export function initCanvas(): void {
 						return;
 					}
 
-					appliedDx = Math.max(minDx, Math.min(maxDx, appliedDx));
-					appliedDy = Math.max(minDy, Math.min(maxDy, appliedDy));
 					const primaryDragged = draggedItems.length === 1 ? draggedItems[0] : null;
 					const hoveredDropOrganizer =
 						primaryDragged && isContainableItem(primaryDragged.data)
@@ -1372,8 +1419,8 @@ export function initCanvas(): void {
 							appliedDy,
 							snapExcludedIds,
 						);
-						appliedDx = Math.max(minDx, Math.min(maxDx, snapped.dx));
-						appliedDy = Math.max(minDy, Math.min(maxDy, snapped.dy));
+						appliedDx = snapped.dx;
+						appliedDy = snapped.dy;
 						showSnapGuides(snapped.snapX, snapped.snapY);
 					} else {
 						hideSnapGuides();
@@ -1460,14 +1507,8 @@ export function initCanvas(): void {
 					closeContextMenu();
 				},
 				move(event) {
-					const canvasBounds = dom.canvas.getBoundingClientRect();
 					const width = Math.max(170, event.rect.width);
 					const height = Math.max(46, event.rect.height);
-					const clamped = clampToCanvas(dom.canvas, item.x, item.y, width, height);
-					const maxWidth = Math.max(170, canvasBounds.width - clamped.x - EDGE_PADDING);
-					const maxHeight = Math.max(46, canvasBounds.height - clamped.y - EDGE_PADDING);
-					const nextWidth = Math.min(maxWidth, Math.max(170, width - (clamped.x - item.x)));
-					const nextHeight = Math.min(maxHeight, Math.max(46, height - (clamped.y - item.y)));
 					const editor = element.querySelector(".note-editor");
 					const noteStyles = window.getComputedStyle(element);
 					const verticalPadding =
@@ -1475,18 +1516,14 @@ export function initCanvas(): void {
 					const contentHeight =
 						editor instanceof HTMLElement ? editor.scrollHeight : NOTE_HEIGHT;
 					const naturalHeight = Math.max(46, Math.ceil(contentHeight + verticalPadding));
-					item.width = nextWidth;
-					if (nextHeight < naturalHeight) {
-						item.height = nextHeight;
+					item.width = width;
+					if (height < naturalHeight) {
+						item.height = height;
 						item.minHeight = 46;
 					} else {
 						item.height = null;
-						item.minHeight = nextHeight;
+						item.minHeight = height;
 					}
-					item.x = clamped.x;
-					item.y = clamped.y;
-					element.style.left = `${item.x}px`;
-					element.style.top = `${item.y}px`;
 					element.style.width = `${item.width}px`;
 					if (item.height === null) {
 						element.style.removeProperty("height");
@@ -1513,18 +1550,10 @@ export function initCanvas(): void {
 					closeContextMenu();
 				},
 				move(event) {
-					const canvasBounds = dom.canvas.getBoundingClientRect();
 					const width = Math.max(100, event.rect.width);
 					const height = Math.max(80, event.rect.height);
-					const clamped = clampToCanvas(dom.canvas, item.x, item.y, width, height);
-					const maxWidth = Math.max(100, canvasBounds.width - clamped.x - EDGE_PADDING);
-					const maxHeight = Math.max(80, canvasBounds.height - clamped.y - EDGE_PADDING);
-					item.width = Math.min(maxWidth, Math.max(100, width - (clamped.x - item.x)));
-					item.height = Math.min(maxHeight, Math.max(80, height - (clamped.y - item.y)));
-					item.x = clamped.x;
-					item.y = clamped.y;
-					element.style.left = `${item.x}px`;
-					element.style.top = `${item.y}px`;
+					item.width = width;
+					item.height = height;
 					element.style.width = `${item.width}px`;
 					element.style.height = `${item.height}px`;
 					refreshImageResizeHandleContrast(element);
@@ -1589,7 +1618,7 @@ export function initCanvas(): void {
 				element.classList.remove("is-spawning");
 			}, 260);
 		}
-		dom.canvas.appendChild(element);
+		dom.itemsLayer.appendChild(element);
 		itemElements.set(item.id, element);
 		if (item.type === "note") {
 			noteElements.set(item.id, element);
@@ -1626,21 +1655,15 @@ export function initCanvas(): void {
 		refreshConnectionPreview();
 		refreshSelectedItemUI();
 		refreshBoardHeader();
+		applyCameraTransform();
 	}
 
 	function createNoteAt(positionX: number, positionY: number): void {
-		const clamped = clampToCanvas(
-			dom.canvas,
-			positionX - NOTE_WIDTH / 2,
-			positionY - NOTE_HEIGHT / 2,
-			NOTE_WIDTH,
-			NOTE_HEIGHT,
-		);
 		const note: NoteItem = {
 			id: createId(),
 			type: "note",
-			x: clamped.x,
-			y: clamped.y,
+			x: positionX - NOTE_WIDTH / 2,
+			y: positionY - NOTE_HEIGHT / 2,
 			htmlContent: "",
 			typingBold: false,
 			width: NOTE_WIDTH,
@@ -1652,14 +1675,13 @@ export function initCanvas(): void {
 	}
 
 	function createGroupAt(positionX: number, positionY: number): void {
-		const clamped = clampToCanvas(dom.canvas, positionX, positionY, GROUP_WIDTH, GROUP_HEIGHT);
 		const current = currentBoard();
 		const groupCount = current.items.filter((item) => item.type === "group").length + 1;
 		const group: GroupItem = {
 			id: createId(),
 			type: "group",
-			x: clamped.x,
-			y: clamped.y,
+			x: positionX,
+			y: positionY,
 			title: `Group ${groupCount}`,
 			board: createBoard(`Group ${groupCount}`),
 			width: GROUP_WIDTH,
@@ -1669,21 +1691,14 @@ export function initCanvas(): void {
 	}
 
 	function createOrganizerAt(positionX: number, positionY: number): void {
-		const clamped = clampToCanvas(
-			dom.canvas,
-			positionX,
-			positionY,
-			ORGANIZER_WIDTH,
-			ORGANIZER_HEIGHT,
-		);
 		const current = currentBoard();
 		const organizerCount =
 			current.items.filter((item) => item.type === "organizer").length + 1;
 		const organizer: OrganizerItem = {
 			id: createId(),
 			type: "organizer",
-			x: clamped.x,
-			y: clamped.y,
+			x: positionX,
+			y: positionY,
 			title: `Organizer ${organizerCount}`,
 			width: ORGANIZER_WIDTH,
 			height: ORGANIZER_HEIGHT,
@@ -1756,19 +1771,11 @@ export function initCanvas(): void {
 			image.src = dataUrl;
 		});
 
-		const clamped = clampToCanvas(
-			dom.canvas,
-			positionX - initialSize.width / 2,
-			positionY - initialSize.height / 2,
-			initialSize.width,
-			initialSize.height,
-		);
-
 		const imageItem: ImageItem = {
 			id: createId(),
 			type: "image",
-			x: clamped.x,
-			y: clamped.y,
+			x: positionX - initialSize.width / 2,
+			y: positionY - initialSize.height / 2,
 			src: dataUrl,
 			width: initialSize.width,
 			height: initialSize.height,
@@ -1787,15 +1794,16 @@ export function initCanvas(): void {
 			return;
 		}
 
-		const relative = getRelativePoint(dom.canvas, event.clientX, event.clientY);
+		const worldPoint = getWorldPoint(event.clientX, event.clientY);
 		closeContextMenu();
-		createNoteAt(relative.x, relative.y);
+		createNoteAt(worldPoint.x, worldPoint.y);
 	});
 
 	dom.canvas.addEventListener("contextmenu", (event) => {
 		event.preventDefault();
 		const target = event.target instanceof Element ? event.target : null;
-		const relative = getRelativePoint(dom.canvas, event.clientX, event.clientY);
+		const viewportPoint = getViewportPoint(event.clientX, event.clientY);
+		const worldPoint = viewportToWorldPoint(viewportPoint);
 		const noteTarget = target?.closest(".note");
 		const groupTarget = target?.closest(".group-item");
 		const organizerTarget = target?.closest(".organizer-item");
@@ -1856,7 +1864,7 @@ export function initCanvas(): void {
 			}
 			showImageMenu(imageId, true);
 		} else if (canOpenCanvasMenu(event.target)) {
-			showCanvasMenu(relative);
+			showCanvasMenu(worldPoint);
 		} else {
 			closeContextMenu();
 			return;
@@ -1864,8 +1872,8 @@ export function initCanvas(): void {
 
 		const clampedMenu = clampToCanvas(
 			dom.canvas,
-			relative.x,
-			relative.y,
+			viewportPoint.x,
+			viewportPoint.y,
 			CONTEXT_MENU_WIDTH,
 			getMenuHeight(),
 		);
@@ -1879,8 +1887,76 @@ export function initCanvas(): void {
 			return;
 		}
 
-		connectionPreviewMousePoint = getRelativePoint(dom.canvas, event.clientX, event.clientY);
+		connectionPreviewMousePoint = getWorldPoint(event.clientX, event.clientY);
 		refreshConnectionPreview();
+	});
+
+	dom.canvas.addEventListener("mousedown", (event) => {
+		if (event.button === 1) {
+			event.preventDefault();
+		}
+	});
+
+	dom.canvas.addEventListener("auxclick", (event) => {
+		if (event.button === 1) {
+			event.preventDefault();
+		}
+	});
+
+	dom.canvas.addEventListener("pointerdown", (event) => {
+		if (event.button !== 1) {
+			return;
+		}
+
+		event.preventDefault();
+		middlePanPointerId = event.pointerId;
+		middlePanLastPoint = getViewportPoint(event.clientX, event.clientY);
+		dom.canvas.classList.add("is-middle-panning");
+		closeContextMenu();
+		hideSnapGuides();
+		setActiveDropTargetOrganizer(null);
+		stopMarqueeSelection();
+		dom.canvas.setPointerCapture(event.pointerId);
+	});
+
+	document.addEventListener("pointermove", (event) => {
+		if (middlePanPointerId === null || middlePanLastPoint === null) {
+			return;
+		}
+		if (event.pointerId !== middlePanPointerId) {
+			return;
+		}
+
+		const nextPoint = getViewportPoint(event.clientX, event.clientY);
+		const viewportDeltaX = nextPoint.x - middlePanLastPoint.x;
+		const viewportDeltaY = nextPoint.y - middlePanLastPoint.y;
+		if (viewportDeltaX === 0 && viewportDeltaY === 0) {
+			middlePanLastPoint = nextPoint;
+			return;
+		}
+
+		const nextCameraX = camera.x + viewportDeltaX;
+		const nextCameraY = camera.y + viewportDeltaY;
+		camera.x = camera.zoom === 1 ? Math.round(nextCameraX) : nextCameraX;
+		camera.y = camera.zoom === 1 ? Math.round(nextCameraY) : nextCameraY;
+		middlePanLastPoint = nextPoint;
+		applyCameraTransform();
+	});
+
+	document.addEventListener("pointerup", (event) => {
+		if (event.pointerId === middlePanPointerId) {
+			stopMiddleMousePan();
+		}
+	});
+
+	document.addEventListener("pointercancel", (event) => {
+		if (event.pointerId === middlePanPointerId) {
+			stopMiddleMousePan();
+		}
+	});
+
+	window.addEventListener("blur", () => {
+		stopMiddleMousePan();
 	});
 
 	dom.canvas.addEventListener("click", (event) => {
@@ -1998,6 +2074,7 @@ export function initCanvas(): void {
 		const target = event.target instanceof Element ? event.target : null;
 		if (
 			!target ||
+			middlePanPointerId !== null ||
 			target.closest(".item") ||
 			target.closest("#context-menu") ||
 			target.closest("#text-toolbar") ||
@@ -2007,7 +2084,7 @@ export function initCanvas(): void {
 			return;
 		}
 
-		marqueeStartPoint = getRelativePoint(dom.canvas, event.clientX, event.clientY);
+		marqueeStartPoint = getViewportPoint(event.clientX, event.clientY);
 		marqueeCurrentPoint = marqueeStartPoint;
 		updateMarqueeVisual();
 		setSelectedItems(new Set<string>());
@@ -2018,7 +2095,7 @@ export function initCanvas(): void {
 			return;
 		}
 
-		marqueeCurrentPoint = getRelativePoint(dom.canvas, event.clientX, event.clientY);
+		marqueeCurrentPoint = getViewportPoint(event.clientX, event.clientY);
 		updateMarqueeVisual();
 		updateMarqueeSelection();
 	});

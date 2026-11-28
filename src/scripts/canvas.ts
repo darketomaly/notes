@@ -866,6 +866,7 @@ export function initCanvas(): void {
 		let draggedIds: string[] = [item.id];
 		let draggedOrganizerIds = new Set<string>();
 		let snapExcludedIds = new Set<string>();
+		let lastDragPointerWorld: Point | null = null;
 
 		interact(element).draggable({
 			ignoreFrom:
@@ -876,6 +877,7 @@ export function initCanvas(): void {
 					hideSnapGuides();
 					setActiveDropTargetOrganizer(null);
 					clearOrganizerInsertPreview();
+					lastDragPointerWorld = null;
 					draggedIds =
 						selectedItemIds.size > 1 && selectedItemIds.has(item.id)
 							? Array.from(selectedItemIds)
@@ -915,6 +917,9 @@ export function initCanvas(): void {
 					let appliedDx = worldDelta.x;
 					let appliedDy = worldDelta.y;
 					const pointerWorld = getDragEventWorldPoint(event as DragPointerLikeEvent);
+					if (pointerWorld) {
+						lastDragPointerWorld = pointerWorld;
+					}
 
 					const draggedItems: Array<{ data: CanvasItem; element: HTMLElement }> = [];
 					for (const id of draggedIds) {
@@ -1048,10 +1053,15 @@ export function initCanvas(): void {
 					refreshConnectionPreview();
 				},
 				end(event) {
-					const pointerWorld = getDragEventWorldPoint(event as DragPointerLikeEvent);
+					const pointerWorld =
+						getDragEventWorldPoint(event as DragPointerLikeEvent) ?? lastDragPointerWorld;
 					const board = currentBoard();
 					const affectedOrganizerIds = new Set<string>();
 					const isSingleContainableDrag = draggedIds.length === 1 && isContainableItem(item);
+					const pendingMultiInsertions = new Map<
+						string,
+						Array<{ itemId: string; sortY: number }>
+					>();
 					for (const movedId of draggedIds) {
 						const movedItem = board.items.find((candidate) => candidate.id === movedId);
 						const movedElement = itemElements.get(movedId);
@@ -1086,16 +1096,38 @@ export function initCanvas(): void {
 									insertIndex: preview.insertIndex,
 								});
 							} else if (previousOrganizerId !== organizer.id) {
-								moveContainedItemToOrganizerIndex({
-									board,
-									organizerId: organizer.id,
-									itemId: movedItem.id,
-									insertIndex: Number.MAX_SAFE_INTEGER,
-								});
+								if (isSingleContainableDrag) {
+									moveContainedItemToOrganizerIndex({
+										board,
+										organizerId: organizer.id,
+										itemId: movedItem.id,
+										insertIndex: Number.MAX_SAFE_INTEGER,
+									});
+								} else {
+									const existing = pendingMultiInsertions.get(organizer.id) ?? [];
+									existing.push({
+										itemId: movedItem.id,
+										sortY: movedElement.offsetTop + movedElement.offsetHeight / 2,
+									});
+									pendingMultiInsertions.set(organizer.id, existing);
+								}
 							}
 							affectedOrganizerIds.add(organizer.id);
 						} else if (previousOrganizerId) {
 							delete movedItem.parentOrganizerId;
+						}
+					}
+					if (!isSingleContainableDrag) {
+						for (const [organizerId, entries] of pendingMultiInsertions) {
+							entries.sort((left, right) => left.sortY - right.sortY);
+							for (const entry of entries) {
+								moveContainedItemToOrganizerIndex({
+									board,
+									organizerId,
+									itemId: entry.itemId,
+									insertIndex: Number.MAX_SAFE_INTEGER,
+								});
+							}
 						}
 					}
 					for (const organizerId of affectedOrganizerIds) {

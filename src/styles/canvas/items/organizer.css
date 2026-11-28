@@ -16,6 +16,23 @@
 	overflow: hidden;
 }
 
+.organizer-item.is-insert-preview::after {
+	content: "";
+	position: absolute;
+	left: 10px;
+	right: 10px;
+	top: var(--organizer-insert-preview-y, 48px);
+	height: 2px;
+	border-radius: 999px;
+	background: rgba(var(--glow-rgb), 0.94);
+	box-shadow:
+		0 0 0 1px rgba(var(--glow-rgb), 0.2),
+		0 0 12px rgba(var(--glow-rgb), 0.42);
+	transform: translateY(-1px);
+	pointer-events: none;
+	z-index: 3;
+}
+
 .organizer-item.is-drop-target {
 	border-color: rgba(var(--glow-rgb), 0.86);
 	background: rgba(var(--glow-rgb), 0.1);

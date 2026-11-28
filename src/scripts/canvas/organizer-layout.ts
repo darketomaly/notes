@@ -138,28 +138,12 @@ export function moveContainedItemToOrganizerEnd({
 	organizerId: string;
 	itemId: string;
 }): void {
-	const sourceIndex = board.items.findIndex(
-		(candidate) => isContainableItem(candidate) && candidate.id === itemId,
-	);
-	if (sourceIndex === -1) {
-		return;
-	}
-
-	const item = board.items[sourceIndex];
-	if (!isContainableItem(item) || item.parentOrganizerId !== organizerId) {
-		return;
-	}
-
-	board.items.splice(sourceIndex, 1);
-	let insertIndex = board.items.length;
-	for (let index = board.items.length - 1; index >= 0; index -= 1) {
-		const candidate = board.items[index];
-		if (isContainableItem(candidate) && candidate.parentOrganizerId === organizerId) {
-			insertIndex = index + 1;
-			break;
-		}
-	}
-	board.items.splice(insertIndex, 0, item);
+	moveContainedItemToOrganizerIndex({
+		board,
+		organizerId,
+		itemId,
+		insertIndex: Number.MAX_SAFE_INTEGER,
+	});
 }
 
 export interface OrganizerContainedItemBounds {
@@ -190,6 +174,45 @@ export function getOrganizerVerticalInsertIndex({
 	}
 
 	return sortedBounds.length;
+}
+
+export function moveContainedItemToOrganizerIndex({
+	board,
+	organizerId,
+	itemId,
+	insertIndex,
+}: {
+	board: Board;
+	organizerId: string;
+	itemId: string;
+	insertIndex: number;
+}): void {
+	const containedItems = board.items.filter(
+		(candidate): candidate is ContainableItem =>
+			isContainableItem(candidate) && candidate.parentOrganizerId === organizerId,
+	);
+	const moved = containedItems.find((candidate) => candidate.id === itemId);
+	if (!moved) {
+		return;
+	}
+
+	const others = containedItems.filter((candidate) => candidate.id !== itemId);
+	const boundedInsertIndex = Math.max(0, Math.min(insertIndex, others.length));
+	const ordered = [
+		...others.slice(0, boundedInsertIndex),
+		moved,
+		...others.slice(boundedInsertIndex),
+	];
+
+	let nextContainedIndex = 0;
+	for (let index = 0; index < board.items.length; index += 1) {
+		const candidate = board.items[index];
+		if (!isContainableItem(candidate) || candidate.parentOrganizerId !== organizerId) {
+			continue;
+		}
+		board.items[index] = ordered[nextContainedIndex];
+		nextContainedIndex += 1;
+	}
 }
 
 export function reorderContainedItemInOrganizer({

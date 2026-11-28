@@ -4,6 +4,8 @@ import {
 	GROUP_WIDTH,
 	NOTE_HEIGHT,
 	NOTE_WIDTH,
+	ORGANIZER_BODY_INSET,
+	ORGANIZER_GRID_SIZE,
 	ORGANIZER_HEADER_HEIGHT,
 	ORGANIZER_HEIGHT,
 	ORGANIZER_WIDTH,
@@ -22,11 +24,13 @@ import {
 	type Point,
 } from "./canvas/model";
 import {
+	getOrganizerVerticalInsertIndex,
 	getOrganizerBodyBounds as getOrganizerBodyBoundsImpl,
 	isContainableItem,
 	layoutOrganizerItems as layoutOrganizerItemsImpl,
-	moveContainedItemToOrganizerEnd,
+	moveContainedItemToOrganizerIndex,
 	resolveOrganizerForPoint as resolveOrganizerForPointImpl,
+	type OrganizerContainedItemBounds,
 } from "./canvas/organizer-layout";
 import {
 	getClosestEdgeAnchor,
@@ -196,6 +200,7 @@ export function initCanvas(): void {
 	const selectedItemIds = selectionControls.selectedItemIds;
 	let suppressNextCanvasClick = false;
 	let activeDropTargetOrganizerId: string | null = null;
+	let activeOrganizerInsertPreview: { organizerId: string; insertIndex: number } | null = null;
 	const textToolbarController = createTextToolbarController({
 		canvas: dom.canvas,
 		textToolbar: dom.textToolbar,
@@ -626,6 +631,100 @@ export function initCanvas(): void {
 		}
 	}
 
+	function clearOrganizerInsertPreview(): void {
+		if (!activeOrganizerInsertPreview) {
+			return;
+		}
+
+		const organizerElement = itemElements.get(activeOrganizerInsertPreview.organizerId);
+		if (organizerElement) {
+			organizerElement.classList.remove("is-insert-preview");
+			organizerElement.style.removeProperty("--organizer-insert-preview-y");
+		}
+
+		activeOrganizerInsertPreview = null;
+	}
+
+	function setOrganizerInsertPreview(
+		organizerId: string,
+		insertIndex: number,
+		lineOffsetY: number,
+	): void {
+		if (
+			activeOrganizerInsertPreview &&
+			activeOrganizerInsertPreview.organizerId !== organizerId
+		) {
+			const previous = itemElements.get(activeOrganizerInsertPreview.organizerId);
+			if (previous) {
+				previous.classList.remove("is-insert-preview");
+				previous.style.removeProperty("--organizer-insert-preview-y");
+			}
+		}
+
+		const organizerElement = itemElements.get(organizerId);
+		if (!organizerElement) {
+			activeOrganizerInsertPreview = null;
+			return;
+		}
+
+		organizerElement.classList.add("is-insert-preview");
+		organizerElement.style.setProperty("--organizer-insert-preview-y", `${lineOffsetY}px`);
+		activeOrganizerInsertPreview = { organizerId, insertIndex };
+	}
+
+	function getOrganizerContainedItemBounds(
+		organizerId: string,
+	): OrganizerContainedItemBounds[] {
+		return currentBoard().items
+			.filter(
+				(candidate): candidate is ContainableItem =>
+					isContainableItem(candidate) && candidate.parentOrganizerId === organizerId,
+			)
+			.map((item) => {
+				const element = itemElements.get(item.id);
+				const fallbackSize = getItemFallbackSize(item);
+				return {
+					itemId: item.id,
+					top: element?.offsetTop ?? item.y,
+					height: element?.offsetHeight ?? fallbackSize.height,
+				};
+			});
+	}
+
+	function resolveOrganizerInsertPreview(
+		organizer: OrganizerItem,
+		movedItemId: string,
+		pointerY: number,
+	): { insertIndex: number; lineOffsetY: number } {
+		const itemBounds = getOrganizerContainedItemBounds(organizer.id);
+		const insertIndex = getOrganizerVerticalInsertIndex({
+			pointerY,
+			itemBounds,
+			excludeItemId: movedItemId,
+		});
+		const sortedBounds = itemBounds
+			.filter((candidate) => candidate.itemId !== movedItemId)
+			.sort((left, right) => left.top - right.top);
+		const organizerBodyBounds = getOrganizerBodyBoundsImpl(organizer, ORGANIZER_HEADER_HEIGHT);
+		let lineWorldY = organizerBodyBounds.top;
+		if (insertIndex <= 0 || sortedBounds.length === 0) {
+			lineWorldY = organizerBodyBounds.top;
+		} else if (insertIndex >= sortedBounds.length) {
+			const last = sortedBounds[sortedBounds.length - 1];
+			lineWorldY = last.top + last.height + ORGANIZER_GRID_SIZE;
+		} else {
+			lineWorldY = sortedBounds[insertIndex].top;
+		}
+
+		const minimumLineOffsetY = organizerBodyBounds.top - organizer.y;
+		const maximumLineOffsetY = organizer.height - ORGANIZER_BODY_INSET;
+		const lineOffsetY = Math.min(
+			Math.max(lineWorldY - organizer.y, minimumLineOffsetY),
+			maximumLineOffsetY,
+		);
+		return { insertIndex, lineOffsetY };
+	}
+
 	const itemActions = createItemActions({
 		getBoard: currentBoard,
 		selectedItemIds,
@@ -776,6 +875,7 @@ export function initCanvas(): void {
 					closeContextMenu();
 					hideSnapGuides();
 					setActiveDropTargetOrganizer(null);
+					clearOrganizerInsertPreview();
 					draggedIds =
 						selectedItemIds.size > 1 && selectedItemIds.has(item.id)
 							? Array.from(selectedItemIds)
@@ -830,6 +930,7 @@ export function initCanvas(): void {
 					if (draggedItems.length === 0) {
 						hideSnapGuides();
 						setActiveDropTargetOrganizer(null);
+						clearOrganizerInsertPreview();
 						return;
 					}
 
@@ -853,6 +954,29 @@ export function initCanvas(): void {
 									)
 							: null;
 					setActiveDropTargetOrganizer(hoveredDropOrganizer?.id ?? null);
+					if (
+						primaryDragged &&
+						isContainableItem(primaryDragged.data) &&
+						hoveredDropOrganizer
+					) {
+						const previewPointerY =
+							pointerWorld?.y ??
+							(primaryDragged.element.offsetTop +
+								primaryDragged.element.offsetHeight / 2 +
+								appliedDy);
+						const preview = resolveOrganizerInsertPreview(
+							hoveredDropOrganizer,
+							primaryDragged.data.id,
+							previewPointerY,
+						);
+						setOrganizerInsertPreview(
+							hoveredDropOrganizer.id,
+							preview.insertIndex,
+							preview.lineOffsetY,
+						);
+					} else {
+						clearOrganizerInsertPreview();
+					}
 					const singleDraggedItem = draggedItems.length === 1 ? draggedItems[0].data : null;
 					const isOrganizerManagedItem =
 						singleDraggedItem &&
@@ -927,6 +1051,7 @@ export function initCanvas(): void {
 					const pointerWorld = getDragEventWorldPoint(event as DragPointerLikeEvent);
 					const board = currentBoard();
 					const affectedOrganizerIds = new Set<string>();
+					const isSingleContainableDrag = draggedIds.length === 1 && isContainableItem(item);
 					for (const movedId of draggedIds) {
 						const movedItem = board.items.find((candidate) => candidate.id === movedId);
 						const movedElement = itemElements.get(movedId);
@@ -944,11 +1069,28 @@ export function initCanvas(): void {
 								: resolveOrganizerForDroppedItem(movedItem, movedElement);
 						if (organizer) {
 							movedItem.parentOrganizerId = organizer.id;
-							if (previousOrganizerId !== organizer.id) {
-								moveContainedItemToOrganizerEnd({
+							if (isSingleContainableDrag && movedItem.id === item.id) {
+								const preview =
+									activeOrganizerInsertPreview?.organizerId === organizer.id
+										? activeOrganizerInsertPreview
+										: resolveOrganizerInsertPreview(
+												organizer,
+												movedItem.id,
+												pointerWorld?.y ??
+													movedElement.offsetTop + movedElement.offsetHeight / 2,
+											);
+								moveContainedItemToOrganizerIndex({
 									board,
 									organizerId: organizer.id,
 									itemId: movedItem.id,
+									insertIndex: preview.insertIndex,
+								});
+							} else if (previousOrganizerId !== organizer.id) {
+								moveContainedItemToOrganizerIndex({
+									board,
+									organizerId: organizer.id,
+									itemId: movedItem.id,
+									insertIndex: Number.MAX_SAFE_INTEGER,
 								});
 							}
 							affectedOrganizerIds.add(organizer.id);
@@ -963,6 +1105,7 @@ export function initCanvas(): void {
 					refreshConnectionPreview();
 					hideSnapGuides();
 					setActiveDropTargetOrganizer(null);
+					clearOrganizerInsertPreview();
 				},
 			},
 		});
@@ -1104,6 +1247,8 @@ export function initCanvas(): void {
 	function renderBoard(): void {
 		closeContextMenu();
 		hideTextToolbar();
+		clearOrganizerInsertPreview();
+		setActiveDropTargetOrganizer(null);
 		noteElements.clear();
 		itemElements.clear();
 		for (const element of dom.canvas.querySelectorAll(".item")) {

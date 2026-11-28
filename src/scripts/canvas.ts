@@ -55,6 +55,7 @@ import {
 	setupKeyboardShortcuts,
 	type EditableRenameTarget,
 } from "./canvas/keyboard-shortcuts";
+import { createItemActions } from "./canvas/item-actions";
 import { createTextToolbarController } from "./canvas/text-toolbar";
 
 interface ConnectionDraft {
@@ -596,274 +597,43 @@ export function initCanvas(): void {
 		}
 	}
 
+	const itemActions = createItemActions({
+		getBoard: currentBoard,
+		selectedItemIds,
+		clearConnectionDraftForItem: (itemId) => {
+			if (connectionDraft?.fixedItemId === itemId) {
+				clearConnectionPreview();
+			}
+		},
+		layoutOrganizerItems,
+	});
+
 	function removeNoteById(noteId: string): boolean {
-		const index = currentBoard().items.findIndex(
-			(item) => item.type === "note" && item.id === noteId,
-		);
-		if (index === -1) {
-			return false;
-		}
-
-		currentBoard().items.splice(index, 1);
-		currentBoard().connections = currentBoard().connections.filter(
-			(connection) =>
-				connection.fromItemId !== noteId && connection.toItemId !== noteId,
-		);
-
-		if (connectionDraft?.fixedItemId === noteId) {
-			clearConnectionPreview();
-		}
-		selectedItemIds.delete(noteId);
-		return true;
+		return itemActions.removeNoteById(noteId);
 	}
 
 	function removeGroupById(groupId: string): boolean {
-		const index = currentBoard().items.findIndex(
-			(item) => item.type === "group" && item.id === groupId,
-		);
-		if (index === -1) {
-			return false;
-		}
-
-		currentBoard().items.splice(index, 1);
-		currentBoard().connections = currentBoard().connections.filter(
-			(connection) =>
-				connection.fromItemId !== groupId && connection.toItemId !== groupId,
-		);
-		if (connectionDraft?.fixedItemId === groupId) {
-			clearConnectionPreview();
-		}
-		selectedItemIds.delete(groupId);
-		return true;
+		return itemActions.removeGroupById(groupId);
 	}
 
 	function removeImageById(imageId: string): boolean {
-		const index = currentBoard().items.findIndex(
-			(item) => item.type === "image" && item.id === imageId,
-		);
-		if (index === -1) {
-			return false;
-		}
-
-		currentBoard().items.splice(index, 1);
-		currentBoard().connections = currentBoard().connections.filter(
-			(connection) =>
-				connection.fromItemId !== imageId && connection.toItemId !== imageId,
-		);
-		if (connectionDraft?.fixedItemId === imageId) {
-			clearConnectionPreview();
-		}
-		selectedItemIds.delete(imageId);
-		return true;
+		return itemActions.removeImageById(imageId);
 	}
 
 	function removeOrganizerById(organizerId: string): boolean {
-		const index = currentBoard().items.findIndex(
-			(item) => item.type === "organizer" && item.id === organizerId,
-		);
-		if (index === -1) {
-			return false;
-		}
-
-		currentBoard().items.splice(index, 1);
-		for (const item of currentBoard().items) {
-			if (isContainableItem(item) && item.parentOrganizerId === organizerId) {
-				delete item.parentOrganizerId;
-			}
-		}
-		selectedItemIds.delete(organizerId);
-		return true;
-	}
-
-	function removeItemById(item: CanvasItem, id: string): boolean {
-		return item.type === "note"
-			? removeNoteById(id)
-			: item.type === "group"
-				? removeGroupById(id)
-				: item.type === "image"
-					? removeImageById(id)
-					: removeOrganizerById(id);
+		return itemActions.removeOrganizerById(organizerId);
 	}
 
 	function deleteSelectedItems(): boolean {
-		if (selectedItemIds.size === 0) {
-			return false;
-		}
-
-		return deleteItemsByIds(new Set(selectedItemIds));
+		return itemActions.deleteSelectedItems();
 	}
 
 	function deleteItemsByIds(itemIds: Set<string>): boolean {
-		if (itemIds.size === 0) {
-			return false;
-		}
-
-		let removedAny = false;
-		const selectedIds = Array.from(itemIds);
-		for (const id of selectedIds) {
-			const item = currentBoard().items.find((candidate) => candidate.id === id);
-			if (!item) {
-				continue;
-			}
-			const removed = removeItemById(item, id);
-			removedAny = removedAny || removed;
-		}
-		return removedAny;
-	}
-
-	function expandSelectionForDuplication(initialSelectedIds: Set<string>): Set<string> {
-		const expanded = new Set(initialSelectedIds);
-		for (const id of Array.from(initialSelectedIds)) {
-			const item = currentBoard().items.find((candidate) => candidate.id === id);
-			if (!item || item.type !== "organizer") {
-				continue;
-			}
-			for (const candidate of currentBoard().items) {
-				if (isContainableItem(candidate) && candidate.parentOrganizerId === item.id) {
-					expanded.add(candidate.id);
-				}
-			}
-		}
-		return expanded;
-	}
-
-	function cloneBoardDeep(source: Board): Board {
-		const itemIdMap = new Map<string, string>();
-		const clonedItems: CanvasItem[] = source.items.map((item) => {
-			const clone = cloneItemForDuplicate(item, 0, 0);
-			itemIdMap.set(item.id, clone.id);
-			return clone;
-		});
-		for (const clone of clonedItems) {
-			if (!isContainableItem(clone) || !clone.parentOrganizerId) {
-				continue;
-			}
-			const mappedParentId = itemIdMap.get(clone.parentOrganizerId);
-			if (mappedParentId) {
-				clone.parentOrganizerId = mappedParentId;
-			}
-		}
-		const clonedConnections: Connection[] = [];
-		for (const connection of source.connections) {
-			const fromItemId = itemIdMap.get(connection.fromItemId);
-			const toItemId = itemIdMap.get(connection.toItemId);
-			if (!fromItemId || !toItemId) {
-				continue;
-			}
-			clonedConnections.push({ id: createId(), fromItemId, toItemId });
-		}
-
-		return {
-			id: createId(),
-			title: source.title,
-			items: clonedItems,
-			connections: clonedConnections,
-		};
-	}
-
-	function cloneItemForDuplicate(item: CanvasItem, offsetX: number, offsetY: number): CanvasItem {
-		if (item.type === "note") {
-			return {
-				...item,
-				id: createId(),
-				x: item.x + offsetX,
-				y: item.y + offsetY,
-			};
-		}
-		if (item.type === "group") {
-			return {
-				...item,
-				id: createId(),
-				x: item.x + offsetX,
-				y: item.y + offsetY,
-				board: cloneBoardDeep(item.board),
-			};
-		}
-		if (item.type === "image") {
-			return {
-				...item,
-				id: createId(),
-				x: item.x + offsetX,
-				y: item.y + offsetY,
-			};
-		}
-		return {
-			...item,
-			id: createId(),
-			x: item.x + offsetX,
-			y: item.y + offsetY,
-		};
+		return itemActions.deleteItemsByIds(itemIds);
 	}
 
 	function duplicateItemsByIds(itemIds: Set<string>): boolean {
-		if (itemIds.size === 0) {
-			return false;
-		}
-
-		const idsToDuplicate = expandSelectionForDuplication(itemIds);
-		if (idsToDuplicate.size === 0) {
-			return false;
-		}
-
-		const offset = idsToDuplicate.size > 1 ? 28 : 24;
-		const idMap = new Map<string, string>();
-		const clones: CanvasItem[] = [];
-		for (const item of currentBoard().items) {
-			if (!idsToDuplicate.has(item.id)) {
-				continue;
-			}
-			const clone = cloneItemForDuplicate(item, offset, offset);
-			idMap.set(item.id, clone.id);
-			clones.push(clone);
-		}
-		if (clones.length === 0) {
-			return false;
-		}
-
-		for (const clone of clones) {
-			if (!isContainableItem(clone) || !clone.parentOrganizerId) {
-				continue;
-			}
-			const remappedParentId = idMap.get(clone.parentOrganizerId);
-			if (remappedParentId) {
-				clone.parentOrganizerId = remappedParentId;
-			}
-		}
-
-		currentBoard().items.push(...clones);
-		const clonedConnections: Connection[] = [];
-		for (const connection of currentBoard().connections) {
-			const fromItemId = idMap.get(connection.fromItemId);
-			const toItemId = idMap.get(connection.toItemId);
-			if (!fromItemId || !toItemId) {
-				continue;
-			}
-			clonedConnections.push({
-				id: createId(),
-				fromItemId,
-				toItemId,
-			});
-		}
-		currentBoard().connections.push(...clonedConnections);
-
-		const affectedOrganizerIds = new Set<string>();
-		for (const clone of clones) {
-			if (clone.type === "organizer") {
-				affectedOrganizerIds.add(clone.id);
-			}
-			if (isContainableItem(clone) && clone.parentOrganizerId) {
-				affectedOrganizerIds.add(clone.parentOrganizerId);
-			}
-		}
-		for (const organizerId of affectedOrganizerIds) {
-			layoutOrganizerItems(organizerId);
-		}
-
-		selectedItemIds.clear();
-		for (const clone of clones) {
-			selectedItemIds.add(clone.id);
-		}
-		return true;
+		return itemActions.duplicateItemsByIds(itemIds);
 	}
 
 	function renderConnections(): void {
@@ -1308,53 +1078,17 @@ export function initCanvas(): void {
 	}
 
 	function createNoteAt(positionX: number, positionY: number): void {
-		const note: NoteItem = {
-			id: createId(),
-			type: "note",
-			x: positionX - NOTE_WIDTH / 2,
-			y: positionY - NOTE_HEIGHT / 2,
-			htmlContent: "",
-			typingBold: false,
-			width: NOTE_WIDTH,
-			height: null,
-			minHeight: NOTE_HEIGHT,
-		};
-		currentBoard().items.push(note);
+		const note = itemActions.createNoteAt(positionX, positionY);
 		renderItem(note, true);
 	}
 
 	function createGroupAt(positionX: number, positionY: number): void {
-		const current = currentBoard();
-		const groupCount = current.items.filter((item) => item.type === "group").length + 1;
-		const group: GroupItem = {
-			id: createId(),
-			type: "group",
-			x: positionX,
-			y: positionY,
-			title: `Group ${groupCount}`,
-			board: createBoard(`Group ${groupCount}`),
-			width: GROUP_WIDTH,
-		};
-		current.items.push(group);
+		const group = itemActions.createGroupAt(positionX, positionY);
 		renderItem(group, true);
 	}
 
 	function createOrganizerAt(positionX: number, positionY: number): void {
-		const current = currentBoard();
-		const organizerCount =
-			current.items.filter((item) => item.type === "organizer").length + 1;
-		const organizer: OrganizerItem = {
-			id: createId(),
-			type: "organizer",
-			x: positionX,
-			y: positionY,
-			title: `Organizer ${organizerCount}`,
-			width: ORGANIZER_WIDTH,
-			height: ORGANIZER_HEIGHT,
-			minWidth: ORGANIZER_WIDTH,
-			minHeight: ORGANIZER_HEIGHT,
-		};
-		current.items.push(organizer);
+		const organizer = itemActions.createOrganizerAt(positionX, positionY);
 		renderItem(organizer, true);
 	}
 

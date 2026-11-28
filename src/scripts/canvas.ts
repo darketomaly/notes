@@ -214,6 +214,10 @@ export function initCanvas(): void {
 	const camera: CameraState = { x: 0, y: 0, zoom: 1 };
 	let middlePanPointerId: number | null = null;
 	let middlePanLastPoint: Point | null = null;
+	let wheelPanTarget: Point | null = null;
+	let wheelPanAnimationFrame: number | null = null;
+	const WHEEL_PAN_EASING = 0.26;
+	const WHEEL_PAN_SNAP_DISTANCE = 0.45;
 
 	function applyCameraTransform(): void {
 		const translateScale = `translate3d(${camera.x}px, ${camera.y}px, 0) scale(${camera.zoom})`;
@@ -222,6 +226,9 @@ export function initCanvas(): void {
 			"transform",
 			`translate(${camera.x} ${camera.y}) scale(${camera.zoom})`,
 		);
+		if (activeRichEditor && !dom.textToolbar.hidden) {
+			positionTextToolbar(activeRichEditor);
+		}
 	}
 
 	function getViewportPoint(clientX: number, clientY: number): Point {
@@ -253,6 +260,105 @@ export function initCanvas(): void {
 		middlePanPointerId = null;
 		middlePanLastPoint = null;
 		dom.canvas.classList.remove("is-middle-panning");
+	}
+
+	function stopWheelPanAnimation(): void {
+		if (wheelPanAnimationFrame !== null) {
+			cancelAnimationFrame(wheelPanAnimationFrame);
+			wheelPanAnimationFrame = null;
+		}
+		wheelPanTarget = null;
+	}
+
+	function setCameraPosition(
+		positionX: number,
+		positionY: number,
+		snapToInteger: boolean,
+	): void {
+		camera.x = snapToInteger ? Math.round(positionX) : positionX;
+		camera.y = snapToInteger ? Math.round(positionY) : positionY;
+		applyCameraTransform();
+	}
+
+	function panCameraBy(
+		viewportDeltaX: number,
+		viewportDeltaY: number,
+		snapToInteger = camera.zoom === 1,
+	): void {
+		if (viewportDeltaX === 0 && viewportDeltaY === 0) {
+			return;
+		}
+
+		setCameraPosition(
+			camera.x + viewportDeltaX,
+			camera.y + viewportDeltaY,
+			snapToInteger,
+		);
+	}
+
+	function scheduleSmoothWheelPan(): void {
+		if (wheelPanAnimationFrame !== null) {
+			return;
+		}
+
+		const step = () => {
+			if (!wheelPanTarget) {
+				wheelPanAnimationFrame = null;
+				return;
+			}
+
+			const remainingX = wheelPanTarget.x - camera.x;
+			const remainingY = wheelPanTarget.y - camera.y;
+			if (
+				Math.abs(remainingX) <= WHEEL_PAN_SNAP_DISTANCE &&
+				Math.abs(remainingY) <= WHEEL_PAN_SNAP_DISTANCE
+			) {
+				setCameraPosition(
+					wheelPanTarget.x,
+					wheelPanTarget.y,
+					camera.zoom === 1,
+				);
+				wheelPanTarget = null;
+				wheelPanAnimationFrame = null;
+				return;
+			}
+
+			panCameraBy(
+				remainingX * WHEEL_PAN_EASING,
+				remainingY * WHEEL_PAN_EASING,
+				false,
+			);
+			wheelPanAnimationFrame = requestAnimationFrame(step);
+		};
+
+		wheelPanAnimationFrame = requestAnimationFrame(step);
+	}
+
+	function queueSmoothWheelPan(viewportDeltaX: number, viewportDeltaY: number): void {
+		if (viewportDeltaX === 0 && viewportDeltaY === 0) {
+			return;
+		}
+
+		if (!wheelPanTarget) {
+			wheelPanTarget = { x: camera.x, y: camera.y };
+		}
+		wheelPanTarget.x += viewportDeltaX;
+		wheelPanTarget.y += viewportDeltaY;
+		scheduleSmoothWheelPan();
+	}
+
+	function getWheelPixelDeltas(event: WheelEvent): Point {
+		if (event.deltaMode === WheelEvent.DOM_DELTA_PIXEL) {
+			return { x: event.deltaX, y: event.deltaY };
+		}
+		if (event.deltaMode === WheelEvent.DOM_DELTA_LINE) {
+			const lineHeight = 16;
+			return { x: event.deltaX * lineHeight, y: event.deltaY * lineHeight };
+		}
+		return {
+			x: event.deltaX * dom.canvas.clientWidth,
+			y: event.deltaY * dom.canvas.clientHeight,
+		};
 	}
 
 	function currentBoard(): Board {
@@ -1909,6 +2015,7 @@ export function initCanvas(): void {
 		}
 
 		event.preventDefault();
+		stopWheelPanAnimation();
 		middlePanPointerId = event.pointerId;
 		middlePanLastPoint = getViewportPoint(event.clientX, event.clientY);
 		dom.canvas.classList.add("is-middle-panning");
@@ -1935,12 +2042,8 @@ export function initCanvas(): void {
 			return;
 		}
 
-		const nextCameraX = camera.x + viewportDeltaX;
-		const nextCameraY = camera.y + viewportDeltaY;
-		camera.x = camera.zoom === 1 ? Math.round(nextCameraX) : nextCameraX;
-		camera.y = camera.zoom === 1 ? Math.round(nextCameraY) : nextCameraY;
+		panCameraBy(viewportDeltaX, viewportDeltaY);
 		middlePanLastPoint = nextPoint;
-		applyCameraTransform();
 	});
 
 	document.addEventListener("pointerup", (event) => {
@@ -1957,7 +2060,52 @@ export function initCanvas(): void {
 
 	window.addEventListener("blur", () => {
 		stopMiddleMousePan();
+		stopWheelPanAnimation();
 	});
+
+	dom.canvas.addEventListener(
+		"wheel",
+		(event) => {
+			if (event.ctrlKey || event.metaKey) {
+				return;
+			}
+
+			const target = event.target;
+			if (
+				target instanceof HTMLElement &&
+				(target.closest("#context-menu") || target.closest("#text-toolbar"))
+			) {
+				return;
+			}
+			if (target instanceof Node && activeRichEditor?.contains(target)) {
+				return;
+			}
+			if (isActiveEditableTarget(target)) {
+				return;
+			}
+
+			const wheelDeltas = getWheelPixelDeltas(event);
+			let deltaX = wheelDeltas.x;
+			let deltaY = wheelDeltas.y;
+			if (event.shiftKey && deltaX === 0) {
+				deltaX = deltaY;
+				deltaY = 0;
+			}
+
+			const panDeltaX = -deltaX;
+			const panDeltaY = -deltaY;
+			if (panDeltaX === 0 && panDeltaY === 0) {
+				return;
+			}
+			if (middlePanPointerId !== null) {
+				return;
+			}
+
+			event.preventDefault();
+			queueSmoothWheelPan(panDeltaX, panDeltaY);
+		},
+		{ passive: false },
+	);
 
 	dom.canvas.addEventListener("click", (event) => {
 		if (suppressNextCanvasClick) {

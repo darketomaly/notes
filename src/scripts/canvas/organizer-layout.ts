@@ -109,10 +109,11 @@ export function layoutOrganizerItems({
 		cursorY = contained.y + itemHeight + ORGANIZER_GRID_SIZE;
 	}
 
-	const requiredWidth = Math.max(
-		organizer.minWidth,
-		Math.ceil(usedRight - organizer.x + ORGANIZER_BODY_INSET),
-	);
+	const contentWidth = Math.ceil(usedRight - organizer.x + ORGANIZER_BODY_INSET);
+	const requiredWidth =
+		containedItems.length > 0
+			? contentWidth
+			: Math.max(organizer.minWidth, contentWidth);
 	const requiredHeight = Math.max(
 		organizer.minHeight,
 		Math.ceil(usedBottom - organizer.y + ORGANIZER_BODY_INSET),

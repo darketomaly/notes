@@ -62,6 +62,15 @@ interface ConnectionDraft {
 	fixedItemId: string;
 }
 
+interface DragPointerLikeEvent {
+	clientX?: number;
+	clientY?: number;
+	client?: {
+		x?: number;
+		y?: number;
+	};
+}
+
 interface DomRefs {
 	canvas: HTMLElement;
 	itemsLayer: HTMLElement;
@@ -216,6 +225,25 @@ export function initCanvas(): void {
 
 	function getWorldPoint(clientX: number, clientY: number): Point {
 		return cameraControls.getWorldPoint(clientX, clientY);
+	}
+
+	function getDragEventWorldPoint(event: DragPointerLikeEvent): Point | null {
+		const clientX =
+			typeof event.clientX === "number"
+				? event.clientX
+				: typeof event.client?.x === "number"
+					? event.client.x
+					: null;
+		const clientY =
+			typeof event.clientY === "number"
+				? event.clientY
+				: typeof event.client?.y === "number"
+					? event.client.y
+					: null;
+		if (clientX === null || clientY === null) {
+			return null;
+		}
+		return getWorldPoint(clientX, clientY);
 	}
 
 	function stopWheelPanAnimation(): void {
@@ -785,6 +813,7 @@ export function initCanvas(): void {
 					};
 					let appliedDx = worldDelta.x;
 					let appliedDy = worldDelta.y;
+					const pointerWorld = getDragEventWorldPoint(event as DragPointerLikeEvent);
 
 					const draggedItems: Array<{ data: CanvasItem; element: HTMLElement }> = [];
 					for (const id of draggedIds) {
@@ -806,19 +835,21 @@ export function initCanvas(): void {
 					const primaryDragged = draggedItems.length === 1 ? draggedItems[0] : null;
 					const hoveredDropOrganizer =
 						primaryDragged && isContainableItem(primaryDragged.data)
-							? resolveOrganizerForPoint(
-									{
-										x:
-											primaryDragged.element.offsetLeft +
-											primaryDragged.element.offsetWidth / 2 +
-											appliedDx,
-										y:
-											primaryDragged.element.offsetTop +
-											primaryDragged.element.offsetHeight / 2 +
-											appliedDy,
-									},
-									primaryDragged.data.id,
-								)
+							? pointerWorld && primaryDragged.data.id === item.id
+								? resolveOrganizerForPoint(pointerWorld, primaryDragged.data.id)
+								: resolveOrganizerForPoint(
+										{
+											x:
+												primaryDragged.element.offsetLeft +
+												primaryDragged.element.offsetWidth / 2 +
+												appliedDx,
+											y:
+												primaryDragged.element.offsetTop +
+												primaryDragged.element.offsetHeight / 2 +
+												appliedDy,
+										},
+										primaryDragged.data.id,
+									)
 							: null;
 					setActiveDropTargetOrganizer(hoveredDropOrganizer?.id ?? null);
 					const singleDraggedItem = draggedItems.length === 1 ? draggedItems[0].data : null;
@@ -876,17 +907,23 @@ export function initCanvas(): void {
 						if (!isContainableItem(dragged.data) || !dragged.data.parentOrganizerId) {
 							continue;
 						}
-						const organizer = findOrganizerInCurrentBoard(dragged.data.parentOrganizerId);
-						if (!organizer) {
+						const hoveredOrganizer =
+							pointerWorld && dragged.data.id === item.id
+								? resolveOrganizerForPoint(pointerWorld, dragged.data.id)
+								: resolveOrganizerForDroppedItem(dragged.data, dragged.element);
+						if (
+							!hoveredOrganizer ||
+							hoveredOrganizer.id !== dragged.data.parentOrganizerId
+						) {
 							continue;
 						}
-						clampInsideOrganizer(dragged.data, dragged.element, organizer);
-						layoutOrganizerItems(organizer.id);
+						clampInsideOrganizer(dragged.data, dragged.element, hoveredOrganizer);
 					}
 					renderConnections();
 					refreshConnectionPreview();
 				},
-				end() {
+				end(event) {
+					const pointerWorld = getDragEventWorldPoint(event as DragPointerLikeEvent);
 					const affectedOrganizerIds = new Set<string>();
 					for (const movedId of draggedIds) {
 						const movedItem = currentBoard().items.find((candidate) => candidate.id === movedId);
@@ -898,7 +935,10 @@ export function initCanvas(): void {
 						if (movedItem.parentOrganizerId) {
 							affectedOrganizerIds.add(movedItem.parentOrganizerId);
 						}
-						const organizer = resolveOrganizerForDroppedItem(movedItem, movedElement);
+						const organizer =
+							pointerWorld && movedItem.id === item.id
+								? resolveOrganizerForPoint(pointerWorld, movedItem.id)
+								: resolveOrganizerForDroppedItem(movedItem, movedElement);
 						if (organizer) {
 							movedItem.parentOrganizerId = organizer.id;
 							affectedOrganizerIds.add(organizer.id);

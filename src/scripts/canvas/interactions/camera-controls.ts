@@ -47,6 +47,9 @@ export function createCameraControls({
 			"transform",
 			`translate(${camera.x} ${camera.y}) scale(${camera.zoom})`,
 		);
+		canvas.style.setProperty("--canvas-grid-offset-x", `${camera.x}px`);
+		canvas.style.setProperty("--canvas-grid-offset-y", `${camera.y}px`);
+		canvas.style.setProperty("--canvas-grid-scale", `${camera.zoom}`);
 		onTransform?.();
 	};
 

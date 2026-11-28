@@ -8,7 +8,10 @@
 	-webkit-user-select: none;
 	-webkit-touch-callout: none;
 	background:
-		radial-gradient(circle at 1px 1px, #2a2a2a 1px, transparent 0) 0 0 / 24px 24px,
+		radial-gradient(circle at 1px 1px, #2a2a2a 1px, transparent 0)
+			var(--canvas-grid-offset-x, 0px) var(--canvas-grid-offset-y, 0px) /
+			calc(24px * var(--canvas-grid-scale, 1))
+			calc(24px * var(--canvas-grid-scale, 1)),
 		#171717;
 }
 

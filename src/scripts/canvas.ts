@@ -713,7 +713,10 @@ export function initCanvas(): void {
 			const last = sortedBounds[sortedBounds.length - 1];
 			lineWorldY = last.top + last.height + ORGANIZER_GRID_SIZE;
 		} else {
-			lineWorldY = sortedBounds[insertIndex].top;
+			const previous = sortedBounds[insertIndex - 1];
+			const next = sortedBounds[insertIndex];
+			const previousBottom = previous.top + previous.height;
+			lineWorldY = previousBottom + (next.top - previousBottom) / 2;
 		}
 
 		const minimumLineOffsetY = organizerBodyBounds.top - organizer.y;

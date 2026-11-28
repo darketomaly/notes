@@ -1,5 +1,4 @@
 import interact from "interactjs";
-import hotkeys from "hotkeys-js";
 import {
 	DRAG_SNAP_DISTANCE,
 	GROUP_WIDTH,
@@ -52,6 +51,10 @@ import {
 import { createCanvasContextMenu } from "./canvas/context-menu";
 import { createCameraControls } from "./canvas/interactions/camera-controls";
 import { createSelectionControls } from "./canvas/interactions/selection-controls";
+import {
+	setupKeyboardShortcuts,
+	type EditableRenameTarget,
+} from "./canvas/keyboard-shortcuts";
 import { createTextToolbarController } from "./canvas/text-toolbar";
 
 interface ConnectionDraft {
@@ -1948,70 +1951,40 @@ export function initCanvas(): void {
 		);
 	}
 
-	hotkeys.filter = () => true;
+	setupKeyboardShortcuts({
+		hasActiveEditor: () => textToolbarController.hasActiveEditor(),
+		blurActiveEditor: () => textToolbarController.blurActiveEditor(),
+		isActiveEditableTarget,
+		clearTransientUI: () => {
+			closeContextMenu();
+			clearConnectionPreview();
+			setSingleSelectedItem(null);
+			stopMarqueeSelection();
+		},
+		getEditableRenameTarget: (): EditableRenameTarget | null => {
+			if (selectedItemIds.size !== 1) {
+				return null;
+			}
 
-	hotkeys("esc", { element: document }, (event) => {
-		event.preventDefault();
-		if (textToolbarController.hasActiveEditor()) {
-			textToolbarController.blurActiveEditor();
-		}
-		closeContextMenu();
-		clearConnectionPreview();
-		setSingleSelectedItem(null);
-		stopMarqueeSelection();
-	});
-
-	hotkeys("f2", { element: document }, (event) => {
-		if (textToolbarController.hasActiveEditor() || isActiveEditableTarget(event.target)) {
-			return;
-		}
-		if (selectedItemIds.size !== 1) {
-			return;
-		}
-
-		const selectedId = Array.from(selectedItemIds)[0];
-		const selectedItem = currentBoard().items.find((candidate) => candidate.id === selectedId);
-		if (!selectedItem) {
-			return;
-		}
-
-		if (selectedItem.type === "group") {
-			event.preventDefault();
-			startGroupEditingById(selectedItem.id);
-			return;
-		}
-		if (selectedItem.type === "organizer") {
-			event.preventDefault();
-			startOrganizerEditingById(selectedItem.id);
-		}
-	});
-
-	hotkeys("ctrl+d,command+d", { element: document }, (event) => {
-		event.preventDefault();
-		if (
-			textToolbarController.hasActiveEditor() ||
-			isActiveEditableTarget(event.target) ||
-			selectedItemIds.size === 0
-		) {
-			return;
-		}
-		if (duplicateItemsByIds(new Set(selectedItemIds))) {
-			renderBoard();
-		}
-	});
-
-	hotkeys("del", { element: document }, (event) => {
-		if (textToolbarController.hasActiveEditor() || isActiveEditableTarget(event.target)) {
-			return;
-		}
-		if (selectedItemIds.size === 0) {
-			return;
-		}
-
-		event.preventDefault();
-		if (deleteSelectedItems()) {
-			renderBoard();
-		}
+			const selectedId = Array.from(selectedItemIds)[0];
+			const selectedItem = currentBoard().items.find((candidate) => candidate.id === selectedId);
+			if (!selectedItem) {
+				return null;
+			}
+			if (selectedItem.type === "group") {
+				return { type: "group", id: selectedItem.id };
+			}
+			if (selectedItem.type === "organizer") {
+				return { type: "organizer", id: selectedItem.id };
+			}
+			return null;
+		},
+		hasSelection: () => selectedItemIds.size > 0,
+		duplicateSelection: () => duplicateItemsByIds(new Set(selectedItemIds)),
+		deleteSelection: () => deleteSelectedItems(),
+		renderBoard,
+		startGroupEditingById,
+		startOrganizerEditingById,
 	});
 
 	renderBoard();

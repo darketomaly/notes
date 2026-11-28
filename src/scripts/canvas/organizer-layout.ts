@@ -162,6 +162,36 @@ export function moveContainedItemToOrganizerEnd({
 	board.items.splice(insertIndex, 0, item);
 }
 
+export interface OrganizerContainedItemBounds {
+	itemId: string;
+	top: number;
+	height: number;
+}
+
+export function getOrganizerVerticalInsertIndex({
+	pointerY,
+	itemBounds,
+	excludeItemId,
+}: {
+	pointerY: number;
+	itemBounds: OrganizerContainedItemBounds[];
+	excludeItemId?: string;
+}): number {
+	const sortedBounds = itemBounds
+		.filter((candidate) => candidate.itemId !== excludeItemId)
+		.sort((left, right) => left.top - right.top);
+
+	for (let index = 0; index < sortedBounds.length; index += 1) {
+		const candidate = sortedBounds[index];
+		const midpointY = candidate.top + candidate.height / 2;
+		if (pointerY <= midpointY) {
+			return index;
+		}
+	}
+
+	return sortedBounds.length;
+}
+
 export function reorderContainedItemInOrganizer({
 	board,
 	organizerId,

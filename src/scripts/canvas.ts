@@ -1,7 +1,6 @@
 import interact from "interactjs";
 import hotkeys from "hotkeys-js";
 import {
-	CONTEXT_MENU_WIDTH,
 	DRAG_SNAP_DISTANCE,
 	GROUP_WIDTH,
 	NOTE_HEIGHT,
@@ -10,7 +9,6 @@ import {
 	ORGANIZER_HEIGHT,
 	ORGANIZER_WIDTH,
 	SVG_NS,
-	clampToCanvas,
 	createBoard,
 	createId,
 	getItemFallbackSize,
@@ -52,6 +50,7 @@ import {
 	createImageItemElement,
 	refreshImageResizeHandleContrast,
 } from "./canvas/items/image";
+import { createCanvasContextMenu } from "./canvas/context-menu";
 
 interface ConnectionDraft {
 	fixedItemId: string;
@@ -89,14 +88,6 @@ interface DomRefs {
 	textToolbar: HTMLElement;
 	boldAction: HTMLButtonElement;
 }
-
-type ContextMenuState =
-	| { type: "canvas"; point: Point }
-	| { type: "group"; groupId: string }
-	| { type: "organizer"; organizerId: string }
-	| { type: "note"; noteId: string }
-	| { type: "image"; imageId: string }
-	| { type: "connection"; connectionId: string };
 
 export function initCanvas(): void {
 	const canvas = document.getElementById("canvas");
@@ -185,7 +176,6 @@ export function initCanvas(): void {
 		boldAction,
 	};
 
-	let contextMenuState: ContextMenuState | null = null;
 	const rootBoard = createBoard("Home");
 	const boardStack: Board[] = [rootBoard];
 	const noteElements = new Map<string, HTMLElement>();
@@ -365,170 +355,43 @@ export function initCanvas(): void {
 		return boardStack[boardStack.length - 1];
 	}
 
+	const contextMenuController = createCanvasContextMenu({
+		dom: {
+			canvas: dom.canvas,
+			contextMenu: dom.contextMenu,
+			createNoteAction: dom.createNoteAction,
+			createGroupAction: dom.createGroupAction,
+			createOrganizerAction: dom.createOrganizerAction,
+			createImageAction: dom.createImageAction,
+			renameGroupAction: dom.renameGroupAction,
+			renameOrganizerAction: dom.renameOrganizerAction,
+			replaceGroupBgAction: dom.replaceGroupBgAction,
+			deleteGroupAction: dom.deleteGroupAction,
+			deleteOrganizerAction: dom.deleteOrganizerAction,
+			connectNoteAction: dom.connectNoteAction,
+			deleteImageAction: dom.deleteImageAction,
+			deleteConnectionAction: dom.deleteConnectionAction,
+			deleteNoteAction: dom.deleteNoteAction,
+			duplicateSelectionAction: dom.duplicateSelectionAction,
+			deleteSelectionAction: dom.deleteSelectionAction,
+		},
+		deps: {
+			getViewportPoint,
+			viewportToWorldPoint,
+			canOpenCanvasMenu,
+			findGroup: (groupId) => Boolean(findGroupInCurrentBoard(groupId)),
+			findOrganizer: (organizerId) => Boolean(findOrganizerInCurrentBoard(organizerId)),
+			findNote: (noteId) => Boolean(findNoteInCurrentBoard(noteId)),
+			findImage: (imageId) => Boolean(findImageInCurrentBoard(imageId)),
+			hasConnection: (connectionId) =>
+				currentBoard().connections.some((connection) => connection.id === connectionId),
+			isSelectionContextItem: (itemId) =>
+				selectedItemIds.size > 1 && selectedItemIds.has(itemId),
+		},
+	});
+
 	function closeContextMenu(): void {
-		dom.contextMenu.hidden = true;
-		contextMenuState = null;
-	}
-
-	function setSelectionActionsVisibility(visible: boolean): void {
-		dom.duplicateSelectionAction.hidden = !visible;
-		dom.deleteSelectionAction.hidden = !visible;
-	}
-
-	function getContextMenuItemId(): string | null {
-		if (!contextMenuState) {
-			return null;
-		}
-		if (contextMenuState.type === "note") {
-			return contextMenuState.noteId;
-		}
-		if (contextMenuState.type === "group") {
-			return contextMenuState.groupId;
-		}
-		if (contextMenuState.type === "organizer") {
-			return contextMenuState.organizerId;
-		}
-		if (contextMenuState.type === "image") {
-			return contextMenuState.imageId;
-		}
-		return null;
-	}
-
-	function getContextActionTargetIds(): Set<string> {
-		const contextItemId = getContextMenuItemId();
-		if (!contextItemId) {
-			return new Set<string>();
-		}
-		if (selectedItemIds.size > 1 && selectedItemIds.has(contextItemId)) {
-			return new Set(selectedItemIds);
-		}
-		return new Set([contextItemId]);
-	}
-
-	function refreshSelectionActionLabels(): void {
-		const contextItemId = getContextMenuItemId();
-		const usingSelection =
-			Boolean(contextItemId) &&
-			selectedItemIds.size > 1 &&
-			selectedItemIds.has(contextItemId);
-		dom.duplicateSelectionAction.textContent = usingSelection
-			? "Duplicate selection"
-			: "Duplicate";
-		dom.deleteSelectionAction.textContent = usingSelection
-			? "Delete selection"
-			: "Delete";
-	}
-
-	function showCanvasMenu(point: Point): void {
-		contextMenuState = { type: "canvas", point };
-		dom.createNoteAction.hidden = false;
-		dom.createGroupAction.hidden = false;
-		dom.createOrganizerAction.hidden = false;
-		dom.createImageAction.hidden = false;
-		dom.renameGroupAction.hidden = true;
-		dom.renameOrganizerAction.hidden = true;
-		dom.replaceGroupBgAction.hidden = true;
-		dom.deleteGroupAction.hidden = true;
-		dom.deleteOrganizerAction.hidden = true;
-		dom.connectNoteAction.hidden = true;
-		dom.deleteImageAction.hidden = true;
-		dom.deleteConnectionAction.hidden = true;
-		dom.deleteNoteAction.hidden = true;
-		setSelectionActionsVisibility(false);
-	}
-
-	function showGroupMenu(groupId: string, showSelectionActions = false): void {
-		contextMenuState = { type: "group", groupId };
-		dom.createNoteAction.hidden = true;
-		dom.createGroupAction.hidden = true;
-		dom.createOrganizerAction.hidden = true;
-		dom.createImageAction.hidden = true;
-		dom.renameGroupAction.hidden = false;
-		dom.renameOrganizerAction.hidden = true;
-		dom.replaceGroupBgAction.hidden = false;
-		dom.deleteGroupAction.hidden = false;
-		dom.deleteOrganizerAction.hidden = true;
-		dom.connectNoteAction.hidden = true;
-		dom.deleteImageAction.hidden = true;
-		dom.deleteConnectionAction.hidden = true;
-		dom.deleteNoteAction.hidden = true;
-		setSelectionActionsVisibility(showSelectionActions);
-		refreshSelectionActionLabels();
-	}
-
-	function showOrganizerMenu(organizerId: string, showSelectionActions = false): void {
-		contextMenuState = { type: "organizer", organizerId };
-		dom.createNoteAction.hidden = true;
-		dom.createGroupAction.hidden = true;
-		dom.createOrganizerAction.hidden = true;
-		dom.createImageAction.hidden = true;
-		dom.renameGroupAction.hidden = true;
-		dom.renameOrganizerAction.hidden = false;
-		dom.replaceGroupBgAction.hidden = true;
-		dom.deleteGroupAction.hidden = true;
-		dom.deleteOrganizerAction.hidden = false;
-		dom.connectNoteAction.hidden = true;
-		dom.deleteImageAction.hidden = true;
-		dom.deleteConnectionAction.hidden = true;
-		dom.deleteNoteAction.hidden = true;
-		setSelectionActionsVisibility(showSelectionActions);
-		refreshSelectionActionLabels();
-	}
-
-	function showNoteMenu(noteId: string, showSelectionActions = false): void {
-		contextMenuState = { type: "note", noteId };
-		dom.createNoteAction.hidden = true;
-		dom.createGroupAction.hidden = true;
-		dom.createOrganizerAction.hidden = true;
-		dom.createImageAction.hidden = true;
-		dom.renameGroupAction.hidden = true;
-		dom.renameOrganizerAction.hidden = true;
-		dom.replaceGroupBgAction.hidden = true;
-		dom.deleteGroupAction.hidden = true;
-		dom.deleteOrganizerAction.hidden = true;
-		dom.connectNoteAction.hidden = false;
-		dom.deleteImageAction.hidden = true;
-		dom.deleteConnectionAction.hidden = true;
-		dom.deleteNoteAction.hidden = false;
-		setSelectionActionsVisibility(showSelectionActions);
-		refreshSelectionActionLabels();
-	}
-
-	function showImageMenu(imageId: string, showSelectionActions = false): void {
-		contextMenuState = { type: "image", imageId };
-		dom.createNoteAction.hidden = true;
-		dom.createGroupAction.hidden = true;
-		dom.createOrganizerAction.hidden = true;
-		dom.createImageAction.hidden = true;
-		dom.renameGroupAction.hidden = true;
-		dom.renameOrganizerAction.hidden = true;
-		dom.replaceGroupBgAction.hidden = true;
-		dom.deleteGroupAction.hidden = true;
-		dom.deleteOrganizerAction.hidden = true;
-		dom.connectNoteAction.hidden = false;
-		dom.deleteImageAction.hidden = false;
-		dom.deleteConnectionAction.hidden = true;
-		dom.deleteNoteAction.hidden = true;
-		setSelectionActionsVisibility(showSelectionActions);
-		refreshSelectionActionLabels();
-	}
-
-	function showConnectionMenu(connectionId: string): void {
-		contextMenuState = { type: "connection", connectionId };
-		dom.createNoteAction.hidden = true;
-		dom.createGroupAction.hidden = true;
-		dom.createOrganizerAction.hidden = true;
-		dom.createImageAction.hidden = true;
-		dom.renameGroupAction.hidden = true;
-		dom.renameOrganizerAction.hidden = true;
-		dom.replaceGroupBgAction.hidden = true;
-		dom.deleteGroupAction.hidden = true;
-		dom.deleteOrganizerAction.hidden = true;
-		dom.connectNoteAction.hidden = true;
-		dom.deleteImageAction.hidden = true;
-		dom.deleteConnectionAction.hidden = false;
-		dom.deleteNoteAction.hidden = true;
-		setSelectionActionsVisibility(false);
+		contextMenuController.close();
 	}
 
 	function refreshBoardHeader(): void {
@@ -699,13 +562,6 @@ export function initCanvas(): void {
 		connectionPreviewMousePoint = sourceElement ? getElementCenter(sourceElement) : null;
 		closeContextMenu();
 		refreshConnectionPreview();
-	}
-
-	function getMenuHeight(): number {
-		const visibleActions = dom.contextMenu.querySelectorAll("button:not([hidden])").length;
-		const actionHeight = 38;
-		const verticalPadding = 12;
-		return Math.max(52, visibleActions * actionHeight + verticalPadding);
 	}
 
 	function hideTextToolbar(): void {
@@ -1906,86 +1762,7 @@ export function initCanvas(): void {
 	});
 
 	dom.canvas.addEventListener("contextmenu", (event) => {
-		event.preventDefault();
-		const target = event.target instanceof Element ? event.target : null;
-		const viewportPoint = getViewportPoint(event.clientX, event.clientY);
-		const worldPoint = viewportToWorldPoint(viewportPoint);
-		const noteTarget = target?.closest(".note");
-		const groupTarget = target?.closest(".group-item");
-		const organizerTarget = target?.closest(".organizer-item");
-		const imageTarget = target?.closest(".image-item");
-		const connectionTarget = target?.closest("[data-connection-id]");
-
-		if (connectionTarget instanceof SVGElement) {
-			const connectionId = connectionTarget.getAttribute("data-connection-id");
-			if (
-				!connectionId ||
-				!currentBoard().connections.some((connection) => connection.id === connectionId)
-			) {
-				closeContextMenu();
-				return;
-			}
-			showConnectionMenu(connectionId);
-		} else if (noteTarget instanceof HTMLElement) {
-			if (noteTarget.classList.contains("is-editing")) {
-				closeContextMenu();
-				return;
-			}
-
-			const noteId = noteTarget.dataset.itemId;
-			if (!noteId || !findNoteInCurrentBoard(noteId)) {
-				closeContextMenu();
-				return;
-			}
-			showNoteMenu(noteId, true);
-		} else if (groupTarget instanceof HTMLElement) {
-			if (groupTarget.classList.contains("is-editing")) {
-				closeContextMenu();
-				return;
-			}
-
-			const groupId = groupTarget.dataset.itemId;
-			if (!groupId || !findGroupInCurrentBoard(groupId)) {
-				closeContextMenu();
-				return;
-			}
-			showGroupMenu(groupId, true);
-		} else if (organizerTarget instanceof HTMLElement) {
-			if (organizerTarget.classList.contains("is-editing")) {
-				closeContextMenu();
-				return;
-			}
-
-			const organizerId = organizerTarget.dataset.itemId;
-			if (!organizerId || !findOrganizerInCurrentBoard(organizerId)) {
-				closeContextMenu();
-				return;
-			}
-			showOrganizerMenu(organizerId, true);
-		} else if (imageTarget instanceof HTMLElement) {
-			const imageId = imageTarget.dataset.itemId;
-			if (!imageId || !findImageInCurrentBoard(imageId)) {
-				closeContextMenu();
-				return;
-			}
-			showImageMenu(imageId, true);
-		} else if (canOpenCanvasMenu(event.target)) {
-			showCanvasMenu(worldPoint);
-		} else {
-			closeContextMenu();
-			return;
-		}
-
-		const clampedMenu = clampToCanvas(
-			dom.canvas,
-			viewportPoint.x,
-			viewportPoint.y,
-			CONTEXT_MENU_WIDTH,
-			getMenuHeight(),
-		);
-		dom.contextMenu.style.left = `${clampedMenu.x}px`;
-		dom.contextMenu.style.top = `${clampedMenu.y}px`;
-		dom.contextMenu.hidden = false;
+		contextMenuController.handleContextMenuEvent(event);
 	});
 
 	document.addEventListener("pointermove", (event) => {
@@ -2257,6 +2034,7 @@ export function initCanvas(): void {
 	});
 
 	dom.createNoteAction.addEventListener("click", () => {
+		const contextMenuState = contextMenuController.getState();
 		if (!contextMenuState || contextMenuState.type !== "canvas") {
 			return;
 		}
@@ -2265,6 +2043,7 @@ export function initCanvas(): void {
 	});
 
 	dom.createGroupAction.addEventListener("click", () => {
+		const contextMenuState = contextMenuController.getState();
 		if (!contextMenuState || contextMenuState.type !== "canvas") {
 			return;
 		}
@@ -2273,6 +2052,7 @@ export function initCanvas(): void {
 	});
 
 	dom.createOrganizerAction.addEventListener("click", () => {
+		const contextMenuState = contextMenuController.getState();
 		if (!contextMenuState || contextMenuState.type !== "canvas") {
 			return;
 		}
@@ -2281,6 +2061,7 @@ export function initCanvas(): void {
 	});
 
 	dom.createImageAction.addEventListener("click", () => {
+		const contextMenuState = contextMenuController.getState();
 		if (!contextMenuState || contextMenuState.type !== "canvas") {
 			return;
 		}
@@ -2290,6 +2071,7 @@ export function initCanvas(): void {
 	});
 
 	dom.renameGroupAction.addEventListener("click", () => {
+		const contextMenuState = contextMenuController.getState();
 		if (!contextMenuState || contextMenuState.type !== "group") {
 			return;
 		}
@@ -2298,6 +2080,7 @@ export function initCanvas(): void {
 	});
 
 	dom.renameOrganizerAction.addEventListener("click", () => {
+		const contextMenuState = contextMenuController.getState();
 		if (!contextMenuState || contextMenuState.type !== "organizer") {
 			return;
 		}
@@ -2306,6 +2089,7 @@ export function initCanvas(): void {
 	});
 
 	dom.replaceGroupBgAction.addEventListener("click", () => {
+		const contextMenuState = contextMenuController.getState();
 		if (!contextMenuState || contextMenuState.type !== "group") {
 			return;
 		}
@@ -2354,6 +2138,7 @@ export function initCanvas(): void {
 	dom.connectNoteAction.addEventListener("click", (event) => {
 		event.preventDefault();
 		event.stopPropagation();
+		const contextMenuState = contextMenuController.getState();
 
 		if (
 			!contextMenuState ||
@@ -2367,6 +2152,7 @@ export function initCanvas(): void {
 	});
 
 	dom.deleteGroupAction.addEventListener("click", () => {
+		const contextMenuState = contextMenuController.getState();
 		if (!contextMenuState || contextMenuState.type !== "group") {
 			return;
 		}
@@ -2380,6 +2166,7 @@ export function initCanvas(): void {
 	});
 
 	dom.deleteOrganizerAction.addEventListener("click", () => {
+		const contextMenuState = contextMenuController.getState();
 		if (!contextMenuState || contextMenuState.type !== "organizer") {
 			return;
 		}
@@ -2393,6 +2180,7 @@ export function initCanvas(): void {
 	});
 
 	dom.deleteNoteAction.addEventListener("click", () => {
+		const contextMenuState = contextMenuController.getState();
 		if (!contextMenuState || contextMenuState.type !== "note") {
 			return;
 		}
@@ -2406,6 +2194,7 @@ export function initCanvas(): void {
 	});
 
 	dom.deleteImageAction.addEventListener("click", () => {
+		const contextMenuState = contextMenuController.getState();
 		if (!contextMenuState || contextMenuState.type !== "image") {
 			return;
 		}
@@ -2419,6 +2208,7 @@ export function initCanvas(): void {
 	});
 
 	dom.deleteConnectionAction.addEventListener("click", () => {
+		const contextMenuState = contextMenuController.getState();
 		if (!contextMenuState || contextMenuState.type !== "connection") {
 			return;
 		}
@@ -2437,7 +2227,7 @@ export function initCanvas(): void {
 	});
 
 	dom.duplicateSelectionAction.addEventListener("click", () => {
-		const targetIds = getContextActionTargetIds();
+		const targetIds = contextMenuController.getActionTargetIds(selectedItemIds);
 		if (!duplicateItemsByIds(targetIds)) {
 			closeContextMenu();
 			return;
@@ -2447,7 +2237,7 @@ export function initCanvas(): void {
 	});
 
 	dom.deleteSelectionAction.addEventListener("click", () => {
-		const targetIds = getContextActionTargetIds();
+		const targetIds = contextMenuController.getActionTargetIds(selectedItemIds);
 		if (!deleteItemsByIds(targetIds)) {
 			closeContextMenu();
 			return;

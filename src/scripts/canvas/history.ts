@@ -25,6 +25,7 @@ interface CreateCanvasHistoryControllerOptions {
 export interface CanvasHistoryController {
 	beginTransaction: () => number;
 	commitTransaction: (token: number) => boolean;
+	abortTransaction: (token: number) => void;
 	undo: () => CanvasHistorySnapshot | null;
 	redo: () => CanvasHistorySnapshot | null;
 	canUndo: () => boolean;
@@ -96,6 +97,10 @@ export function createCanvasHistoryController({
 		return true;
 	};
 
+	const abortTransaction = (token: number): void => {
+		pendingTransactions.delete(token);
+	};
+
 	const undo = (): CanvasHistorySnapshot | null => {
 		const entry = undoStack.pop();
 		if (!entry) {
@@ -119,6 +124,7 @@ export function createCanvasHistoryController({
 	return {
 		beginTransaction,
 		commitTransaction,
+		abortTransaction,
 		undo,
 		redo,
 		canUndo: () => undoStack.length > 0,

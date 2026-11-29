@@ -247,6 +247,7 @@ export function initCanvas(): void {
 	let connectionPreviewMousePoint: Point | null = null;
 	const selectionControls = createSelectionControls({ canvas: dom.canvas });
 	const selectedItemIds = selectionControls.selectedItemIds;
+	let lastPointerClientPoint: Point | null = null;
 	const historyController = createCanvasHistoryController({
 		getLiveState: () => ({
 			rootBoard: boardStack[0],
@@ -319,6 +320,13 @@ export function initCanvas(): void {
 		historyController.commitTransaction(transactionToken);
 	}
 
+	function cancelHistoryTransaction(transactionToken: number | null): void {
+		if (transactionToken === null) {
+			return;
+		}
+		historyController.abortTransaction(transactionToken);
+	}
+
 	function applyHistorySnapshot(snapshot: CanvasHistorySnapshot): void {
 		const restoredBoardStack = resolveBoardPathByIds(
 			snapshot.rootBoard,
@@ -373,6 +381,24 @@ export function initCanvas(): void {
 
 	function getWorldPoint(clientX: number, clientY: number): Point {
 		return cameraControls.getWorldPoint(clientX, clientY);
+	}
+
+	function getPreferredPasteWorldPoint(): Point {
+		const canvasBounds = dom.canvas.getBoundingClientRect();
+		if (
+			lastPointerClientPoint &&
+			lastPointerClientPoint.x >= canvasBounds.left &&
+			lastPointerClientPoint.x <= canvasBounds.right &&
+			lastPointerClientPoint.y >= canvasBounds.top &&
+			lastPointerClientPoint.y <= canvasBounds.bottom
+		) {
+			return getWorldPoint(lastPointerClientPoint.x, lastPointerClientPoint.y);
+		}
+
+		return viewportToWorldPoint({
+			x: canvasBounds.width / 2,
+			y: canvasBounds.height / 2,
+		});
 	}
 
 	function getDragEventClientPoint(event: DragPointerLikeEvent): Point | null {
@@ -1143,6 +1169,7 @@ export function initCanvas(): void {
 		const historyToken = beginHistoryTransaction();
 		const removed = itemActions.removeNoteById(noteId);
 		if (!removed) {
+			cancelHistoryTransaction(historyToken);
 			return false;
 		}
 		commitHistoryTransaction(historyToken);
@@ -1153,6 +1180,7 @@ export function initCanvas(): void {
 		const historyToken = beginHistoryTransaction();
 		const removed = itemActions.removeGroupById(groupId);
 		if (!removed) {
+			cancelHistoryTransaction(historyToken);
 			return false;
 		}
 		commitHistoryTransaction(historyToken);
@@ -1163,6 +1191,7 @@ export function initCanvas(): void {
 		const historyToken = beginHistoryTransaction();
 		const removed = itemActions.removeImageById(imageId);
 		if (!removed) {
+			cancelHistoryTransaction(historyToken);
 			return false;
 		}
 		commitHistoryTransaction(historyToken);
@@ -1173,6 +1202,7 @@ export function initCanvas(): void {
 		const historyToken = beginHistoryTransaction();
 		const removed = itemActions.removeOrganizerById(organizerId);
 		if (!removed) {
+			cancelHistoryTransaction(historyToken);
 			return false;
 		}
 		commitHistoryTransaction(historyToken);
@@ -1183,6 +1213,7 @@ export function initCanvas(): void {
 		const historyToken = beginHistoryTransaction();
 		const removedAny = itemActions.deleteSelectedItems();
 		if (!removedAny) {
+			cancelHistoryTransaction(historyToken);
 			return false;
 		}
 		commitHistoryTransaction(historyToken);
@@ -1193,6 +1224,7 @@ export function initCanvas(): void {
 		const historyToken = beginHistoryTransaction();
 		const removedAny = itemActions.deleteItemsByIds(itemIds);
 		if (!removedAny) {
+			cancelHistoryTransaction(historyToken);
 			return false;
 		}
 		commitHistoryTransaction(historyToken);
@@ -1203,6 +1235,23 @@ export function initCanvas(): void {
 		const historyToken = beginHistoryTransaction();
 		const duplicated = itemActions.duplicateItemsByIds(itemIds);
 		if (!duplicated) {
+			cancelHistoryTransaction(historyToken);
+			return false;
+		}
+		commitHistoryTransaction(historyToken);
+		return true;
+	}
+
+	function copyItemsByIds(itemIds: Set<string>): boolean {
+		return itemActions.copyItemsByIds(itemIds);
+	}
+
+	function pasteCopiedItemsNearPointer(): boolean {
+		const worldPoint = getPreferredPasteWorldPoint();
+		const historyToken = beginHistoryTransaction();
+		const pasted = itemActions.pasteCopiedItemsAt(worldPoint.x, worldPoint.y);
+		if (!pasted) {
+			cancelHistoryTransaction(historyToken);
 			return false;
 		}
 		commitHistoryTransaction(historyToken);
@@ -2184,6 +2233,7 @@ export function initCanvas(): void {
 	});
 
 	document.addEventListener("pointermove", (event) => {
+		lastPointerClientPoint = { x: event.clientX, y: event.clientY };
 		if (scrollbarsControls.handlePointerMove(event)) {
 			dom.canvas.classList.remove("is-connection-hovering");
 			return;
@@ -2655,6 +2705,7 @@ export function initCanvas(): void {
 	});
 
 	document.addEventListener("pointerdown", (event) => {
+		lastPointerClientPoint = { x: event.clientX, y: event.clientY };
 		const target = event.target;
 		textToolbarController.handleDocumentPointerDown(target);
 		zoomIndicatorControls.handleDocumentPointerDown(target);
@@ -2715,6 +2766,8 @@ export function initCanvas(): void {
 		hasSelection: () => selectedItemIds.size > 0,
 		duplicateSelection: () => duplicateItemsByIds(new Set(selectedItemIds)),
 		deleteSelection: () => deleteSelectedItems(),
+		copySelection: () => copyItemsByIds(new Set(selectedItemIds)),
+		pasteSelection: () => pasteCopiedItemsNearPointer(),
 		undo: undoHistory,
 		redo: redoHistory,
 		renderBoard,

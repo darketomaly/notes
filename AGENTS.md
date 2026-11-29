@@ -84,6 +84,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Toolbar/breadcrumb interactions block canvas hit-through (e.g., double-clicking breadcrumbs does not create notes on the canvas).
 - Marquee selection supports multi-select.
 - Selection actions include duplicate/delete (context menu + shortcuts).
+- Keyboard copy/paste supports selected single or multi-item sets (Ctrl/Cmd+C, Ctrl/Cmd+V), and paste positions copied content near the current mouse location.
 - Undo/redo (Ctrl/Cmd+Z, Ctrl+Shift+Z/Ctrl+Y) restores structural canvas actions including create/delete/duplicate, note/image resize, connection create/delete, drag moves, organizer containment reordering, and group/ancestor breadcrumb board transfers.
 
 ### Organizers

@@ -1,6 +1,7 @@
 import {
 	createBoard,
 	createId,
+	GROUP_HEIGHT,
 	GROUP_WIDTH,
 	NOTE_HEIGHT,
 	NOTE_WIDTH,
@@ -33,6 +34,13 @@ export interface ItemActionsController {
 	deleteSelectedItems: () => boolean;
 	deleteItemsByIds: (itemIds: Set<string>) => boolean;
 	duplicateItemsByIds: (itemIds: Set<string>) => boolean;
+	copyItemsByIds: (itemIds: Set<string>) => boolean;
+	pasteCopiedItemsAt: (positionX: number, positionY: number) => boolean;
+}
+
+interface CopiedItemsPayload {
+	items: CanvasItem[];
+	connections: Connection[];
 }
 
 export function createItemActions({
@@ -41,6 +49,8 @@ export function createItemActions({
 	clearConnectionDraftForItem,
 	layoutOrganizerItems,
 }: CreateItemActionsOptions): ItemActionsController {
+	let copiedItemsPayload: CopiedItemsPayload | null = null;
+
 	const removeNoteById = (noteId: string): boolean => {
 		const board = getBoard();
 		const index = board.items.findIndex((item) => item.type === "note" && item.id === noteId);
@@ -145,7 +155,7 @@ export function createItemActions({
 		return deleteItemsByIds(new Set(selectedItemIds));
 	};
 
-	const expandSelectionForDuplication = (initialSelectedIds: Set<string>): Set<string> => {
+	const expandSelectionForClone = (initialSelectedIds: Set<string>): Set<string> => {
 		const expanded = new Set(initialSelectedIds);
 		for (const id of Array.from(initialSelectedIds)) {
 			const item = getBoard().items.find((candidate) => candidate.id === id);
@@ -159,6 +169,26 @@ export function createItemActions({
 			}
 		}
 		return expanded;
+	};
+
+	const cloneItemForClipboard = (item: CanvasItem): CanvasItem => {
+		if (item.type === "group") {
+			return {
+				...item,
+				board: cloneBoardPreservingIds(item.board),
+			};
+		}
+
+		return { ...item };
+	};
+
+	const cloneBoardPreservingIds = (source: Board): Board => {
+		return {
+			id: source.id,
+			title: source.title,
+			items: source.items.map((item) => cloneItemForClipboard(item)),
+			connections: source.connections.map((connection) => ({ ...connection })),
+		};
 	};
 
 	const cloneItemForDuplicate = (
@@ -240,7 +270,7 @@ export function createItemActions({
 		}
 
 		const board = getBoard();
-		const idsToDuplicate = expandSelectionForDuplication(itemIds);
+		const idsToDuplicate = expandSelectionForClone(itemIds);
 		if (idsToDuplicate.size === 0) {
 			return false;
 		}
@@ -284,6 +314,164 @@ export function createItemActions({
 				toItemId,
 			});
 		}
+		board.connections.push(...clonedConnections);
+
+		const affectedOrganizerIds = new Set<string>();
+		for (const clone of clones) {
+			if (clone.type === "organizer") {
+				affectedOrganizerIds.add(clone.id);
+			}
+			if (isContainableItem(clone) && clone.parentOrganizerId) {
+				affectedOrganizerIds.add(clone.parentOrganizerId);
+			}
+		}
+		for (const organizerId of affectedOrganizerIds) {
+			layoutOrganizerItems(organizerId);
+		}
+
+		selectedItemIds.clear();
+		for (const clone of clones) {
+			selectedItemIds.add(clone.id);
+		}
+		return true;
+	};
+
+	const getItemFallbackSizeForBounds = (item: CanvasItem): { width: number; height: number } => {
+		if (item.type === "note") {
+			return {
+				width: item.width ?? NOTE_WIDTH,
+				height: item.height ?? item.minHeight ?? NOTE_HEIGHT,
+			};
+		}
+		if (item.type === "group") {
+			return {
+				width: item.width ?? GROUP_WIDTH,
+				height: GROUP_HEIGHT,
+			};
+		}
+		if (item.type === "image") {
+			return {
+				width: item.width,
+				height: item.height,
+			};
+		}
+		return {
+			width: item.width,
+			height: item.height,
+		};
+	};
+
+	const getItemsBounds = (
+		items: CanvasItem[],
+	): { left: number; top: number; width: number; height: number } | null => {
+		if (items.length === 0) {
+			return null;
+		}
+
+		let left = Number.POSITIVE_INFINITY;
+		let top = Number.POSITIVE_INFINITY;
+		let right = Number.NEGATIVE_INFINITY;
+		let bottom = Number.NEGATIVE_INFINITY;
+		for (const item of items) {
+			const fallbackSize = getItemFallbackSizeForBounds(item);
+			left = Math.min(left, item.x);
+			top = Math.min(top, item.y);
+			right = Math.max(right, item.x + fallbackSize.width);
+			bottom = Math.max(bottom, item.y + fallbackSize.height);
+		}
+
+		return {
+			left,
+			top,
+			width: Math.max(1, right - left),
+			height: Math.max(1, bottom - top),
+		};
+	};
+
+	const copyItemsByIds = (itemIds: Set<string>): boolean => {
+		if (itemIds.size === 0) {
+			return false;
+		}
+
+		const board = getBoard();
+		const idsToCopy = expandSelectionForClone(itemIds);
+		if (idsToCopy.size === 0) {
+			return false;
+		}
+
+		const copiedItems = board.items
+			.filter((item) => idsToCopy.has(item.id))
+			.map((item) => cloneItemForClipboard(item));
+		if (copiedItems.length === 0) {
+			return false;
+		}
+
+		const copiedConnections = board.connections
+			.filter(
+				(connection) =>
+					idsToCopy.has(connection.fromItemId) &&
+					idsToCopy.has(connection.toItemId),
+			)
+			.map((connection) => ({ ...connection }));
+
+		copiedItemsPayload = {
+			items: copiedItems,
+			connections: copiedConnections,
+		};
+		return true;
+	};
+
+	const pasteCopiedItemsAt = (positionX: number, positionY: number): boolean => {
+		if (!copiedItemsPayload || copiedItemsPayload.items.length === 0) {
+			return false;
+		}
+
+		const board = getBoard();
+		const bounds = getItemsBounds(copiedItemsPayload.items);
+		if (!bounds) {
+			return false;
+		}
+
+		const offsetX = positionX - (bounds.left + bounds.width / 2);
+		const offsetY = positionY - (bounds.top + bounds.height / 2);
+		const idMap = new Map<string, string>();
+		const clones: CanvasItem[] = [];
+		for (const item of copiedItemsPayload.items) {
+			const clone = cloneItemForDuplicate(item, offsetX, offsetY);
+			idMap.set(item.id, clone.id);
+			clones.push(clone);
+		}
+		if (clones.length === 0) {
+			return false;
+		}
+
+		for (const clone of clones) {
+			if (!isContainableItem(clone) || !clone.parentOrganizerId) {
+				continue;
+			}
+			const remappedParentId = idMap.get(clone.parentOrganizerId);
+			if (remappedParentId) {
+				clone.parentOrganizerId = remappedParentId;
+				continue;
+			}
+			delete clone.parentOrganizerId;
+		}
+
+		const clonedConnections: Connection[] = [];
+		for (const connection of copiedItemsPayload.connections) {
+			const fromItemId = idMap.get(connection.fromItemId);
+			const toItemId = idMap.get(connection.toItemId);
+			if (!fromItemId || !toItemId) {
+				continue;
+			}
+			clonedConnections.push({
+				id: createId(),
+				fromItemId,
+				toItemId,
+			});
+		}
+
+		board.items.push(...clones);
 		board.connections.push(...clonedConnections);
 
 		const affectedOrganizerIds = new Set<string>();
@@ -367,5 +555,7 @@ export function createItemActions({
 		deleteSelectedItems,
 		deleteItemsByIds,
 		duplicateItemsByIds,
+		copyItemsByIds,
+		pasteCopiedItemsAt,
 	};
 }

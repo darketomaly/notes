@@ -14,6 +14,8 @@ interface SetupKeyboardShortcutsOptions {
 	hasSelection: () => boolean;
 	duplicateSelection: () => boolean;
 	deleteSelection: () => boolean;
+	copySelection: () => boolean;
+	pasteSelection: () => boolean;
 	undo: () => boolean;
 	redo: () => boolean;
 	renderBoard: () => void;
@@ -30,6 +32,8 @@ export function setupKeyboardShortcuts({
 	hasSelection,
 	duplicateSelection,
 	deleteSelection,
+	copySelection,
+	pasteSelection,
 	undo,
 	redo,
 	renderBoard,
@@ -82,6 +86,26 @@ export function setupKeyboardShortcuts({
 
 		event.preventDefault();
 		if (deleteSelection()) {
+			renderBoard();
+		}
+	});
+
+	hotkeys("ctrl+c,command+c", { element: document }, (event) => {
+		if (hasActiveEditor() || isActiveEditableTarget(event.target) || !hasSelection()) {
+			return;
+		}
+
+		event.preventDefault();
+		copySelection();
+	});
+
+	hotkeys("ctrl+v,command+v", { element: document }, (event) => {
+		if (hasActiveEditor() || isActiveEditableTarget(event.target)) {
+			return;
+		}
+
+		event.preventDefault();
+		if (pasteSelection()) {
 			renderBoard();
 		}
 	});

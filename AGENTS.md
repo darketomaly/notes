@@ -1,22 +1,127 @@
+# AGENT PLAYBOOK (Notes App)
+
+## Product target
+
+Build and maintain a **Figma/Milanote-like web app for visual note-making**.
+
+## Engineering rules (non-negotiable)
+
+1. **Modular by responsibility.** Do not pile unrelated logic into `src/scripts/canvas.ts` or one CSS file.
+2. **Design for future features.** Prefer configurable constants/options over hardcoded behavior.
+3. **Keep files small and focused.** If a file grows noticeably or mixes domains, extract a module.
+4. **Propagate behavior across all layers.** For feature work, update:
+   - DOM/component structure
+   - Interaction/controller logic
+   - Styles
+   - This file (`AGENTS.md`)
+5. **Preserve existing UX contracts** unless the task explicitly changes them.
+
+## Current architecture map
+
+- `src/components/Canvas.astro`
+  - Canvas shell and static UI elements (layers, toolbars, context menu, scrollbars).
+- `src/scripts/canvas.ts`
+  - Composition root: wires modules, board state, item rendering, and top-level event plumbing.
+- `src/scripts/canvas/model.ts`
+  - Shared types, constants, and core helpers.
+- `src/scripts/canvas/interactions/*`
+  - `camera-controls.ts`: camera/world/viewport pan mechanics.
+  - `selection-controls.ts`: marquee + snap guides + selection UI state.
+  - `scrollbar-controls.ts`: custom vertical/horizontal scrollbar behavior.
+- `src/scripts/canvas/items/*`
+  - Item-specific rendering + editing interaction for note/group/organizer/image.
+- `src/scripts/canvas/context-menu.ts`
+  - Context menu state machine + action visibility.
+- `src/scripts/canvas/item-actions.ts`
+  - CRUD/duplicate/delete behavior for canvas items and dependent links.
+- `src/scripts/canvas/organizer-layout.ts`
+  - Organizer containment, layout, insert positioning, reorder logic.
+- `src/scripts/canvas/text-toolbar.ts`
+  - Rich-text bold toolbar behavior for note editing.
+- `src/scripts/canvas/keyboard-shortcuts.ts`
+  - Keyboard bindings and routing.
+- `src/styles/canvas/*.css`
+  - Split styles by concern (`layout`, `selection`, `scrollbars`, `items/*`, etc.).
+
+## Current feature mechanics (source of truth)
+
+### Canvas + camera
+
+- Infinite-style dark grid canvas with world/viewport transforms.
+- Wheel panning uses smoothing/easing; middle mouse supports drag-panning.
+- Connections layer and items layer are transformed together by camera state.
+
+### Boards + items
+
+- Root board with nested boards via **Group** items.
+- Breadcrumb navigation reflects board stack.
+- Item types: **note, group, organizer, image**.
+- Item creation:
+  - Double-click canvas creates a note.
+  - Context menu supports creating note/group/organizer/image.
+
+### Editing + manipulation
+
+- Notes support rich-text content editing and bold formatting via floating toolbar.
+- Groups and organizers support inline title renaming.
+- Notes/images are resizable.
+- Items are draggable; snapping guides are shown during alignment.
+- Marquee selection supports multi-select.
+- Selection actions include duplicate/delete (context menu + shortcuts).
+
+### Organizers
+
+- Organizers contain note/group/image items.
+- Contained items auto-layout vertically and organizer size expands as needed.
+- Drag/drop supports organizer targeting and insert-position preview.
+
+### Connections
+
+- Directed connections with arrowheads between connectable items (notes/images).
+- Connection preview during draft and context-menu deletion for edges.
+
+### Scrollbars (custom, Figma-like)
+
+- Vertical + horizontal custom scrollbars are overlays (not native browser scrollbars).
+- Hidden when no offscreen content exists on that axis.
+- Visible only when content is outside viewport bounds.
+- Thumb size reflects viewport/content range; farther range => smaller thumb.
+- Scrollbar track click + thumb drag pans camera on matching axis.
+- During thumb drag, size/range metrics are frozen; recomputed on release.
+- Scrollbar events block canvas hit-through (no accidental canvas double-click creation).
+- Current thumb visual intensity is reduced (alpha `0.31`).
+
+## Required maintenance rule for agents
+
+**On every feature addition, update, or behavior change, update this file in the same change set.**
+
+At minimum, update:
+1. `Current feature mechanics` if behavior changed.
+2. `Current architecture map` if file/module ownership changed.
+3. Any new invariant/contract needed to avoid regressions.
+
+Do not leave `AGENTS.md` stale.
+
 ## Development
 
 When starting the dev server, use background mode:
 
-```
+```sh
 astro dev --background
 ```
 
-Manage the background server with `astro dev stop`, `astro dev status`, and `astro dev logs`.
+Manage the background server with:
 
-## Documentation
+- `astro dev stop`
+- `astro dev status`
+- `astro dev logs`
 
-Full documentation: https://docs.astro.build
+## Astro documentation
 
-Consult these guides before working on related tasks:
-
-- [Adding pages, dynamic routes, or middleware](https://docs.astro.build/en/guides/routing/)
-- [Working with Astro components](https://docs.astro.build/en/basics/astro-components/)
-- [Using React, Vue, Svelte, or other framework components](https://docs.astro.build/en/guides/framework-components/)
-- [Adding or managing content](https://docs.astro.build/en/guides/content-collections/)
-- [Adding styles or using Tailwind](https://docs.astro.build/en/guides/styling/)
-- [Supporting multiple languages](https://docs.astro.build/en/guides/internationalization/)
+- Full docs: https://docs.astro.build
+- Routing: https://docs.astro.build/en/guides/routing/
+- Astro components: https://docs.astro.build/en/basics/astro-components/
+- Framework components: https://docs.astro.build/en/guides/framework-components/
+- Content collections: https://docs.astro.build/en/guides/content-collections/
+- Styling: https://docs.astro.build/en/guides/styling/
+- i18n: https://docs.astro.build/en/guides/internationalization/

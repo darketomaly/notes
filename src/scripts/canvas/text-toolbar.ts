@@ -6,6 +6,8 @@ interface CreateTextToolbarControllerOptions {
 	boldAction: HTMLButtonElement;
 }
 
+const LINE_CONTAINER_TAGS = new Set(["DIV", "P", "LI"]);
+
 export interface TextToolbarController {
 	hide: () => void;
 	repositionActive: () => void;
@@ -163,9 +165,50 @@ export function createTextToolbarController({
 		selection.addRange(fallbackRange);
 	};
 
+	const getVisualEmptyLineCount = (root: HTMLElement): number => {
+		const countNodeLines = (node: Node): number => {
+			if (node.nodeType === Node.TEXT_NODE) {
+				return 0;
+			}
+			if (!(node instanceof HTMLElement)) {
+				let nonElementLines = 0;
+				for (const child of Array.from(node.childNodes)) {
+					nonElementLines += countNodeLines(child);
+				}
+				return nonElementLines;
+			}
+			if (node.tagName === "BR") {
+				return 1;
+			}
+
+			let childLines = 0;
+			for (const child of Array.from(node.childNodes)) {
+				childLines += countNodeLines(child);
+			}
+
+			if (LINE_CONTAINER_TAGS.has(node.tagName)) {
+				return Math.max(1, childLines);
+			}
+
+			return childLines;
+		};
+
+		let totalLines = 0;
+		for (const child of Array.from(root.childNodes)) {
+			totalLines += countNodeLines(child);
+		}
+		return totalLines;
+	};
+
 	const normalizeRichEditorContent = (editor: HTMLElement): void => {
-		const text = editor.textContent ?? "";
-		if (!text.trim()) {
+		const text = (editor.textContent ?? "").replace(/\u200B/g, "");
+		const isFocused = document.activeElement === editor;
+		if (text.trim() || isFocused) {
+			return;
+		}
+
+		const visualEmptyLineCount = getVisualEmptyLineCount(editor);
+		if (visualEmptyLineCount <= 1) {
 			editor.innerHTML = "";
 		}
 	};

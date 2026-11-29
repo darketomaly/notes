@@ -42,6 +42,25 @@ This handoff now reflects the **implemented local-saving baseline**.
      2. `metadata.updatedAt` (secondary)
    - Newer queued/in-flight state wins; stale saves are ignored.
 
+6. **Multi-tab live sync baseline (peer-tab model)** ✅
+   - `src/scripts/canvas/tab-sync.ts`
+   - Local changes publish a document-sync envelope containing:
+     - `tabId`
+     - `eventId` (`tabId:sequence`)
+     - `sequence`
+     - `updatedAt`
+     - normalized document snapshot
+   - Transport:
+     - primary: `BroadcastChannel`
+     - fallback: localStorage storage-event payload key
+   - Incoming sync events:
+     - ignore self-originated events
+     - dedupe repeated deliveries (channel + storage echo)
+     - apply only fresher snapshots (`updatedAt` + deterministic tie-break)
+     - apply via `canvasState.applyDocumentSnapshot(...)`
+   - Loop guard:
+     - `document-apply` state changes are excluded from autosave + rebroadcast to avoid ping-pong loops.
+
 ## Validation coverage
 
 - `src/scripts/canvas/document.test.ts`
@@ -56,6 +75,10 @@ This handoff now reflects the **implemented local-saving baseline**.
   - debounce coalescing
   - in-flight/newer-save race handling
   - timestamp guard for same-revision updates
+- `src/scripts/canvas/tab-sync.test.ts`
+  - publish envelope shape (channel + fallback storage write)
+  - duplicate delivery suppression (channel + storage echo)
+  - self/stale envelope rejection
 
 ## Current behavioral contract
 
@@ -63,12 +86,14 @@ This handoff now reflects the **implemented local-saving baseline**.
 - Startup hydration is best-effort: bad persisted payloads are ignored, app still boots cleanly.
 - Parseable-but-messy payloads are normalized before apply.
 - Content-only edits that mutate items outside history transactions (note body and group/organizer title edits) emit `document-mutation` state changes on blur so autosave persists them.
+- Open tabs are treated as peer collaborators with live last-writer-wins sync based on freshness ordering.
 - Schema versioning rule remains:
   - `CANVAS_DOCUMENT_VERSION` is schema-only.
   - bump only when persisted shape changes, with migration + tests.
 
 ## Next recommended step (post-local baseline)
 
+- Add edit-time conflict UX policy for concurrent typing/title edits (for example defer or merge strategy while an input is actively focused) and explicit stale-local warning surfaces.
 - Add a remote persistence adapter (Railway/API-backed) behind the same `CanvasDocumentPersistenceAdapter` interface and define conflict/merge policy between local + remote sources.
 
 ## Railway universal login note (requested)

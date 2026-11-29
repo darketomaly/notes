@@ -76,6 +76,7 @@ import { createCanvasAutosaveController } from "./canvas/autosave";
 import { createItemActions } from "./canvas/item-actions";
 import { createLocalCanvasDocumentPersistenceAdapter } from "./canvas/persistence";
 import { createCanvasStateController } from "./canvas/state";
+import { createCanvasTabSyncController } from "./canvas/tab-sync";
 import { createTextToolbarController } from "./canvas/text-toolbar";
 
 interface ConnectionDraft {
@@ -283,6 +284,8 @@ export function initCanvas(): void {
 			console.error("Failed to save canvas document to local persistence.", error);
 		},
 	});
+	let isApplyingRemoteDocument = false;
+	let tabSyncController: ReturnType<typeof createCanvasTabSyncController> | null = null;
 	const canvasState = createCanvasStateController({
 		selectedItemIds,
 		getCameraState: () => cameraControls.getState(),
@@ -290,7 +293,25 @@ export function initCanvas(): void {
 			cameraControls.setState(camera);
 		},
 		onDidChange: (change) => {
+			if (change.reason === "document-apply" || isApplyingRemoteDocument) {
+				return;
+			}
 			autosaveController.enqueueChange(change);
+			tabSyncController?.publishChange(change);
+		},
+	});
+	tabSyncController = createCanvasTabSyncController({
+		onRemoteDocument: (document) => {
+			isApplyingRemoteDocument = true;
+			try {
+				canvasState.applyDocumentSnapshot(document);
+			} finally {
+				isApplyingRemoteDocument = false;
+			}
+			renderBoard();
+		},
+		onSyncError: (error) => {
+			console.error("Failed to sync canvas document across tabs.", error);
 		},
 	});
 

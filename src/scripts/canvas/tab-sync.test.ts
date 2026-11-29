@@ -1,0 +1,224 @@
+import { describe, expect, it } from "vitest";
+import { CANVAS_DOCUMENT_VERSION, type CanvasDocumentV1 } from "./document";
+import {
+	createCanvasTabSyncController,
+	type CanvasTabSyncBroadcastChannel,
+	type CanvasTabSyncStorage,
+	type CanvasTabSyncStorageEventTarget,
+} from "./tab-sync";
+
+describe("createCanvasTabSyncController", () => {
+	it("publishes local changes to broadcast and storage fallback", () => {
+		const broadcastChannel = new FakeBroadcastChannel();
+		const storage = new FakeStorage();
+		const storageEventTarget = new FakeStorageEventTarget();
+		const controller = createCanvasTabSyncController({
+			onRemoteDocument: () => {
+				throw new Error("Should not receive remote document while publishing locally.");
+			},
+			tabId: "tab-a",
+			storage,
+			storageEventTarget,
+			createBroadcastChannel: () => broadcastChannel,
+			storageEventKey: "sync-key",
+		});
+
+		controller.publishChange(createStateChange(3, "2026-01-01T00:00:03.000Z", "local-3"));
+
+		expect(broadcastChannel.postedMessages).toHaveLength(1);
+		const envelope = broadcastChannel.postedMessages[0] as Record<string, unknown>;
+		expect(envelope.tabId).toBe("tab-a");
+		expect(envelope.eventId).toBe("tab-a:1");
+		expect(envelope.updatedAt).toBe("2026-01-01T00:00:03.000Z");
+		expect(storage.writes).toEqual([
+			{
+				key: "sync-key",
+				value: JSON.stringify(envelope),
+			},
+		]);
+	});
+
+	it("applies incoming remote document once and ignores duplicate storage echo", () => {
+		const broadcastChannel = new FakeBroadcastChannel();
+		const storageEventTarget = new FakeStorageEventTarget();
+		const appliedTitles: string[] = [];
+		createCanvasTabSyncController({
+			onRemoteDocument: (document) => {
+				appliedTitles.push(document.rootBoard.title);
+			},
+			tabId: "tab-a",
+			storageEventTarget,
+			createBroadcastChannel: () => broadcastChannel,
+			storageEventKey: "sync-key",
+		});
+
+		const envelope = createEnvelope({
+			tabId: "tab-b",
+			sequence: 5,
+			updatedAt: "2026-01-01T00:00:05.000Z",
+			title: "remote-5",
+		});
+		broadcastChannel.emit(envelope);
+		storageEventTarget.emit({
+			key: "sync-key",
+			newValue: JSON.stringify(envelope),
+		});
+
+		expect(appliedTitles).toEqual(["remote-5"]);
+	});
+
+	it("ignores self events and stale remote envelopes", () => {
+		const broadcastChannel = new FakeBroadcastChannel();
+		const storageEventTarget = new FakeStorageEventTarget();
+		const appliedTitles: string[] = [];
+		createCanvasTabSyncController({
+			onRemoteDocument: (document) => {
+				appliedTitles.push(document.rootBoard.title);
+			},
+			tabId: "tab-local",
+			storageEventTarget,
+			createBroadcastChannel: () => broadcastChannel,
+			storageEventKey: "sync-key",
+		});
+
+		broadcastChannel.emit(
+			createEnvelope({
+				tabId: "tab-local",
+				sequence: 1,
+				updatedAt: "2026-01-01T00:00:03.000Z",
+				title: "self-event",
+			}),
+		);
+		broadcastChannel.emit(
+			createEnvelope({
+				tabId: "tab-b",
+				sequence: 2,
+				updatedAt: "2026-01-01T00:00:04.000Z",
+				title: "newer-remote",
+			}),
+		);
+		broadcastChannel.emit(
+			createEnvelope({
+				tabId: "tab-c",
+				sequence: 3,
+				updatedAt: "2026-01-01T00:00:03.000Z",
+				title: "stale-remote",
+			}),
+		);
+
+		expect(appliedTitles).toEqual(["newer-remote"]);
+	});
+});
+
+function createEnvelope({
+	tabId,
+	sequence,
+	updatedAt,
+	title,
+}: {
+	tabId: string;
+	sequence: number;
+	updatedAt: string;
+	title: string;
+}): Record<string, unknown> {
+	return {
+		version: 1,
+		eventId: `${tabId}:${sequence}`,
+		tabId,
+		sequence,
+		updatedAt,
+		document: createDocument(updatedAt, title),
+	};
+}
+
+function createDocument(updatedAt: string, title: string): CanvasDocumentV1 {
+	return {
+		version: CANVAS_DOCUMENT_VERSION,
+		rootBoard: {
+			id: "root",
+			title,
+			items: [],
+			connections: [],
+		},
+		boardPathIds: ["root"],
+		selectedItemIds: [],
+		metadata: {
+			ownerId: null,
+			workspaceId: null,
+			updatedAt,
+		},
+	};
+}
+
+function createStateChange(revision: number, updatedAt: string, title: string) {
+	return {
+		reason: "transaction-commit" as const,
+		revision,
+		document: createDocument(updatedAt, title),
+	};
+}
+
+class FakeBroadcastChannel implements CanvasTabSyncBroadcastChannel {
+	public readonly postedMessages: unknown[] = [];
+	private readonly listeners = new Set<(event: { data: unknown }) => void>();
+
+	postMessage(message: unknown): void {
+		this.postedMessages.push(message);
+	}
+
+	addEventListener(type: "message", listener: (event: { data: unknown }) => void): void {
+		if (type === "message") {
+			this.listeners.add(listener);
+		}
+	}
+
+	removeEventListener(type: "message", listener: (event: { data: unknown }) => void): void {
+		if (type === "message") {
+			this.listeners.delete(listener);
+		}
+	}
+
+	emit(message: unknown): void {
+		for (const listener of this.listeners) {
+			listener({ data: message });
+		}
+	}
+}
+
+class FakeStorage implements CanvasTabSyncStorage {
+	public readonly writes: Array<{ key: string; value: string }> = [];
+
+	setItem(key: string, value: string): void {
+		this.writes.push({ key, value });
+	}
+}
+
+class FakeStorageEventTarget implements CanvasTabSyncStorageEventTarget {
+	private readonly listeners = new Set<
+		(event: { key: string | null; newValue: string | null }) => void
+	>();
+
+	addEventListener(
+		type: "storage",
+		listener: (event: { key: string | null; newValue: string | null }) => void,
+	): void {
+		if (type === "storage") {
+			this.listeners.add(listener);
+		}
+	}
+
+	removeEventListener(
+		type: "storage",
+		listener: (event: { key: string | null; newValue: string | null }) => void,
+	): void {
+		if (type === "storage") {
+			this.listeners.delete(listener);
+		}
+	}
+
+	emit(event: { key: string | null; newValue: string | null }): void {
+		for (const listener of this.listeners) {
+			listener(event);
+		}
+	}
+}

@@ -44,6 +44,8 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
   - Debounced autosave coordinator that consumes state-boundary change events and persists the newest snapshot with revision/timestamp race guards.
 - `src/scripts/canvas/persistence.ts`
   - Persistence adapter contract (`loadDocument`/`saveDocument`) plus localStorage implementation that always round-trips through document parse/migration/normalization helpers.
+- `src/scripts/canvas/tab-sync.ts`
+  - Multi-tab sync coordinator (BroadcastChannel + storage-event fallback) that propagates local document snapshots and applies fresher remote snapshots with self/duplicate guards.
 - `src/scripts/canvas/state.ts`
   - Canonical canvas state boundary for board-path navigation, history transaction plumbing, and document snapshot/apply hooks, including metadata timestamp updates on local state changes.
 - `src/scripts/canvas/group-drop.ts`
@@ -134,6 +136,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Canvas local state is autosaved through the state boundary using a debounced queue, so frequent edits coalesce into fewer writes.
 - On startup, canvas attempts local hydration and applies loaded snapshots via `applyDocumentSnapshot`, restoring board path/selection/metadata/camera consistently.
 - Invalid persisted payloads fail closed (ignored load) while parseable-but-messy payloads are normalized through migration/normalization helpers before apply.
+- Open tabs now sync snapshots peer-to-peer (same-origin) so edits in one tab apply live in other tabs.
 
 ### Persistence contract
 
@@ -146,6 +149,9 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Hydration restores board path, current selection, metadata, and camera transform via the state boundary/camera controls (single canonical apply path).
 - Autosave now subscribes to `createCanvasStateController` change events (`onDidChange`) and writes through a debounced persistence queue.
 - Autosave race handling keeps only the newest pending change and compares revision first, then `metadata.updatedAt`, so stale queued/in-flight writes do not win over newer snapshots.
+- Tab sync broadcasts local snapshots over `BroadcastChannel` with a localStorage storage-event fallback payload key.
+- Tab sync applies only fresher remote snapshots (ordered by `updatedAt`, then deterministic tie-breakers), ignores self-originated events, and de-duplicates repeated deliveries.
+- Remote-applied snapshots flow through `applyDocumentSnapshot(...)`; `document-apply` changes are excluded from autosave/rebroadcast to prevent sync ping-pong loops.
 - `CANVAS_DOCUMENT_VERSION` in `src/scripts/canvas/document.ts` is a **schema** version, not an edit/version-history counter.
 - Bump `CANVAS_DOCUMENT_VERSION` **only** when the persisted document shape changes (field add/remove/rename/move, payload restructure, semantics requiring data rewrite).
 - When bumping, add a migration step in `CANVAS_DOCUMENT_MIGRATIONS` from previous version to the new version and add/update migration tests.

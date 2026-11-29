@@ -435,6 +435,20 @@ export function initCanvas(): void {
 		dom.canvas.classList.toggle("is-connection-hovering", Boolean(hoveredConnectionId));
 	}
 
+	function findBreadcrumbLinkElement(boardId: string): HTMLButtonElement | null {
+		for (const candidate of dom.boardBreadcrumbs.querySelectorAll(".breadcrumbs-link")) {
+			if (!(candidate instanceof HTMLButtonElement)) {
+				continue;
+			}
+			if (candidate.dataset.boardId !== boardId) {
+				continue;
+			}
+			return candidate;
+		}
+
+		return null;
+	}
+
 	function resolveBreadcrumbDropBoardAtClientPoint(
 		clientX: number,
 		clientY: number,
@@ -466,16 +480,8 @@ export function initCanvas(): void {
 		}
 
 		if (activeDropTargetBreadcrumbBoardId) {
-			for (const candidate of dom.boardBreadcrumbs.querySelectorAll(".breadcrumbs-link")) {
-				if (!(candidate instanceof HTMLButtonElement)) {
-					continue;
-				}
-				if (candidate.dataset.boardId !== activeDropTargetBreadcrumbBoardId) {
-					continue;
-				}
-				candidate.classList.remove("is-drop-target");
-				break;
-			}
+			const previous = findBreadcrumbLinkElement(activeDropTargetBreadcrumbBoardId);
+			previous?.classList.remove("is-drop-target");
 		}
 
 		activeDropTargetBreadcrumbBoardId = boardId;
@@ -483,16 +489,8 @@ export function initCanvas(): void {
 			return;
 		}
 
-		for (const candidate of dom.boardBreadcrumbs.querySelectorAll(".breadcrumbs-link")) {
-			if (!(candidate instanceof HTMLButtonElement)) {
-				continue;
-			}
-			if (candidate.dataset.boardId !== activeDropTargetBreadcrumbBoardId) {
-				continue;
-			}
-			candidate.classList.add("is-drop-target");
-			break;
-		}
+		const next = findBreadcrumbLinkElement(activeDropTargetBreadcrumbBoardId);
+		next?.classList.add("is-drop-target");
 	}
 
 	function refreshBoardHeader(): void {
@@ -535,7 +533,10 @@ export function initCanvas(): void {
 	}
 
 	function canOpenCanvasMenu(eventTarget: EventTarget | null): boolean {
-		return !(eventTarget instanceof HTMLElement && eventTarget.closest(".item"));
+		return !(
+			eventTarget instanceof HTMLElement &&
+			(eventTarget.closest(".item") || eventTarget.closest(".toolbar"))
+		);
 	}
 
 	function findGroupInCurrentBoard(groupId: string): GroupItem | undefined {
@@ -885,20 +886,19 @@ export function initCanvas(): void {
 		}, GROUP_FEED_PUNCH_MS);
 	}
 
-	function animateItemsIntoGroup(
+	function animateItemsIntoDropTarget(
 		movedItemIds: Set<string>,
-		groupId: string,
+		targetElement: HTMLElement | null,
 	): Promise<void> {
-		const groupElement = itemElements.get(groupId);
-		if (!groupElement) {
+		if (!targetElement) {
 			return Promise.resolve();
 		}
 
-		const targetCenter = getElementCenter(groupElement);
+		const targetCenter = getElementCenter(targetElement);
 		const animatedElements: HTMLElement[] = [];
 		for (const movedItemId of movedItemIds) {
 			const movedElement = itemElements.get(movedItemId);
-			if (!movedElement || movedElement === groupElement) {
+			if (!movedElement || movedElement === targetElement) {
 				continue;
 			}
 			const elementCenter = getElementCenter(movedElement);
@@ -1427,27 +1427,37 @@ export function initCanvas(): void {
 							requestedItemIds: draggedIds,
 						});
 						if (transferPreview) {
-							const transfer = moveItemsToBoard({
-								sourceBoard: board,
-								targetBoard: dropTargetBreadcrumbBoard,
-								requestedItemIds: draggedIds,
-								preview: transferPreview,
-							});
-							if (transfer.movedItemIds.size > 0) {
+							hideSnapGuides();
+							setActiveDropTargetOrganizer(null);
+							setActiveDropTargetGroup(null);
+							clearOrganizerInsertPreview();
+							const dropTargetLink = findBreadcrumbLinkElement(
+								dropTargetBreadcrumbBoard.id,
+							);
+							void animateItemsIntoDropTarget(
+								transferPreview.movedItemIds,
+								dropTargetLink,
+							).then(() => {
+								const transfer = moveItemsToBoard({
+									sourceBoard: board,
+									targetBoard: dropTargetBreadcrumbBoard,
+									requestedItemIds: draggedIds,
+									preview: transferPreview,
+								});
+								if (transfer.movedItemIds.size === 0) {
+									setActiveDropTargetBreadcrumbBoard(null);
+									return;
+								}
 								for (const organizerId of transfer.affectedSourceOrganizerIds) {
 									layoutOrganizerItems(organizerId);
 								}
 								for (const movedItemId of transfer.movedItemIds) {
 									selectedItemIds.delete(movedItemId);
 								}
-								hideSnapGuides();
-								setActiveDropTargetOrganizer(null);
-								setActiveDropTargetGroup(null);
 								setActiveDropTargetBreadcrumbBoard(null);
-								clearOrganizerInsertPreview();
 								renderBoard();
-								return;
-							}
+							});
+							return;
 						}
 					}
 					const ignoredDropTargetIds = new Set(draggedIds);
@@ -1477,9 +1487,9 @@ export function initCanvas(): void {
 							setActiveDropTargetBreadcrumbBoard(null);
 							clearOrganizerInsertPreview();
 							triggerGroupFeedPunch(dropTargetGroup.id);
-							void animateItemsIntoGroup(
+							void animateItemsIntoDropTarget(
 								transferPreview.movedItemIds,
-								dropTargetGroup.id,
+								itemElements.get(dropTargetGroup.id) ?? null,
 							).then(() => {
 								const transfer = moveItemsToGroupBoard({
 									sourceBoard: board,
@@ -1897,6 +1907,21 @@ export function initCanvas(): void {
 		event.preventDefault();
 		event.stopPropagation();
 	};
+
+	const breadcrumbsToolbar = dom.boardBreadcrumbs.closest(".toolbar");
+	if (breadcrumbsToolbar instanceof HTMLElement) {
+		for (const eventName of [
+			"mousedown",
+			"auxclick",
+			"pointerdown",
+			"click",
+			"dblclick",
+			"contextmenu",
+			"wheel",
+		]) {
+			breadcrumbsToolbar.addEventListener(eventName, stopCanvasEventPropagation);
+		}
+	}
 
 	for (const scrollbar of [dom.verticalScrollbar, dom.horizontalScrollbar]) {
 		scrollbar.addEventListener("mousedown", stopCanvasEventPropagation);

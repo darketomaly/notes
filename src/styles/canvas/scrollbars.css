@@ -16,7 +16,7 @@
 	position: absolute;
 	inset: 0;
 	border-radius: 999px;
-	background: rgba(255, 255, 255, 0.08);
+	background: var(--ui-scrollbar-track-bg);
 }
 
 .canvas-vertical-scrollbar-thumb {
@@ -26,8 +26,9 @@
 	width: 100%;
 	height: 100%;
 	border-radius: 999px;
-	background: rgba(237, 242, 255, 0.31);
-	box-shadow: 0 0 0 1px rgba(8, 12, 20, 0.32);
+	background: var(--ui-scrollbar-thumb-bg);
+	border: 1px solid var(--ui-scrollbar-thumb-border);
+	box-shadow: 0 0 10px rgba(var(--glow-rgb), 0.22);
 	cursor: grab;
 	transition:
 		height 120ms linear,
@@ -61,7 +62,7 @@
 	position: absolute;
 	inset: 0;
 	border-radius: 999px;
-	background: rgba(255, 255, 255, 0.08);
+	background: var(--ui-scrollbar-track-bg);
 }
 
 .canvas-horizontal-scrollbar-thumb {
@@ -71,8 +72,9 @@
 	width: 100%;
 	height: 100%;
 	border-radius: 999px;
-	background: rgba(237, 242, 255, 0.31);
-	box-shadow: 0 0 0 1px rgba(8, 12, 20, 0.32);
+	background: var(--ui-scrollbar-thumb-bg);
+	border: 1px solid var(--ui-scrollbar-thumb-border);
+	box-shadow: 0 0 10px rgba(var(--glow-rgb), 0.22);
 	cursor: grab;
 	transition:
 		width 120ms linear,
@@ -86,4 +88,9 @@
 
 .canvas-horizontal-scrollbar-thumb.is-dragging {
 	cursor: grabbing;
+}
+
+.canvas-vertical-scrollbar-thumb:hover,
+.canvas-horizontal-scrollbar-thumb:hover {
+	background: var(--ui-scrollbar-thumb-bg-hover);
 }

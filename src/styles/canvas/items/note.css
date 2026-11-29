@@ -63,7 +63,7 @@
 	height: 100%;
 	overflow: auto;
 	scrollbar-width: thin;
-	scrollbar-color: rgba(var(--glow-rgb), 0.55) rgba(255, 255, 255, 0.06);
+	scrollbar-color: var(--ui-scrollbar-thumb-firefox) var(--ui-scrollbar-track-bg);
 }
 
 .note.is-height-locked .note-editor[contenteditable="false"] {
@@ -76,24 +76,16 @@
 }
 
 .note.is-height-locked .note-editor::-webkit-scrollbar-track {
-	background: rgba(255, 255, 255, 0.06);
+	background: var(--ui-scrollbar-track-bg);
 	border-radius: 999px;
 }
 
 .note.is-height-locked .note-editor::-webkit-scrollbar-thumb {
-	background: linear-gradient(
-		180deg,
-		rgba(var(--glow-rgb), 0.72),
-		rgba(var(--glow-rgb), 0.48)
-	);
-	border: 2px solid rgba(20, 20, 20, 0.72);
+	background: var(--ui-scrollbar-thumb-bg);
+	border: 2px solid var(--ui-scrollbar-thumb-border);
 	border-radius: 999px;
 }
 
 .note.is-height-locked .note-editor::-webkit-scrollbar-thumb:hover {
-	background: linear-gradient(
-		180deg,
-		rgba(var(--glow-rgb), 0.84),
-		rgba(var(--glow-rgb), 0.58)
-	);
+	background: var(--ui-scrollbar-thumb-bg-hover);
 }

@@ -8,6 +8,19 @@
 	--glow-soft: rgba(var(--glow-rgb), 0.07);
 	--glow-strong: rgba(var(--glow-rgb), 0.12);
 	--group-card-bg-image: url("/group-card-bg.svg");
+	--ui-scrollbar-track-bg: rgba(255, 255, 255, 0.06);
+	--ui-scrollbar-thumb-bg: linear-gradient(
+		180deg,
+		rgba(var(--glow-rgb), 0.72),
+		rgba(var(--glow-rgb), 0.48)
+	);
+	--ui-scrollbar-thumb-bg-hover: linear-gradient(
+		180deg,
+		rgba(var(--glow-rgb), 0.84),
+		rgba(var(--glow-rgb), 0.58)
+	);
+	--ui-scrollbar-thumb-border: rgba(20, 20, 20, 0.72);
+	--ui-scrollbar-thumb-firefox: rgba(var(--glow-rgb), 0.55);
 }
 
 * {

@@ -94,7 +94,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Scrollbar track click + thumb drag pans camera on matching axis.
 - During thumb drag, size/range metrics are frozen; recomputed on release.
 - Scrollbar events block canvas hit-through (no accidental canvas double-click creation).
-- Current thumb visual intensity is reduced (alpha `0.31`).
+- Canvas and note scrollbars share the same theme tokens for thumb/track colors.
 
 ### Zoom HUD
 

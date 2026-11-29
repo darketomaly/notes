@@ -1,7 +1,10 @@
 import {
+	createDefaultCanvasDocumentMetadata,
 	createCanvasDocumentSnapshot,
 	normalizeCanvasDocument,
+	normalizeCanvasDocumentMetadata,
 	type CanvasDocumentCamera,
+	type CanvasDocumentMetadata,
 	type CanvasDocumentV1,
 } from "./document";
 import {
@@ -27,6 +30,7 @@ export interface CanvasStateChange {
 interface CreateCanvasStateControllerOptions {
 	selectedItemIds: Set<string>;
 	initialRootBoard?: Board;
+	initialDocumentMetadata?: CanvasDocumentMetadata;
 	getCameraState?: () => CanvasDocumentCamera | undefined;
 	setCameraState?: (camera: CanvasDocumentCamera) => void;
 	onDidChange?: (change: CanvasStateChange) => void;
@@ -34,6 +38,7 @@ interface CreateCanvasStateControllerOptions {
 
 export interface CanvasStateController {
 	getRevision: () => number;
+	getDocumentMetadata: () => CanvasDocumentMetadata;
 	getBoardStack: () => readonly Board[];
 	findBoardInPath: (boardId: string) => Board | undefined;
 	currentBoard: () => Board;
@@ -51,11 +56,15 @@ export interface CanvasStateController {
 export function createCanvasStateController({
 	selectedItemIds,
 	initialRootBoard = createBoard("Home"),
+	initialDocumentMetadata,
 	getCameraState,
 	setCameraState,
 	onDidChange,
 }: CreateCanvasStateControllerOptions): CanvasStateController {
 	const boardStack: Board[] = [initialRootBoard];
+	let documentMetadata = normalizeCanvasDocumentMetadata(
+		initialDocumentMetadata ?? createDefaultCanvasDocumentMetadata(),
+	);
 	let revision = 0;
 	const historyController = createCanvasHistoryController({
 		getLiveState: () => ({
@@ -89,9 +98,19 @@ export function createCanvasStateController({
 			boardPathIds: boardStack.map((board) => board.id),
 			selectedItemIds,
 			camera: getCameraState?.(),
+			metadata: documentMetadata,
 		});
 
-	const emitChange = (reason: CanvasStateChangeReason): void => {
+	const emitChange = (
+		reason: CanvasStateChangeReason,
+		options?: { touchUpdatedAt?: boolean },
+	): void => {
+		if (options?.touchUpdatedAt) {
+			documentMetadata = normalizeCanvasDocumentMetadata({
+				...documentMetadata,
+				updatedAt: new Date().toISOString(),
+			});
+		}
 		revision += 1;
 		onDidChange?.({
 			reason,
@@ -102,6 +121,12 @@ export function createCanvasStateController({
 
 	return {
 		getRevision: () => revision,
+		getDocumentMetadata: () => ({
+			...documentMetadata,
+			acl: documentMetadata.acl
+				? { sharedWith: documentMetadata.acl.sharedWith.map((entry) => ({ ...entry })) }
+				: undefined,
+		}),
 		getBoardStack: () => boardStack,
 		findBoardInPath: (boardId) => boardStack.find((entry) => entry.id === boardId),
 		currentBoard,
@@ -113,12 +138,12 @@ export function createCanvasStateController({
 				return false;
 			}
 			boardStack.splice(index + 1);
-			emitChange("navigation");
+			emitChange("navigation", { touchUpdatedAt: true });
 			return true;
 		},
 		openChildBoard: (board) => {
 			boardStack.push(board);
-			emitChange("navigation");
+			emitChange("navigation", { touchUpdatedAt: true });
 		},
 		beginHistoryTransaction: () => historyController.beginTransaction(),
 		commitHistoryTransaction: (token) => {
@@ -127,7 +152,7 @@ export function createCanvasStateController({
 			}
 			const committed = historyController.commitTransaction(token);
 			if (committed) {
-				emitChange("transaction-commit");
+				emitChange("transaction-commit", { touchUpdatedAt: true });
 			}
 			return committed;
 		},
@@ -143,7 +168,7 @@ export function createCanvasStateController({
 				return false;
 			}
 			applyHistorySnapshot(snapshot);
-			emitChange("history-undo");
+			emitChange("history-undo", { touchUpdatedAt: true });
 			return true;
 		},
 		redoHistory: () => {
@@ -152,7 +177,7 @@ export function createCanvasStateController({
 				return false;
 			}
 			applyHistorySnapshot(snapshot);
-			emitChange("history-redo");
+			emitChange("history-redo", { touchUpdatedAt: true });
 			return true;
 		},
 		createDocumentSnapshot,
@@ -166,6 +191,7 @@ export function createCanvasStateController({
 			if (normalizedDocument.camera) {
 				setCameraState?.(normalizedDocument.camera);
 			}
+			documentMetadata = normalizedDocument.metadata;
 			emitChange("document-apply");
 		},
 	};

@@ -3,11 +3,30 @@ import { type Board, type CanvasItem, type Connection } from "./model";
 export const CANVAS_DOCUMENT_VERSION = 1 as const;
 export const MIN_CANVAS_ZOOM = 0.25;
 export const MAX_CANVAS_ZOOM = 4;
+export const DEFAULT_CANVAS_DOCUMENT_UPDATED_AT = "1970-01-01T00:00:00.000Z";
 
 export interface CanvasDocumentCamera {
 	x: number;
 	y: number;
 	zoom: number;
+}
+
+export type CanvasDocumentAclRole = "viewer" | "editor";
+
+export interface CanvasDocumentAclEntry {
+	userId: string;
+	role: CanvasDocumentAclRole;
+}
+
+export interface CanvasDocumentAcl {
+	sharedWith: CanvasDocumentAclEntry[];
+}
+
+export interface CanvasDocumentMetadata {
+	ownerId: string | null;
+	workspaceId: string | null;
+	updatedAt: string;
+	acl?: CanvasDocumentAcl;
 }
 
 export interface CanvasDocumentV1 {
@@ -16,6 +35,7 @@ export interface CanvasDocumentV1 {
 	boardPathIds: string[];
 	selectedItemIds: string[];
 	camera?: CanvasDocumentCamera;
+	metadata: CanvasDocumentMetadata;
 }
 
 export interface CreateCanvasDocumentSnapshotOptions {
@@ -23,6 +43,7 @@ export interface CreateCanvasDocumentSnapshotOptions {
 	boardPathIds: Iterable<string>;
 	selectedItemIds?: Iterable<string>;
 	camera?: CanvasDocumentCamera;
+	metadata?: CanvasDocumentMetadata;
 }
 
 export function createCanvasDocumentSnapshot({
@@ -30,6 +51,7 @@ export function createCanvasDocumentSnapshot({
 	boardPathIds,
 	selectedItemIds,
 	camera,
+	metadata,
 }: CreateCanvasDocumentSnapshotOptions): CanvasDocumentV1 {
 	return normalizeCanvasDocument({
 		version: CANVAS_DOCUMENT_VERSION,
@@ -37,6 +59,7 @@ export function createCanvasDocumentSnapshot({
 		boardPathIds: Array.from(boardPathIds),
 		selectedItemIds: selectedItemIds ? Array.from(selectedItemIds) : [],
 		camera,
+		metadata: metadata ?? createDefaultCanvasDocumentMetadata(),
 	});
 }
 
@@ -52,12 +75,36 @@ export function normalizeCanvasDocument(document: CanvasDocumentV1): CanvasDocum
 			boardPathIds,
 			selectedItemIds: document.selectedItemIds,
 		}),
+		metadata: normalizeCanvasDocumentMetadata(document.metadata),
 	};
 	const normalizedCamera = document.camera
 		? normalizeCamera(document.camera)
 		: undefined;
 	if (normalizedCamera) {
 		normalized.camera = normalizedCamera;
+	}
+	return normalized;
+}
+
+export function createDefaultCanvasDocumentMetadata(): CanvasDocumentMetadata {
+	return {
+		ownerId: null,
+		workspaceId: null,
+		updatedAt: DEFAULT_CANVAS_DOCUMENT_UPDATED_AT,
+	};
+}
+
+export function normalizeCanvasDocumentMetadata(
+	metadata: CanvasDocumentMetadata | undefined,
+): CanvasDocumentMetadata {
+	const normalized: CanvasDocumentMetadata = {
+		ownerId: normalizeNullableId(metadata?.ownerId),
+		workspaceId: normalizeNullableId(metadata?.workspaceId),
+		updatedAt: normalizeTimestamp(metadata?.updatedAt),
+	};
+	const normalizedAcl = normalizeCanvasDocumentAcl(metadata?.acl);
+	if (normalizedAcl) {
+		normalized.acl = normalizedAcl;
 	}
 	return normalized;
 }
@@ -94,6 +141,7 @@ export function parseCanvasDocumentValue(value: unknown): CanvasDocumentV1 | nul
 	}
 	const selectedItemIds = parseStringArray(value.selectedItemIds) ?? [];
 	const camera = parseCamera(value.camera);
+	const metadata = parseDocumentMetadata(value.metadata);
 
 	return normalizeCanvasDocument({
 		version: CANVAS_DOCUMENT_VERSION,
@@ -101,6 +149,7 @@ export function parseCanvasDocumentValue(value: unknown): CanvasDocumentV1 | nul
 		boardPathIds,
 		selectedItemIds,
 		camera: camera ?? undefined,
+		metadata,
 	});
 }
 
@@ -427,6 +476,43 @@ function parseCamera(value: unknown): CanvasDocumentCamera | null {
 	});
 }
 
+function parseDocumentMetadata(value: unknown): CanvasDocumentMetadata {
+	if (!isRecord(value)) {
+		return createDefaultCanvasDocumentMetadata();
+	}
+
+	return normalizeCanvasDocumentMetadata({
+		ownerId: parseNullableString(value.ownerId),
+		workspaceId: parseNullableString(value.workspaceId),
+		updatedAt:
+			parseString(value.updatedAt) ?? DEFAULT_CANVAS_DOCUMENT_UPDATED_AT,
+		acl: parseDocumentAcl(value.acl),
+	});
+}
+
+function parseDocumentAcl(value: unknown): CanvasDocumentAcl | undefined {
+	if (!isRecord(value)) {
+		return undefined;
+	}
+	const rawSharedWith = Array.isArray(value.sharedWith) ? value.sharedWith : [];
+	const sharedWith: CanvasDocumentAclEntry[] = [];
+	for (const candidate of rawSharedWith) {
+		if (!isRecord(candidate)) {
+			continue;
+		}
+		const userId = parseNonEmptyString(candidate.userId);
+		const role = parseAclRole(candidate.role);
+		if (!userId || !role) {
+			continue;
+		}
+		sharedWith.push({ userId, role });
+	}
+	if (sharedWith.length === 0) {
+		return undefined;
+	}
+	return { sharedWith };
+}
+
 function parseStringArray(value: unknown): string[] | null {
 	if (!Array.isArray(value)) {
 		return null;
@@ -449,6 +535,21 @@ function parseString(value: unknown): string | null {
 	return typeof value === "string" ? value : null;
 }
 
+function parseNullableString(value: unknown): string | null {
+	if (value === null || value === undefined) {
+		return null;
+	}
+	return parseNonEmptyString(value);
+}
+
+function parseNonEmptyString(value: unknown): string | null {
+	if (typeof value !== "string") {
+		return null;
+	}
+	const trimmed = value.trim();
+	return trimmed.length > 0 ? trimmed : null;
+}
+
 function parseNumber(value: unknown, fallback: number): number {
 	return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
@@ -465,6 +566,58 @@ function parseOptionalNullableNumber(value: unknown): number | null | undefined 
 		return null;
 	}
 	return parseOptionalNumber(value);
+}
+
+function parseAclRole(value: unknown): CanvasDocumentAclRole | null {
+	return value === "viewer" || value === "editor" ? value : null;
+}
+
+function normalizeNullableId(value: string | null | undefined): string | null {
+	if (!value) {
+		return null;
+	}
+	const trimmed = value.trim();
+	return trimmed.length > 0 ? trimmed : null;
+}
+
+function normalizeTimestamp(value: string | undefined): string {
+	if (!value) {
+		return DEFAULT_CANVAS_DOCUMENT_UPDATED_AT;
+	}
+	const parsedTime = Date.parse(value);
+	if (!Number.isFinite(parsedTime)) {
+		return DEFAULT_CANVAS_DOCUMENT_UPDATED_AT;
+	}
+	return new Date(parsedTime).toISOString();
+}
+
+function normalizeCanvasDocumentAcl(acl: CanvasDocumentAcl | undefined): CanvasDocumentAcl | undefined {
+	if (!acl || acl.sharedWith.length === 0) {
+		return undefined;
+	}
+
+	const seenUserIds = new Set<string>();
+	const sharedWith: CanvasDocumentAclEntry[] = [];
+	for (const entry of acl.sharedWith) {
+		const userId = normalizeNullableId(entry.userId);
+		if (!userId) {
+			continue;
+		}
+		const role = parseAclRole(entry.role);
+		if (!role) {
+			continue;
+		}
+		if (seenUserIds.has(userId)) {
+			continue;
+		}
+		seenUserIds.add(userId);
+		sharedWith.push({ userId, role });
+	}
+	if (sharedWith.length === 0) {
+		return undefined;
+	}
+	sharedWith.sort((left, right) => left.userId.localeCompare(right.userId));
+	return { sharedWith };
 }
 
 function isContainableItem(

@@ -39,9 +39,9 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - `src/scripts/canvas/history.ts`
   - Undo/redo history snapshots and board-path restoration helpers.
 - `src/scripts/canvas/document.ts`
-  - Canonical versioned canvas document model + serialization/parsing normalization helpers for persistence boundaries.
+  - Canonical versioned canvas document model + serialization/parsing normalization helpers for persistence boundaries, including collaboration metadata envelope (`ownerId`, `workspaceId`, `updatedAt`, optional ACL/shared-with list).
 - `src/scripts/canvas/state.ts`
-  - Canonical canvas state boundary for board-path navigation, history transaction plumbing, and document snapshot/apply hooks.
+  - Canonical canvas state boundary for board-path navigation, history transaction plumbing, and document snapshot/apply hooks, including metadata timestamp updates on local state changes.
 - `src/scripts/canvas/group-drop.ts`
   - Group drop-target resolution and cross-board item transfer helpers.
 - `src/scripts/canvas/organizer-layout.ts`
@@ -123,6 +123,11 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Bottom-right zoom indicator displays current zoom percent.
 - Indicator is updated from camera transforms (single source of truth: camera state).
 - Clicking the zoom indicator opens a context-style menu with **Reset to 100%**.
+
+### Persistence contract (prep)
+
+- Canonical document snapshots now include collaboration-ready metadata (`ownerId`, `workspaceId`, `updatedAt`) and an optional ACL shared-with list shape for future auth + sharing integration.
+- This metadata is normalized at the document boundary and has no current UI/auth behavior change yet.
 
 ## Required maintenance rule for agents
 

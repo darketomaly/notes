@@ -1,5 +1,4 @@
 import {
-	CANVAS_DOCUMENT_VERSION,
 	createCanvasDocumentSnapshot,
 	serializeCanvasDocument,
 } from "./document";
@@ -172,10 +171,11 @@ function areSnapshotsEqual(left: CanvasHistorySnapshot, right: CanvasHistorySnap
 }
 
 function serializeSnapshot(snapshot: CanvasHistorySnapshot): string {
-	return serializeCanvasDocument({
-		version: CANVAS_DOCUMENT_VERSION,
-		rootBoard: snapshot.rootBoard,
-		boardPathIds: snapshot.boardPathIds,
-		selectedItemIds: snapshot.selectedItemIds,
-	});
+	return serializeCanvasDocument(
+		createCanvasDocumentSnapshot({
+			rootBoard: snapshot.rootBoard,
+			boardPathIds: snapshot.boardPathIds,
+			selectedItemIds: snapshot.selectedItemIds,
+		}),
+	);
 }

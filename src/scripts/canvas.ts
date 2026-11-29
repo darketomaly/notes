@@ -74,6 +74,11 @@ import {
 	type EditableRenameTarget,
 } from "./canvas/keyboard-shortcuts";
 import { createItemActions } from "./canvas/item-actions";
+import {
+	createCanvasHistoryController,
+	resolveBoardPathByIds,
+	type CanvasHistorySnapshot,
+} from "./canvas/history";
 import { createTextToolbarController } from "./canvas/text-toolbar";
 
 interface ConnectionDraft {
@@ -242,6 +247,13 @@ export function initCanvas(): void {
 	let connectionPreviewMousePoint: Point | null = null;
 	const selectionControls = createSelectionControls({ canvas: dom.canvas });
 	const selectedItemIds = selectionControls.selectedItemIds;
+	const historyController = createCanvasHistoryController({
+		getLiveState: () => ({
+			rootBoard: boardStack[0],
+			boardPathIds: boardStack.map((board) => board.id),
+			selectedItemIds,
+		}),
+	});
 	let suppressNextCanvasClick = false;
 	let activeDropTargetOrganizerId: string | null = null;
 	let activeDropTargetGroupId: string | null = null;
@@ -295,6 +307,53 @@ export function initCanvas(): void {
 		cameraControls,
 	});
 	zoomIndicatorControlsRef = zoomIndicatorControls;
+
+	function beginHistoryTransaction(): number {
+		return historyController.beginTransaction();
+	}
+
+	function commitHistoryTransaction(transactionToken: number | null): void {
+		if (transactionToken === null) {
+			return;
+		}
+		historyController.commitTransaction(transactionToken);
+	}
+
+	function applyHistorySnapshot(snapshot: CanvasHistorySnapshot): void {
+		const restoredBoardStack = resolveBoardPathByIds(
+			snapshot.rootBoard,
+			snapshot.boardPathIds,
+		);
+		boardStack.splice(0, boardStack.length, ...restoredBoardStack);
+		clearConnectionPreview();
+		selectedItemIds.clear();
+		const currentItemIdSet = new Set(currentBoard().items.map((item) => item.id));
+		for (const selectedId of snapshot.selectedItemIds) {
+			if (!currentItemIdSet.has(selectedId)) {
+				continue;
+			}
+			selectedItemIds.add(selectedId);
+		}
+		renderBoard();
+	}
+
+	function undoHistory(): boolean {
+		const snapshot = historyController.undo();
+		if (!snapshot) {
+			return false;
+		}
+		applyHistorySnapshot(snapshot);
+		return true;
+	}
+
+	function redoHistory(): boolean {
+		const snapshot = historyController.redo();
+		if (!snapshot) {
+			return false;
+		}
+		applyHistorySnapshot(snapshot);
+		return true;
+	}
 
 	function applyCameraTransform(): void {
 		cameraControls.applyTransform();
@@ -1081,31 +1140,73 @@ export function initCanvas(): void {
 	});
 
 	function removeNoteById(noteId: string): boolean {
-		return itemActions.removeNoteById(noteId);
+		const historyToken = beginHistoryTransaction();
+		const removed = itemActions.removeNoteById(noteId);
+		if (!removed) {
+			return false;
+		}
+		commitHistoryTransaction(historyToken);
+		return true;
 	}
 
 	function removeGroupById(groupId: string): boolean {
-		return itemActions.removeGroupById(groupId);
+		const historyToken = beginHistoryTransaction();
+		const removed = itemActions.removeGroupById(groupId);
+		if (!removed) {
+			return false;
+		}
+		commitHistoryTransaction(historyToken);
+		return true;
 	}
 
 	function removeImageById(imageId: string): boolean {
-		return itemActions.removeImageById(imageId);
+		const historyToken = beginHistoryTransaction();
+		const removed = itemActions.removeImageById(imageId);
+		if (!removed) {
+			return false;
+		}
+		commitHistoryTransaction(historyToken);
+		return true;
 	}
 
 	function removeOrganizerById(organizerId: string): boolean {
-		return itemActions.removeOrganizerById(organizerId);
+		const historyToken = beginHistoryTransaction();
+		const removed = itemActions.removeOrganizerById(organizerId);
+		if (!removed) {
+			return false;
+		}
+		commitHistoryTransaction(historyToken);
+		return true;
 	}
 
 	function deleteSelectedItems(): boolean {
-		return itemActions.deleteSelectedItems();
+		const historyToken = beginHistoryTransaction();
+		const removedAny = itemActions.deleteSelectedItems();
+		if (!removedAny) {
+			return false;
+		}
+		commitHistoryTransaction(historyToken);
+		return true;
 	}
 
 	function deleteItemsByIds(itemIds: Set<string>): boolean {
-		return itemActions.deleteItemsByIds(itemIds);
+		const historyToken = beginHistoryTransaction();
+		const removedAny = itemActions.deleteItemsByIds(itemIds);
+		if (!removedAny) {
+			return false;
+		}
+		commitHistoryTransaction(historyToken);
+		return true;
 	}
 
 	function duplicateItemsByIds(itemIds: Set<string>): boolean {
-		return itemActions.duplicateItemsByIds(itemIds);
+		const historyToken = beginHistoryTransaction();
+		const duplicated = itemActions.duplicateItemsByIds(itemIds);
+		if (!duplicated) {
+			return false;
+		}
+		commitHistoryTransaction(historyToken);
+		return true;
 	}
 
 	function renderConnections(): void {
@@ -1216,12 +1317,19 @@ export function initCanvas(): void {
 		const dragStartPositions = new Map<string, Point>();
 		let activeSnapX: number | null = null;
 		let activeSnapY: number | null = null;
+		let dragHistoryToken: number | null = null;
+
+		const commitDragHistory = (): void => {
+			commitHistoryTransaction(dragHistoryToken);
+			dragHistoryToken = null;
+		};
 
 		interact(element).draggable({
 			ignoreFrom:
 				"input, textarea, [contenteditable='true'], .item-resize-handle",
 			listeners: {
 				start(event) {
+					dragHistoryToken = beginHistoryTransaction();
 					closeContextMenu();
 					hideSnapGuides();
 					setActiveDropTargetOrganizer(null);
@@ -1525,6 +1633,7 @@ export function initCanvas(): void {
 								});
 								if (transfer.movedItemIds.size === 0) {
 									setActiveDropTargetBreadcrumbBoard(null);
+									commitDragHistory();
 									return;
 								}
 								for (const organizerId of transfer.affectedSourceOrganizerIds) {
@@ -1535,6 +1644,7 @@ export function initCanvas(): void {
 								}
 								setActiveDropTargetBreadcrumbBoard(null);
 								renderBoard();
+								commitDragHistory();
 							});
 							return;
 						}
@@ -1579,6 +1689,7 @@ export function initCanvas(): void {
 								if (transfer.movedItemIds.size === 0) {
 									setActiveDropTargetGroup(null);
 									setActiveDropTargetBreadcrumbBoard(null);
+									commitDragHistory();
 									return;
 								}
 								for (const organizerId of transfer.affectedSourceOrganizerIds) {
@@ -1590,6 +1701,7 @@ export function initCanvas(): void {
 								setActiveDropTargetGroup(null);
 								setActiveDropTargetBreadcrumbBoard(null);
 								renderBoard();
+								commitDragHistory();
 							});
 							return;
 						}
@@ -1678,16 +1790,20 @@ export function initCanvas(): void {
 					setActiveDropTargetGroup(null);
 					setActiveDropTargetBreadcrumbBoard(null);
 					clearOrganizerInsertPreview();
+					commitDragHistory();
 				},
 			},
 		});
 	}
 
 	function makeResizableNote(element: HTMLElement, item: NoteItem): void {
+		let resizeHistoryToken: number | null = null;
+
 		interact(element).resizable({
 			edges: { right: ".item-resize-handle", bottom: ".item-resize-handle" },
 			listeners: {
 				start() {
+					resizeHistoryToken = beginHistoryTransaction();
 					closeContextMenu();
 				},
 				move(event) {
@@ -1722,15 +1838,22 @@ export function initCanvas(): void {
 					renderConnections();
 					refreshConnectionPreview();
 				},
+				end() {
+					commitHistoryTransaction(resizeHistoryToken);
+					resizeHistoryToken = null;
+				},
 			},
 		});
 	}
 
 	function makeResizableImage(element: HTMLElement, item: ImageItem): void {
+		let resizeHistoryToken: number | null = null;
+
 		interact(element).resizable({
 			edges: { right: ".item-resize-handle", bottom: ".item-resize-handle" },
 			listeners: {
 				start() {
+					resizeHistoryToken = beginHistoryTransaction();
 					closeContextMenu();
 				},
 				move(event) {
@@ -1744,6 +1867,10 @@ export function initCanvas(): void {
 					reflowContainingOrganizer(item);
 					renderConnections();
 					refreshConnectionPreview();
+				},
+				end() {
+					commitHistoryTransaction(resizeHistoryToken);
+					resizeHistoryToken = null;
 				},
 			},
 		});
@@ -1848,18 +1975,24 @@ export function initCanvas(): void {
 	}
 
 	function createNoteAt(positionX: number, positionY: number): void {
+		const historyToken = beginHistoryTransaction();
 		const note = itemActions.createNoteAt(positionX, positionY);
 		renderItem(note, true);
+		commitHistoryTransaction(historyToken);
 	}
 
 	function createGroupAt(positionX: number, positionY: number): void {
+		const historyToken = beginHistoryTransaction();
 		const group = itemActions.createGroupAt(positionX, positionY);
 		renderItem(group, true);
+		commitHistoryTransaction(historyToken);
 	}
 
 	function createOrganizerAt(positionX: number, positionY: number): void {
+		const historyToken = beginHistoryTransaction();
 		const organizer = itemActions.createOrganizerAt(positionX, positionY);
 		renderItem(organizer, true);
+		commitHistoryTransaction(historyToken);
 	}
 
 	function pickImageFile(): Promise<File | null> {
@@ -1933,8 +2066,10 @@ export function initCanvas(): void {
 			width: initialSize.width,
 			height: initialSize.height,
 		};
+		const historyToken = beginHistoryTransaction();
 		currentBoard().items.push(imageItem);
 		renderItem(imageItem, true);
+		commitHistoryTransaction(historyToken);
 	}
 
 	dom.canvas.addEventListener("dblclick", (event) => {
@@ -2229,7 +2364,9 @@ export function initCanvas(): void {
 				connection.toItemId === toItemId,
 		);
 
+		let historyToken: number | null = null;
 		if (!hasDuplicate) {
+			historyToken = beginHistoryTransaction();
 			currentBoard().connections.push({
 				id: createId(),
 				fromItemId,
@@ -2239,6 +2376,7 @@ export function initCanvas(): void {
 
 		clearConnectionPreview();
 		renderConnections();
+		commitHistoryTransaction(historyToken);
 	});
 
 	dom.canvas.addEventListener("pointerdown", (event) => {
@@ -2370,8 +2508,10 @@ export function initCanvas(): void {
 			const reader = new FileReader();
 			reader.onload = () => {
 				if (typeof reader.result === "string") {
+					const historyToken = beginHistoryTransaction();
 					group.backgroundImageUrl = reader.result;
 					renderBoard();
+					commitHistoryTransaction(historyToken);
 				}
 				picker.remove();
 			};
@@ -2475,8 +2615,10 @@ export function initCanvas(): void {
 			return;
 		}
 
+		const historyToken = beginHistoryTransaction();
 		currentBoard().connections.splice(index, 1);
 		renderConnections();
+		commitHistoryTransaction(historyToken);
 		closeContextMenu();
 	});
 
@@ -2573,6 +2715,8 @@ export function initCanvas(): void {
 		hasSelection: () => selectedItemIds.size > 0,
 		duplicateSelection: () => duplicateItemsByIds(new Set(selectedItemIds)),
 		deleteSelection: () => deleteSelectedItems(),
+		undo: undoHistory,
+		redo: redoHistory,
 		renderBoard,
 		startGroupEditingById,
 		startOrganizerEditingById,

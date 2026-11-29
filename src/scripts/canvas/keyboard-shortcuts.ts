@@ -14,6 +14,8 @@ interface SetupKeyboardShortcutsOptions {
 	hasSelection: () => boolean;
 	duplicateSelection: () => boolean;
 	deleteSelection: () => boolean;
+	undo: () => boolean;
+	redo: () => boolean;
 	renderBoard: () => void;
 	startGroupEditingById: (groupId: string) => void;
 	startOrganizerEditingById: (organizerId: string) => void;
@@ -28,6 +30,8 @@ export function setupKeyboardShortcuts({
 	hasSelection,
 	duplicateSelection,
 	deleteSelection,
+	undo,
+	redo,
 	renderBoard,
 	startGroupEditingById,
 	startOrganizerEditingById,
@@ -80,5 +84,21 @@ export function setupKeyboardShortcuts({
 		if (deleteSelection()) {
 			renderBoard();
 		}
+	});
+
+	hotkeys("ctrl+z,command+z", { element: document }, (event) => {
+		if (hasActiveEditor() || isActiveEditableTarget(event.target)) {
+			return;
+		}
+		event.preventDefault();
+		undo();
+	});
+
+	hotkeys("ctrl+shift+z,command+shift+z,ctrl+y", { element: document }, (event) => {
+		if (hasActiveEditor() || isActiveEditableTarget(event.target)) {
+			return;
+		}
+		event.preventDefault();
+		redo();
 	});
 }

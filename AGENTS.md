@@ -36,6 +36,8 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
   - Context menu state machine + action visibility.
 - `src/scripts/canvas/item-actions.ts`
   - CRUD/duplicate/delete behavior for canvas items and dependent links.
+- `src/scripts/canvas/history.ts`
+  - Undo/redo history snapshots and board-path restoration helpers.
 - `src/scripts/canvas/group-drop.ts`
   - Group drop-target resolution and cross-board item transfer helpers.
 - `src/scripts/canvas/organizer-layout.ts`
@@ -82,6 +84,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Toolbar/breadcrumb interactions block canvas hit-through (e.g., double-clicking breadcrumbs does not create notes on the canvas).
 - Marquee selection supports multi-select.
 - Selection actions include duplicate/delete (context menu + shortcuts).
+- Undo/redo (Ctrl/Cmd+Z, Ctrl+Shift+Z/Ctrl+Y) restores structural canvas actions including create/delete/duplicate, note/image resize, connection create/delete, drag moves, organizer containment reordering, and group/ancestor breadcrumb board transfers.
 
 ### Organizers
 

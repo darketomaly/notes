@@ -1,5 +1,6 @@
 @import "./canvas/base.css";
 @import "./canvas/layout.css";
+@import "./canvas/scrollbars.css";
 @import "./canvas/selection.css";
 @import "./canvas/connections.css";
 @import "./canvas/items/shared.css";

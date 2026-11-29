@@ -11,7 +11,6 @@ import {
 	ORGANIZER_HEIGHT,
 	ORGANIZER_WIDTH,
 	SVG_NS,
-	createBoard,
 	createId,
 	getItemFallbackSize,
 	type Board,
@@ -74,11 +73,7 @@ import {
 	type EditableRenameTarget,
 } from "./canvas/keyboard-shortcuts";
 import { createItemActions } from "./canvas/item-actions";
-import {
-	createCanvasHistoryController,
-	resolveBoardPathByIds,
-	type CanvasHistorySnapshot,
-} from "./canvas/history";
+import { createCanvasStateController } from "./canvas/state";
 import { createTextToolbarController } from "./canvas/text-toolbar";
 
 interface ConnectionDraft {
@@ -239,8 +234,6 @@ export function initCanvas(): void {
 		boldAction,
 	};
 
-	const rootBoard = createBoard("Home");
-	const boardStack: Board[] = [rootBoard];
 	const noteElements = new Map<string, HTMLElement>();
 	const itemElements = new Map<string, HTMLElement>();
 	let connectionDraft: ConnectionDraft | null = null;
@@ -248,13 +241,7 @@ export function initCanvas(): void {
 	const selectionControls = createSelectionControls({ canvas: dom.canvas });
 	const selectedItemIds = selectionControls.selectedItemIds;
 	let lastPointerClientPoint: Point | null = null;
-	const historyController = createCanvasHistoryController({
-		getLiveState: () => ({
-			rootBoard: boardStack[0],
-			boardPathIds: boardStack.map((board) => board.id),
-			selectedItemIds,
-		}),
-	});
+	const canvasState = createCanvasStateController({ selectedItemIds });
 	let suppressNextCanvasClick = false;
 	let activeDropTargetOrganizerId: string | null = null;
 	let activeDropTargetGroupId: string | null = null;
@@ -310,56 +297,34 @@ export function initCanvas(): void {
 	zoomIndicatorControlsRef = zoomIndicatorControls;
 
 	function beginHistoryTransaction(): number {
-		return historyController.beginTransaction();
+		return canvasState.beginHistoryTransaction();
 	}
 
 	function commitHistoryTransaction(transactionToken: number | null): void {
-		if (transactionToken === null) {
-			return;
-		}
-		historyController.commitTransaction(transactionToken);
+		canvasState.commitHistoryTransaction(transactionToken);
 	}
 
 	function cancelHistoryTransaction(transactionToken: number | null): void {
-		if (transactionToken === null) {
-			return;
-		}
-		historyController.abortTransaction(transactionToken);
-	}
-
-	function applyHistorySnapshot(snapshot: CanvasHistorySnapshot): void {
-		const restoredBoardStack = resolveBoardPathByIds(
-			snapshot.rootBoard,
-			snapshot.boardPathIds,
-		);
-		boardStack.splice(0, boardStack.length, ...restoredBoardStack);
-		clearConnectionPreview();
-		selectedItemIds.clear();
-		const currentItemIdSet = new Set(currentBoard().items.map((item) => item.id));
-		for (const selectedId of snapshot.selectedItemIds) {
-			if (!currentItemIdSet.has(selectedId)) {
-				continue;
-			}
-			selectedItemIds.add(selectedId);
-		}
-		renderBoard();
+		canvasState.cancelHistoryTransaction(transactionToken);
 	}
 
 	function undoHistory(): boolean {
-		const snapshot = historyController.undo();
-		if (!snapshot) {
+		const undone = canvasState.undoHistory();
+		if (!undone) {
 			return false;
 		}
-		applyHistorySnapshot(snapshot);
+		clearConnectionPreview();
+		renderBoard();
 		return true;
 	}
 
 	function redoHistory(): boolean {
-		const snapshot = historyController.redo();
-		if (!snapshot) {
+		const redone = canvasState.redoHistory();
+		if (!redone) {
 			return false;
 		}
-		applyHistorySnapshot(snapshot);
+		clearConnectionPreview();
+		renderBoard();
 		return true;
 	}
 
@@ -441,7 +406,7 @@ export function initCanvas(): void {
 	}
 
 	function currentBoard(): Board {
-		return boardStack[boardStack.length - 1];
+		return canvasState.currentBoard();
 	}
 
 	function findConnectionAtClientPoint(clientX: number, clientY: number): string | null {
@@ -551,7 +516,7 @@ export function initCanvas(): void {
 			if (!boardId) {
 				continue;
 			}
-			const board = boardStack.find((entry) => entry.id === boardId);
+			const board = canvasState.findBoardInPath(boardId);
 			if (!board) {
 				continue;
 			}
@@ -581,10 +546,11 @@ export function initCanvas(): void {
 
 	function refreshBoardHeader(): void {
 		dom.boardBreadcrumbs.replaceChildren();
+		const boardPath = canvasState.getBoardStack();
 
-		for (let index = 0; index < boardStack.length; index += 1) {
-			const board = boardStack[index];
-			const isCurrent = index === boardStack.length - 1;
+		for (let index = 0; index < boardPath.length; index += 1) {
+			const board = boardPath[index];
+			const isCurrent = index === boardPath.length - 1;
 
 			if (index > 0) {
 				const separator = document.createElement("span");
@@ -608,8 +574,9 @@ export function initCanvas(): void {
 			link.textContent = board.title;
 			link.setAttribute("aria-label", `Go to ${board.title}`);
 			link.addEventListener("click", () => {
-				boardStack.splice(index + 1);
-				renderBoard();
+				if (canvasState.navigateToPathIndex(index)) {
+					renderBoard();
+				}
 			});
 			dom.boardBreadcrumbs.appendChild(link);
 		}
@@ -1945,7 +1912,7 @@ export function initCanvas(): void {
 		refreshBoardHeader,
 		exitInlineEditMode,
 		openBoard: (group) => {
-			boardStack.push(group.board);
+			canvasState.openChildBoard(group.board);
 			renderBoard();
 		},
 	};

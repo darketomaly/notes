@@ -1475,6 +1475,24 @@ export function initCanvas(): void {
 		}
 	});
 
+	const stopCanvasEventPropagation = (event: Event): void => {
+		event.stopPropagation();
+	};
+
+	const stopCanvasEventPropagationAndDefault = (event: Event): void => {
+		event.preventDefault();
+		event.stopPropagation();
+	};
+
+	for (const scrollbar of [dom.verticalScrollbar, dom.horizontalScrollbar]) {
+		scrollbar.addEventListener("mousedown", stopCanvasEventPropagation);
+		scrollbar.addEventListener("auxclick", stopCanvasEventPropagation);
+		scrollbar.addEventListener("pointerdown", stopCanvasEventPropagation);
+		scrollbar.addEventListener("click", stopCanvasEventPropagation);
+		scrollbar.addEventListener("dblclick", stopCanvasEventPropagationAndDefault);
+		scrollbar.addEventListener("contextmenu", stopCanvasEventPropagationAndDefault);
+	}
+
 	dom.verticalScrollbar.addEventListener("pointerdown", (event) => {
 		scrollbarsControls.handleVerticalPointerDown(event);
 	});

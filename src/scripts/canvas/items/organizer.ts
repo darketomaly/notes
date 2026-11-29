@@ -3,6 +3,7 @@ import { type OrganizerItem } from "../model";
 export interface OrganizerItemRenderDeps {
 	exitInlineEditMode: (container: HTMLElement, input: HTMLInputElement) => void;
 	headerHeight: number;
+	notifyDocumentMutation: () => void;
 }
 
 export function createOrganizerItemElement(
@@ -23,6 +24,13 @@ export function createOrganizerItemElement(
 	titleInput.value = item.title;
 	titleInput.disabled = true;
 	titleInput.setAttribute("aria-label", `Organizer title ${item.title}`);
+	let editStartTitle: string | null = null;
+	titleInput.addEventListener("focus", () => {
+		if (!organizerItem.classList.contains("is-editing")) {
+			return;
+		}
+		editStartTitle = item.title;
+	});
 	titleInput.addEventListener("input", () => {
 		item.title = titleInput.value || "Untitled organizer";
 	});
@@ -31,6 +39,10 @@ export function createOrganizerItemElement(
 			titleInput.value = "Untitled organizer";
 		}
 		item.title = titleInput.value;
+		if (editStartTitle !== null && editStartTitle !== item.title) {
+			deps.notifyDocumentMutation();
+		}
+		editStartTitle = null;
 		deps.exitInlineEditMode(organizerItem, titleInput);
 	});
 	titleInput.addEventListener("keydown", (event) => {

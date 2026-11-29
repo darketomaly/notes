@@ -62,6 +62,7 @@ This handoff now reflects the **implemented local-saving baseline**.
 - Persistence is local-only right now (browser `localStorage`).
 - Startup hydration is best-effort: bad persisted payloads are ignored, app still boots cleanly.
 - Parseable-but-messy payloads are normalized before apply.
+- Content-only edits that mutate items outside history transactions (note body and group/organizer title edits) emit `document-mutation` state changes on blur so autosave persists them.
 - Schema versioning rule remains:
   - `CANVAS_DOCUMENT_VERSION` is schema-only.
   - bump only when persisted shape changes, with migration + tests.

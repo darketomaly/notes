@@ -82,6 +82,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Notes support rich-text content editing and bold formatting via floating toolbar.
 - Pressing Enter on an empty note is allowed; intentional blank lines persist after blur, while untouched single-line empty markup is normalized back to empty.
 - Groups and organizers support inline title renaming.
+- Note rich-text edits and group/organizer title renames mark document mutations on blur so autosave persists those content-only changes even without history transactions.
 - Notes/images are resizable.
 - Items are draggable; magnetic center snapping uses absolute drag displacement with separate snap-entry/snap-release distances so slow drags can unsnap naturally, and guides are shown during alignment.
 - Dragging any item onto a group card moves it into that group board.

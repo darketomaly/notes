@@ -19,7 +19,8 @@ export type CanvasStateChangeReason =
 	| "history-undo"
 	| "history-redo"
 	| "document-apply"
-	| "navigation";
+	| "navigation"
+	| "document-mutation";
 
 export interface CanvasStateChange {
 	reason: CanvasStateChangeReason;
@@ -51,6 +52,7 @@ export interface CanvasStateController {
 	redoHistory: () => boolean;
 	createDocumentSnapshot: () => CanvasDocumentV1;
 	applyDocumentSnapshot: (document: CanvasDocumentV1) => void;
+	notifyDocumentMutation: () => void;
 }
 
 export function createCanvasStateController({
@@ -193,6 +195,9 @@ export function createCanvasStateController({
 			}
 			documentMetadata = normalizedDocument.metadata;
 			emitChange("document-apply");
+		},
+		notifyDocumentMutation: () => {
+			emitChange("document-mutation", { touchUpdatedAt: true });
 		},
 	};
 }

@@ -10,6 +10,7 @@ export interface GroupItemRenderDeps {
 	refreshBoardHeader: () => void;
 	exitInlineEditMode: (container: HTMLElement, input: HTMLInputElement) => void;
 	openBoard: (group: GroupItem) => void;
+	notifyDocumentMutation: () => void;
 }
 
 export function createGroupItemElement(
@@ -32,6 +33,13 @@ export function createGroupItemElement(
 	input.value = item.title;
 	input.disabled = true;
 	input.setAttribute("aria-label", `Group title ${item.title}`);
+	let editStartTitle: string | null = null;
+	input.addEventListener("focus", () => {
+		if (!groupItem.classList.contains("is-editing")) {
+			return;
+		}
+		editStartTitle = item.title;
+	});
 	input.addEventListener("input", () => {
 		item.title = input.value || "Untitled group";
 		item.board.title = item.title;
@@ -46,6 +54,10 @@ export function createGroupItemElement(
 		}
 		item.title = input.value;
 		item.board.title = item.title;
+		if (editStartTitle !== null && editStartTitle !== item.title) {
+			deps.notifyDocumentMutation();
+		}
+		editStartTitle = null;
 		deps.growGroupWidthToFitTitle(groupItem, input, item);
 		deps.reflowContainingOrganizer(item);
 		deps.exitInlineEditMode(groupItem, input);

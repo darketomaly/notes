@@ -346,6 +346,10 @@ export function initCanvas(): void {
 		return true;
 	}
 
+	function notifyDocumentMutation(): void {
+		canvasState.notifyDocumentMutation();
+	}
+
 	function applyCameraTransform(): void {
 		cameraControls.applyTransform();
 	}
@@ -1922,6 +1926,7 @@ export function initCanvas(): void {
 		syncEditorTypingBold,
 		clearBrowserSelection,
 		hideTextToolbar,
+		notifyDocumentMutation,
 	};
 
 	const groupItemRenderDeps: GroupItemRenderDeps = {
@@ -1929,6 +1934,7 @@ export function initCanvas(): void {
 		reflowContainingOrganizer,
 		refreshBoardHeader,
 		exitInlineEditMode,
+		notifyDocumentMutation,
 		openBoard: (group) => {
 			canvasState.openChildBoard(group.board);
 			renderBoard();
@@ -1938,6 +1944,7 @@ export function initCanvas(): void {
 	const organizerItemRenderDeps: OrganizerItemRenderDeps = {
 		exitInlineEditMode,
 		headerHeight: ORGANIZER_HEADER_HEIGHT,
+		notifyDocumentMutation,
 	};
 
 	function renderItem(item: CanvasItem, focusInput = false): void {

@@ -13,6 +13,7 @@ export interface NoteItemRenderDeps {
 	syncEditorTypingBold: (typingBold: boolean) => void;
 	clearBrowserSelection: () => void;
 	hideTextToolbar: () => void;
+	notifyDocumentMutation: () => void;
 }
 
 export function createNoteItemElement(
@@ -38,6 +39,7 @@ export function createNoteItemElement(
 	editor.contentEditable = "false";
 	editor.innerHTML = item.htmlContent;
 	const noteScrollbarControls = attachNoteVerticalScrollbar(note, editor);
+	let editStartHtml: string | null = null;
 	editor.addEventListener("input", () => {
 		deps.normalizeRichEditorContent(editor);
 		item.htmlContent = editor.innerHTML;
@@ -47,6 +49,13 @@ export function createNoteItemElement(
 		deps.positionTextToolbar(editor);
 		deps.refreshBoldButtonState();
 		noteScrollbarControls.refresh();
+	});
+
+	editor.addEventListener("focus", () => {
+		if (!note.classList.contains("is-editing")) {
+			return;
+		}
+		editStartHtml = editor.innerHTML;
 	});
 
 	note.addEventListener("dblclick", (event) => {
@@ -69,6 +78,10 @@ export function createNoteItemElement(
 		editor.contentEditable = "false";
 		note.classList.remove("is-editing");
 		item.htmlContent = editor.innerHTML;
+		if (editStartHtml !== null && editStartHtml !== item.htmlContent) {
+			deps.notifyDocumentMutation();
+		}
+		editStartHtml = null;
 		deps.reflowContainingOrganizer(item);
 		deps.clearBrowserSelection();
 		deps.hideTextToolbar();

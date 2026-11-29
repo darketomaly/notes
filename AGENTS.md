@@ -54,6 +54,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Ctrl/Cmd + wheel performs cursor-anchored zoom in/out.
 - Zoom snaps back to exactly 100% when near 1.0.
 - Connections layer and items layer are transformed together by camera state.
+- Camera/item-layer transforms use 2D translate+scale (no forced 3D compositor promotion) to keep zoomed content from sticking in low-quality raster states.
 
 ### Boards + items
 

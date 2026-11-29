@@ -57,7 +57,7 @@ export function createCameraControls({
 	let wheelPanAnimationFrame: number | null = null;
 
 	const applyTransform = (): void => {
-		const translateScale = `translate3d(${camera.x}px, ${camera.y}px, 0) scale(${camera.zoom})`;
+		const translateScale = `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})`;
 		itemsLayer.style.transform = translateScale;
 		connectionsCameraLayer.setAttribute(
 			"transform",

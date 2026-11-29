@@ -1,55 +1,74 @@
 # Saving Implementation Handoff (Notes App)
 
-This file is a focused handoff for implementing canvas persistence next.
+This handoff now reflects the **implemented local-saving baseline**.
 
-## Current foundation already in place
+## Completed implementation status
 
-1. **Versioned canonical document model**
+1. **Versioned canonical document model + migration boundary** ✅
    - `src/scripts/canvas/document.ts`
-   - `CanvasDocumentV1` includes:
-     - `version`
-     - `rootBoard`
-     - `boardPathIds`
-     - `selectedItemIds`
-     - optional `camera`
-     - `metadata` (`ownerId`, `workspaceId`, `updatedAt`, optional ACL `sharedWith`)
+   - `CanvasDocumentV1` includes `version`, `rootBoard`, `boardPathIds`, `selectedItemIds`, optional `camera`, and `metadata` (`ownerId`, `workspaceId`, `updatedAt`, optional ACL `sharedWith`).
+   - Parsing/load path uses migrate + normalize (`parseCanvasDocument(...)`, `parseCanvasDocumentValue(...)`, `migrateCanvasDocumentValue(...)`).
+   - Existing migration: legacy `v0 -> v1`.
 
-2. **Normalization + parsing boundary**
-   - `normalizeCanvasDocument(...)`
-   - `parseCanvasDocument(...)` / `parseCanvasDocumentValue(...)`
-   - Handles malformed/orphaned data cleanup (connections, organizer refs, duplicates, invalid path/selection, etc.).
+2. **Persistence adapter boundary (local now, remote later)** ✅
+   - `src/scripts/canvas/persistence.ts`
+   - Interface:
+     - `loadDocument(): Promise<CanvasDocumentV1 | null>`
+     - `saveDocument(document: CanvasDocumentV1): Promise<void>`
+   - Local implementation:
+     - `createLocalCanvasDocumentPersistenceAdapter(...)`
+     - storage key: `notes.canvas.document`
+   - Saves via `serializeCanvasDocument(...)`; loads via `parseCanvasDocument(...)`.
 
-3. **Migration hooks**
-   - `CANVAS_DOCUMENT_MIGRATIONS`
-   - `migrateCanvasDocumentValue(...)`
-   - Existing migration: legacy `v0 -> v1`
-   - Tests added: `src/scripts/canvas/document.test.ts`
+3. **Startup hydration through state boundary** ✅
+   - `src/scripts/canvas.ts`
+   - Startup loads persisted document and applies with:
+     - `canvasState.applyDocumentSnapshot(...)`
+   - This keeps restore logic in the canonical state boundary.
 
-4. **Single state boundary for future sync/persistence**
-   - `src/scripts/canvas/state.ts`
-   - Centralizes board-path navigation, history transaction plumbing, and document snapshot/apply.
+4. **Camera parity in persistence apply/snapshot** ✅
+   - `src/scripts/canvas.ts` + `src/scripts/canvas/interactions/camera-controls.ts`
+   - State controller wiring:
+     - `getCameraState` uses `cameraControls.getState()`
+     - `setCameraState` uses new `cameraControls.setState(...)`
+   - Persisted camera now round-trips through snapshot/apply flow.
 
-5. **Schema versioning rule**
-   - `CANVAS_DOCUMENT_VERSION` is schema version only.
-   - Bump only when persisted shape changes; add migration + tests when bumping.
+5. **Autosave wiring from state change events** ✅
+   - `src/scripts/canvas/autosave.ts`
+   - Subscribed from `createCanvasStateController({ onDidChange })` in `src/scripts/canvas.ts`.
+   - Debounced writes (default 450ms).
+   - Write-race guard compares:
+     1. `revision` (primary)
+     2. `metadata.updatedAt` (secondary)
+   - Newer queued/in-flight state wins; stale saves are ignored.
 
-## Recommended next implementation (saving)
+## Validation coverage
 
-1. Add persistence adapter interface (local now, Railway later):
-   - `loadDocument(): Promise<CanvasDocumentV1 | null>`
-   - `saveDocument(document: CanvasDocumentV1): Promise<void>`
+- `src/scripts/canvas/document.test.ts`
+  - migration + normalization behavior at the document boundary.
+- `src/scripts/canvas/persistence.test.ts`
+  - local save key behavior
+  - save/load roundtrip
+  - load migration/normalization path
+  - malformed persisted payload recovery/cleanup
+  - invalid JSON fail-closed (`null`)
+- `src/scripts/canvas/autosave.test.ts`
+  - debounce coalescing
+  - in-flight/newer-save race handling
+  - timestamp guard for same-revision updates
 
-2. Wire autosave from `createCanvasStateController` change events:
-   - use `onDidChange`
-   - debounce writes
-   - include revision/timestamp guard to avoid write races.
+## Current behavioral contract
 
-3. Load on startup:
-   - parse -> migrate -> normalize
-   - apply through state boundary (`applyDocumentSnapshot`) so behavior stays consistent.
+- Persistence is local-only right now (browser `localStorage`).
+- Startup hydration is best-effort: bad persisted payloads are ignored, app still boots cleanly.
+- Parseable-but-messy payloads are normalized before apply.
+- Schema versioning rule remains:
+  - `CANVAS_DOCUMENT_VERSION` is schema-only.
+  - bump only when persisted shape changes, with migration + tests.
 
-4. Camera parity:
-   - wire both read and apply camera state when saving/loading.
+## Next recommended step (post-local baseline)
+
+- Add a remote persistence adapter (Railway/API-backed) behind the same `CanvasDocumentPersistenceAdapter` interface and define conflict/merge policy between local + remote sources.
 
 ## Railway universal login note (requested)
 

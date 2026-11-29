@@ -128,7 +128,13 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Indicator is updated from camera transforms (single source of truth: camera state).
 - Clicking the zoom indicator opens a context-style menu with **Reset to 100%**.
 
-### Persistence contract (prep)
+### Persistence
+
+- Canvas local state is autosaved through the state boundary using a debounced queue, so frequent edits coalesce into fewer writes.
+- On startup, canvas attempts local hydration and applies loaded snapshots via `applyDocumentSnapshot`, restoring board path/selection/metadata/camera consistently.
+- Invalid persisted payloads fail closed (ignored load) while parseable-but-messy payloads are normalized through migration/normalization helpers before apply.
+
+### Persistence contract
 
 - Canonical document snapshots now include collaboration-ready metadata (`ownerId`, `workspaceId`, `updatedAt`) and an optional ACL shared-with list shape for future auth + sharing integration.
 - This metadata is normalized at the document boundary and has no current UI/auth behavior change yet.

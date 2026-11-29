@@ -33,6 +33,10 @@ import {
 	type OrganizerContainedItemBounds,
 } from "./canvas/organizer-layout";
 import {
+	moveItemsToGroupBoard,
+	resolveGroupForPoint as resolveGroupForPointImpl,
+} from "./canvas/group-drop";
+import {
 	getClosestEdgeAnchor,
 	getElementCenter,
 	renderConnectionsLayer,
@@ -233,6 +237,7 @@ export function initCanvas(): void {
 	const selectedItemIds = selectionControls.selectedItemIds;
 	let suppressNextCanvasClick = false;
 	let activeDropTargetOrganizerId: string | null = null;
+	let activeDropTargetGroupId: string | null = null;
 	let activeOrganizerInsertPreview: {
 		organizerId: string;
 		insertIndex: number;
@@ -547,6 +552,18 @@ export function initCanvas(): void {
 		);
 	}
 
+	function resolveGroupForPoint(
+		point: Point,
+		ignoreItemIds?: Set<string>,
+	): GroupItem | null {
+		return resolveGroupForPointImpl({
+			point,
+			board: currentBoard(),
+			getElement: (id) => itemElements.get(id),
+			ignoreItemIds,
+		});
+	}
+
 	function clampInsideOrganizer(
 		item: ContainableItem,
 		itemElement: HTMLElement,
@@ -757,6 +774,23 @@ export function initCanvas(): void {
 		activeDropTargetOrganizerId = organizerId;
 		if (activeDropTargetOrganizerId) {
 			const next = itemElements.get(activeDropTargetOrganizerId);
+			next?.classList.add("is-drop-target");
+		}
+	}
+
+	function setActiveDropTargetGroup(groupId: string | null): void {
+		if (activeDropTargetGroupId === groupId) {
+			return;
+		}
+
+		if (activeDropTargetGroupId) {
+			const previous = itemElements.get(activeDropTargetGroupId);
+			previous?.classList.remove("is-drop-target");
+		}
+
+		activeDropTargetGroupId = groupId;
+		if (activeDropTargetGroupId) {
+			const next = itemElements.get(activeDropTargetGroupId);
 			next?.classList.add("is-drop-target");
 		}
 	}
@@ -1019,6 +1053,7 @@ export function initCanvas(): void {
 					closeContextMenu();
 					hideSnapGuides();
 					setActiveDropTargetOrganizer(null);
+					setActiveDropTargetGroup(null);
 					clearOrganizerInsertPreview();
 					lastDragPointerWorld = null;
 					draggedIds =
@@ -1078,13 +1113,32 @@ export function initCanvas(): void {
 					if (draggedItems.length === 0) {
 						hideSnapGuides();
 						setActiveDropTargetOrganizer(null);
+						setActiveDropTargetGroup(null);
 						clearOrganizerInsertPreview();
 						return;
 					}
 
 					const primaryDragged = draggedItems.length === 1 ? draggedItems[0] : null;
+					const ignoredDropTargetIds = new Set(draggedIds);
+					const hoveredDropGroup = pointerWorld
+						? resolveGroupForPoint(pointerWorld, ignoredDropTargetIds)
+						: primaryDragged
+							? resolveGroupForPoint(
+									{
+										x:
+											primaryDragged.element.offsetLeft +
+											primaryDragged.element.offsetWidth / 2 +
+											appliedDx,
+										y:
+											primaryDragged.element.offsetTop +
+											primaryDragged.element.offsetHeight / 2 +
+											appliedDy,
+									},
+									ignoredDropTargetIds,
+								)
+							: null;
 					const hoveredDropOrganizer =
-						primaryDragged && isContainableItem(primaryDragged.data)
+						!hoveredDropGroup && primaryDragged && isContainableItem(primaryDragged.data)
 							? pointerWorld && primaryDragged.data.id === item.id
 								? resolveOrganizerForPoint(pointerWorld, primaryDragged.data.id)
 								: resolveOrganizerForPoint(
@@ -1101,11 +1155,13 @@ export function initCanvas(): void {
 										primaryDragged.data.id,
 									)
 							: null;
+					setActiveDropTargetGroup(hoveredDropGroup?.id ?? null);
 					setActiveDropTargetOrganizer(hoveredDropOrganizer?.id ?? null);
 					if (
 						primaryDragged &&
 						isContainableItem(primaryDragged.data) &&
-						hoveredDropOrganizer
+						hoveredDropOrganizer &&
+						!hoveredDropGroup
 					) {
 						const previewPointerY =
 							pointerWorld?.y ??
@@ -1133,7 +1189,8 @@ export function initCanvas(): void {
 					if (
 						draggedItems.length === 1 &&
 						!isOrganizerManagedItem &&
-						!hoveredDropOrganizer
+						!hoveredDropOrganizer &&
+						!hoveredDropGroup
 					) {
 						const snapped = getSnappedDragDelta(
 							draggedItems[0].data,
@@ -1199,6 +1256,40 @@ export function initCanvas(): void {
 					const pointerWorld =
 						getDragEventWorldPoint(event as DragPointerLikeEvent) ?? lastDragPointerWorld;
 					const board = currentBoard();
+					const ignoredDropTargetIds = new Set(draggedIds);
+					const dropTargetGroup = pointerWorld
+						? resolveGroupForPoint(pointerWorld, ignoredDropTargetIds)
+						: (() => {
+								const draggedElement = itemElements.get(item.id);
+								if (!draggedElement) {
+									return null;
+								}
+								return resolveGroupForPoint(
+									getElementCenter(draggedElement),
+									ignoredDropTargetIds,
+								);
+							})();
+					if (dropTargetGroup) {
+						const transfer = moveItemsToGroupBoard({
+							sourceBoard: board,
+							targetGroup: dropTargetGroup,
+							requestedItemIds: draggedIds,
+						});
+						if (transfer.movedItemIds.size > 0) {
+							for (const organizerId of transfer.affectedSourceOrganizerIds) {
+								layoutOrganizerItems(organizerId);
+							}
+							for (const movedItemId of transfer.movedItemIds) {
+								selectedItemIds.delete(movedItemId);
+							}
+							hideSnapGuides();
+							setActiveDropTargetOrganizer(null);
+							setActiveDropTargetGroup(null);
+							clearOrganizerInsertPreview();
+							renderBoard();
+							return;
+						}
+					}
 					const affectedOrganizerIds = new Set<string>();
 					const isSingleContainableDrag = draggedIds.length === 1 && isContainableItem(item);
 					const pendingMultiInsertions = new Map<
@@ -1280,6 +1371,7 @@ export function initCanvas(): void {
 					refreshConnectionPreview();
 					hideSnapGuides();
 					setActiveDropTargetOrganizer(null);
+					setActiveDropTargetGroup(null);
 					clearOrganizerInsertPreview();
 				},
 			},
@@ -1425,6 +1517,7 @@ export function initCanvas(): void {
 		hideTextToolbar();
 		clearOrganizerInsertPreview();
 		setActiveDropTargetOrganizer(null);
+		setActiveDropTargetGroup(null);
 		noteElements.clear();
 		itemElements.clear();
 		for (const element of dom.canvas.querySelectorAll(".item")) {
@@ -1628,6 +1721,7 @@ export function initCanvas(): void {
 		closeContextMenu();
 		hideSnapGuides();
 		setActiveDropTargetOrganizer(null);
+		setActiveDropTargetGroup(null);
 		stopMarqueeSelection();
 		dom.canvas.setPointerCapture(event.pointerId);
 	});

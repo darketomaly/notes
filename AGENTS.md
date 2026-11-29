@@ -36,6 +36,8 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
   - Context menu state machine + action visibility.
 - `src/scripts/canvas/item-actions.ts`
   - CRUD/duplicate/delete behavior for canvas items and dependent links.
+- `src/scripts/canvas/group-drop.ts`
+  - Group drop-target resolution and cross-board item transfer helpers.
 - `src/scripts/canvas/organizer-layout.ts`
   - Organizer containment, layout, insert positioning, reorder logic.
 - `src/scripts/canvas/text-toolbar.ts`
@@ -72,6 +74,8 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Groups and organizers support inline title renaming.
 - Notes/images are resizable.
 - Items are draggable; snapping guides are shown during alignment.
+- Dragging any item onto a group card moves it into that group board.
+- Group drops carry organizer-contained children with their organizer; only connections whose endpoints both move are preserved in the destination board.
 - Marquee selection supports multi-select.
 - Selection actions include duplicate/delete (context menu + shortcuts).
 

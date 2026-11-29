@@ -53,6 +53,15 @@
 	pointer-events: none;
 }
 
+.group-item.is-drop-target {
+	border-color: rgba(var(--glow-rgb), 0.86);
+	box-shadow:
+		0 8px 20px rgba(0, 0, 0, 0.25),
+		inset 0 0 0 1px rgba(var(--glow-rgb), 0.28),
+		0 0 0 2px rgba(var(--glow-rgb), 0.24),
+		0 0 18px rgba(var(--glow-rgb), 0.24);
+}
+
 .group-item input {
 	position: relative;
 	z-index: 1;

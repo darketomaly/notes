@@ -60,6 +60,7 @@ import {
 	type CanvasScrollbarsControls,
 } from "./canvas/interactions/scrollbar-controls";
 import { createSelectionControls } from "./canvas/interactions/selection-controls";
+import { createZoomIndicatorControls } from "./canvas/interactions/zoom-indicator-controls";
 import {
 	setupKeyboardShortcuts,
 	type EditableRenameTarget,
@@ -87,6 +88,7 @@ interface DomRefs {
 	verticalScrollbarThumb: HTMLElement;
 	horizontalScrollbar: HTMLElement;
 	horizontalScrollbarThumb: HTMLElement;
+	zoomIndicator: HTMLElement;
 	contextMenu: HTMLElement;
 	createNoteAction: HTMLButtonElement;
 	createGroupAction: HTMLButtonElement;
@@ -118,6 +120,7 @@ export function initCanvas(): void {
 	const verticalScrollbarThumb = document.getElementById("canvas-vertical-scrollbar-thumb");
 	const horizontalScrollbar = document.getElementById("canvas-horizontal-scrollbar");
 	const horizontalScrollbarThumb = document.getElementById("canvas-horizontal-scrollbar-thumb");
+	const zoomIndicator = document.getElementById("zoom-indicator");
 	const contextMenu = document.getElementById("context-menu");
 	const createNoteAction = document.getElementById("create-note-action");
 	const createGroupAction = document.getElementById("create-group-action");
@@ -148,6 +151,7 @@ export function initCanvas(): void {
 		!(verticalScrollbarThumb instanceof HTMLElement) ||
 		!(horizontalScrollbar instanceof HTMLElement) ||
 		!(horizontalScrollbarThumb instanceof HTMLElement) ||
+		!(zoomIndicator instanceof HTMLElement) ||
 		!(contextMenu instanceof HTMLElement) ||
 		!(createNoteAction instanceof HTMLButtonElement) ||
 		!(createGroupAction instanceof HTMLButtonElement) ||
@@ -186,6 +190,7 @@ export function initCanvas(): void {
 		verticalScrollbarThumb,
 		horizontalScrollbar,
 		horizontalScrollbarThumb,
+		zoomIndicator,
 		contextMenu,
 		createNoteAction,
 		createGroupAction,
@@ -222,6 +227,7 @@ export function initCanvas(): void {
 	let activeDropTargetOrganizerId: string | null = null;
 	let activeOrganizerInsertPreview: { organizerId: string; insertIndex: number } | null = null;
 	let scrollbarsControlsRef: CanvasScrollbarsControls | null = null;
+	let zoomIndicatorControlsRef: ReturnType<typeof createZoomIndicatorControls> | null = null;
 	const textToolbarController = createTextToolbarController({
 		canvas: dom.canvas,
 		textToolbar: dom.textToolbar,
@@ -234,6 +240,7 @@ export function initCanvas(): void {
 		onTransform: () => {
 			textToolbarController.repositionActive();
 			scrollbarsControlsRef?.scheduleRefresh();
+			zoomIndicatorControlsRef?.refresh();
 		},
 	});
 
@@ -248,6 +255,12 @@ export function initCanvas(): void {
 		getItemSize: getItemFallbackSize,
 	});
 	scrollbarsControlsRef = scrollbarsControls;
+
+	const zoomIndicatorControls = createZoomIndicatorControls({
+		zoomIndicator: dom.zoomIndicator,
+		cameraControls,
+	});
+	zoomIndicatorControlsRef = zoomIndicatorControls;
 
 	function applyCameraTransform(): void {
 		cameraControls.applyTransform();
@@ -1545,10 +1558,6 @@ export function initCanvas(): void {
 	dom.canvas.addEventListener(
 		"wheel",
 		(event) => {
-			if (event.ctrlKey || event.metaKey) {
-				return;
-			}
-
 			const target = event.target;
 			if (
 				target instanceof HTMLElement &&
@@ -1562,21 +1571,36 @@ export function initCanvas(): void {
 			if (isActiveEditableTarget(target)) {
 				return;
 			}
+			if (cameraControls.isMiddlePanning()) {
+				return;
+			}
 
 			const wheelDeltas = getWheelPixelDeltas(event);
+			const { y: deltaY } = wheelDeltas;
+			if (event.ctrlKey || event.metaKey) {
+				if (deltaY === 0) {
+					return;
+				}
+
+				event.preventDefault();
+				stopWheelPanAnimation();
+				cameraControls.zoomAtViewportPoint(
+					getViewportPoint(event.clientX, event.clientY),
+					deltaY,
+				);
+				return;
+			}
+
 			let deltaX = wheelDeltas.x;
-			let deltaY = wheelDeltas.y;
+			let adjustedDeltaY = deltaY;
 			if (event.shiftKey && deltaX === 0) {
-				deltaX = deltaY;
-				deltaY = 0;
+				deltaX = adjustedDeltaY;
+				adjustedDeltaY = 0;
 			}
 
 			const panDeltaX = -deltaX;
-			const panDeltaY = -deltaY;
+			const panDeltaY = -adjustedDeltaY;
 			if (panDeltaX === 0 && panDeltaY === 0) {
-				return;
-			}
-			if (cameraControls.isMiddlePanning()) {
 				return;
 			}
 

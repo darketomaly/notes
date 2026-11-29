@@ -1,0 +1,20 @@
+.zoom-indicator {
+	position: absolute;
+	right: 1.2rem;
+	bottom: 1.2rem;
+	z-index: 6;
+	min-width: 4rem;
+	padding: 0.28rem 0.58rem;
+	border: 1px solid #2d2f34;
+	border-radius: 0.5rem;
+	background: rgba(9, 10, 13, 0.62);
+	backdrop-filter: blur(8px);
+	color: #f3f6ff;
+	font-size: 0.82rem;
+	font-weight: 600;
+	line-height: 1.2;
+	letter-spacing: 0.015em;
+	text-align: center;
+	pointer-events: none;
+	user-select: none;
+}

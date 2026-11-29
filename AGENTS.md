@@ -28,6 +28,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
   - `camera-controls.ts`: camera/world/viewport pan mechanics.
   - `selection-controls.ts`: marquee + snap guides + selection UI state.
   - `scrollbar-controls.ts`: custom vertical/horizontal scrollbar behavior.
+  - `zoom-indicator-controls.ts`: zoom percentage HUD updates.
 - `src/scripts/canvas/items/*`
   - Item-specific rendering + editing interaction for note/group/organizer/image.
 - `src/scripts/canvas/context-menu.ts`
@@ -49,6 +50,8 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 
 - Infinite-style dark grid canvas with world/viewport transforms.
 - Wheel panning uses smoothing/easing; middle mouse supports drag-panning.
+- Ctrl/Cmd + wheel performs cursor-anchored zoom in/out.
+- Zoom snaps back to exactly 100% when near 1.0.
 - Connections layer and items layer are transformed together by camera state.
 
 ### Boards + items
@@ -90,6 +93,11 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - During thumb drag, size/range metrics are frozen; recomputed on release.
 - Scrollbar events block canvas hit-through (no accidental canvas double-click creation).
 - Current thumb visual intensity is reduced (alpha `0.31`).
+
+### Zoom HUD
+
+- Bottom-right zoom indicator displays current zoom percent.
+- Indicator is updated from camera transforms (single source of truth: camera state).
 
 ## Required maintenance rule for agents
 

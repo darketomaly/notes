@@ -233,7 +233,17 @@ export function initCanvas(): void {
 	const selectedItemIds = selectionControls.selectedItemIds;
 	let suppressNextCanvasClick = false;
 	let activeDropTargetOrganizerId: string | null = null;
-	let activeOrganizerInsertPreview: { organizerId: string; insertIndex: number } | null = null;
+	let activeOrganizerInsertPreview: {
+		organizerId: string;
+		insertIndex: number;
+		leftWorld: number;
+		rightWorld: number;
+		lineWorldY: number;
+	} | null = null;
+	const organizerInsertGuide = document.createElement("div");
+	organizerInsertGuide.className = "organizer-insert-guide";
+	organizerInsertGuide.hidden = true;
+	dom.canvas.appendChild(organizerInsertGuide);
 	let scrollbarsControlsRef: CanvasScrollbarsControls | null = null;
 	let zoomIndicatorControlsRef: ReturnType<typeof createZoomIndicatorControls> | null = null;
 	const textToolbarController = createTextToolbarController({
@@ -249,6 +259,7 @@ export function initCanvas(): void {
 			textToolbarController.repositionActive();
 			scrollbarsControlsRef?.scheduleRefresh();
 			zoomIndicatorControlsRef?.refresh();
+			refreshOrganizerInsertGuide();
 		},
 	});
 
@@ -673,6 +684,28 @@ export function initCanvas(): void {
 		selectionControls.showSnapGuides(x, y, worldToViewportPoint);
 	}
 
+	function refreshOrganizerInsertGuide(): void {
+		if (!activeOrganizerInsertPreview) {
+			organizerInsertGuide.hidden = true;
+			return;
+		}
+
+		const leftViewportPoint = worldToViewportPoint({
+			x: activeOrganizerInsertPreview.leftWorld,
+			y: activeOrganizerInsertPreview.lineWorldY,
+		});
+		const rightViewportPoint = worldToViewportPoint({
+			x: activeOrganizerInsertPreview.rightWorld,
+			y: activeOrganizerInsertPreview.lineWorldY,
+		});
+		const left = Math.min(leftViewportPoint.x, rightViewportPoint.x);
+		const width = Math.max(1, Math.abs(rightViewportPoint.x - leftViewportPoint.x));
+		organizerInsertGuide.style.left = `${left}px`;
+		organizerInsertGuide.style.width = `${width}px`;
+		organizerInsertGuide.style.top = `${leftViewportPoint.y}px`;
+		organizerInsertGuide.hidden = false;
+	}
+
 	function setActiveDropTargetOrganizer(organizerId: string | null): void {
 		if (activeDropTargetOrganizerId === organizerId) {
 			return;
@@ -698,10 +731,10 @@ export function initCanvas(): void {
 		const organizerElement = itemElements.get(activeOrganizerInsertPreview.organizerId);
 		if (organizerElement) {
 			organizerElement.classList.remove("is-insert-preview");
-			organizerElement.style.removeProperty("--organizer-insert-preview-y");
 		}
 
 		activeOrganizerInsertPreview = null;
+		organizerInsertGuide.hidden = true;
 	}
 
 	function setOrganizerInsertPreview(
@@ -716,19 +749,28 @@ export function initCanvas(): void {
 			const previous = itemElements.get(activeOrganizerInsertPreview.organizerId);
 			if (previous) {
 				previous.classList.remove("is-insert-preview");
-				previous.style.removeProperty("--organizer-insert-preview-y");
 			}
 		}
 
 		const organizerElement = itemElements.get(organizerId);
-		if (!organizerElement) {
+		const organizer = findOrganizerInCurrentBoard(organizerId);
+		if (!organizerElement || !organizer) {
 			activeOrganizerInsertPreview = null;
+			organizerInsertGuide.hidden = true;
 			return;
 		}
+		const organizerBodyBounds = getOrganizerBodyBoundsImpl(organizer, ORGANIZER_HEADER_HEIGHT);
+		const lineWorldY = organizer.y + lineOffsetY;
 
 		organizerElement.classList.add("is-insert-preview");
-		organizerElement.style.setProperty("--organizer-insert-preview-y", `${lineOffsetY}px`);
-		activeOrganizerInsertPreview = { organizerId, insertIndex };
+		activeOrganizerInsertPreview = {
+			organizerId,
+			insertIndex,
+			leftWorld: organizerBodyBounds.left,
+			rightWorld: organizerBodyBounds.right,
+			lineWorldY,
+		};
+		refreshOrganizerInsertGuide();
 	}
 
 	function getOrganizerContainedItemBounds(

@@ -78,6 +78,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Contained items auto-layout vertically and organizer size expands as needed.
 - Drag/drop supports organizer targeting and insert-position preview.
 - Organizer visual style is minimal solid: note-like container, darker header with bold title, and slightly darker body for item contrast.
+- Organizer insert preview line is rendered as a dedicated canvas overlay layer so it remains visible above dragged items.
 
 ### Connections
 

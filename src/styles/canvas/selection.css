@@ -40,3 +40,20 @@
 	height: 1px;
 	transform: translateY(-0.5px);
 }
+
+.organizer-insert-guide {
+	position: absolute;
+	z-index: 8;
+	height: 2px;
+	border-radius: 999px;
+	background: rgba(var(--glow-rgb), 0.96);
+	box-shadow:
+		0 0 0 1px rgba(var(--glow-rgb), 0.24),
+		0 0 14px rgba(var(--glow-rgb), 0.5);
+	transform: translateY(-1px);
+	pointer-events: none;
+}
+
+.organizer-insert-guide[hidden] {
+	display: none;
+}

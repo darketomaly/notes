@@ -34,6 +34,7 @@ import {
 } from "./canvas/organizer-layout";
 import {
 	moveItemsToGroupBoard,
+	previewGroupBoardTransfer,
 	resolveGroupForPoint as resolveGroupForPointImpl,
 } from "./canvas/group-drop";
 import {
@@ -118,6 +119,9 @@ interface DomRefs {
 	textToolbar: HTMLElement;
 	boldAction: HTMLButtonElement;
 }
+
+const GROUP_FEED_ANIMATION_MS = 230;
+const GROUP_FEED_PUNCH_MS = 280;
 
 export function initCanvas(): void {
 	const canvas = document.getElementById("canvas");
@@ -795,6 +799,69 @@ export function initCanvas(): void {
 		}
 	}
 
+	function triggerGroupFeedPunch(groupId: string): void {
+		const groupElement = itemElements.get(groupId);
+		if (!groupElement) {
+			return;
+		}
+
+		groupElement.classList.remove("is-fed-punch");
+		void groupElement.offsetWidth;
+		groupElement.classList.add("is-fed-punch");
+		window.setTimeout(() => {
+			groupElement.classList.remove("is-fed-punch");
+		}, GROUP_FEED_PUNCH_MS);
+	}
+
+	function animateItemsIntoGroup(
+		movedItemIds: Set<string>,
+		groupId: string,
+	): Promise<void> {
+		const groupElement = itemElements.get(groupId);
+		if (!groupElement) {
+			return Promise.resolve();
+		}
+
+		const targetCenter = getElementCenter(groupElement);
+		const animatedElements: HTMLElement[] = [];
+		for (const movedItemId of movedItemIds) {
+			const movedElement = itemElements.get(movedItemId);
+			if (!movedElement || movedElement === groupElement) {
+				continue;
+			}
+			const elementCenter = getElementCenter(movedElement);
+			movedElement.style.setProperty(
+				"--group-feed-dx",
+				`${targetCenter.x - elementCenter.x}px`,
+			);
+			movedElement.style.setProperty(
+				"--group-feed-dy",
+				`${targetCenter.y - elementCenter.y}px`,
+			);
+			animatedElements.push(movedElement);
+		}
+
+		if (animatedElements.length === 0) {
+			return Promise.resolve();
+		}
+
+		return new Promise((resolve) => {
+			window.requestAnimationFrame(() => {
+				for (const animatedElement of animatedElements) {
+					animatedElement.classList.add("is-group-feeding");
+				}
+				window.setTimeout(() => {
+					for (const animatedElement of animatedElements) {
+						animatedElement.classList.remove("is-group-feeding");
+						animatedElement.style.removeProperty("--group-feed-dx");
+						animatedElement.style.removeProperty("--group-feed-dy");
+					}
+					resolve();
+				}, GROUP_FEED_ANIMATION_MS);
+			});
+		});
+	}
+
 	function clearOrganizerInsertPreview(): void {
 		if (!activeOrganizerInsertPreview) {
 			return;
@@ -1270,23 +1337,39 @@ export function initCanvas(): void {
 								);
 							})();
 					if (dropTargetGroup) {
-						const transfer = moveItemsToGroupBoard({
+						const transferPreview = previewGroupBoardTransfer({
 							sourceBoard: board,
 							targetGroup: dropTargetGroup,
 							requestedItemIds: draggedIds,
 						});
-						if (transfer.movedItemIds.size > 0) {
-							for (const organizerId of transfer.affectedSourceOrganizerIds) {
-								layoutOrganizerItems(organizerId);
-							}
-							for (const movedItemId of transfer.movedItemIds) {
-								selectedItemIds.delete(movedItemId);
-							}
+						if (transferPreview) {
 							hideSnapGuides();
 							setActiveDropTargetOrganizer(null);
-							setActiveDropTargetGroup(null);
 							clearOrganizerInsertPreview();
-							renderBoard();
+							triggerGroupFeedPunch(dropTargetGroup.id);
+							void animateItemsIntoGroup(
+								transferPreview.movedItemIds,
+								dropTargetGroup.id,
+							).then(() => {
+								const transfer = moveItemsToGroupBoard({
+									sourceBoard: board,
+									targetGroup: dropTargetGroup,
+									requestedItemIds: draggedIds,
+									preview: transferPreview,
+								});
+								if (transfer.movedItemIds.size === 0) {
+									setActiveDropTargetGroup(null);
+									return;
+								}
+								for (const organizerId of transfer.affectedSourceOrganizerIds) {
+									layoutOrganizerItems(organizerId);
+								}
+								for (const movedItemId of transfer.movedItemIds) {
+									selectedItemIds.delete(movedItemId);
+								}
+								setActiveDropTargetGroup(null);
+								renderBoard();
+							});
 							return;
 						}
 					}

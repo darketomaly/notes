@@ -75,6 +75,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Notes/images are resizable.
 - Items are draggable; snapping guides are shown during alignment.
 - Dragging any item onto a group card moves it into that group board.
+- Group drops animate with a shrink/fly-in for moved items and a short group "punch" response.
 - Group drops carry organizer-contained children with their organizer; only connections whose endpoints both move are preserved in the destination board.
 - Marquee selection supports multi-select.
 - Selection actions include duplicate/delete (context menu + shortcuts).

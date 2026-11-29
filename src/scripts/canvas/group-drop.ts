@@ -9,6 +9,11 @@ import {
 } from "./model";
 import { isContainableItem } from "./organizer-layout";
 
+export interface GroupBoardTransferPreview {
+	movedItemIds: Set<string>;
+	affectedSourceOrganizerIds: Set<string>;
+}
+
 export function resolveGroupForPoint({
 	point,
 	board,
@@ -51,51 +56,33 @@ export function moveItemsToGroupBoard({
 	sourceBoard,
 	targetGroup,
 	requestedItemIds,
+	preview,
 }: {
 	sourceBoard: Board;
 	targetGroup: GroupItem;
 	requestedItemIds: string[];
+	preview?: GroupBoardTransferPreview;
 }): {
 	movedItemIds: Set<string>;
 	affectedSourceOrganizerIds: Set<string>;
 } {
-	if (targetGroup.board === sourceBoard) {
+	const resolvedPreview =
+		preview ??
+		previewGroupBoardTransfer({
+			sourceBoard,
+			targetGroup,
+			requestedItemIds,
+		});
+	if (!resolvedPreview) {
 		return {
 			movedItemIds: new Set(),
 			affectedSourceOrganizerIds: new Set(),
 		};
 	}
 
-	const movedItemIds = collectMovedItemIds(sourceBoard, requestedItemIds);
-	if (movedItemIds.size === 0 || movedItemIds.has(targetGroup.id)) {
-		return {
-			movedItemIds: new Set(),
-			affectedSourceOrganizerIds: new Set(),
-		};
-	}
-
-	for (const movedItemId of movedItemIds) {
-		const movedItem = sourceBoard.items.find((candidate) => candidate.id === movedItemId);
-		if (!movedItem || movedItem.type !== "group") {
-			continue;
-		}
-		if (isGroupDescendant(movedItem, targetGroup.id, new Set<string>())) {
-			return {
-				movedItemIds: new Set(),
-				affectedSourceOrganizerIds: new Set(),
-			};
-		}
-	}
-
+	const movedItemIds = new Set(resolvedPreview.movedItemIds);
 	const movedItems = sourceBoard.items.filter((candidate) => movedItemIds.has(candidate.id));
-	if (movedItems.length === 0) {
-		return {
-			movedItemIds: new Set(),
-			affectedSourceOrganizerIds: new Set(),
-		};
-	}
-
-	const affectedSourceOrganizerIds = new Set<string>();
+	const affectedSourceOrganizerIds = new Set(resolvedPreview.affectedSourceOrganizerIds);
 	for (const movedItem of movedItems) {
 		if (
 			!isContainableItem(movedItem) ||
@@ -119,6 +106,57 @@ export function moveItemsToGroupBoard({
 	targetGroup.board.connections.push(...connectionsToMove);
 
 	return { movedItemIds, affectedSourceOrganizerIds };
+}
+
+export function previewGroupBoardTransfer({
+	sourceBoard,
+	targetGroup,
+	requestedItemIds,
+}: {
+	sourceBoard: Board;
+	targetGroup: GroupItem;
+	requestedItemIds: string[];
+}): GroupBoardTransferPreview | null {
+	if (targetGroup.board === sourceBoard) {
+		return null;
+	}
+
+	const movedItemIds = collectMovedItemIds(sourceBoard, requestedItemIds);
+	if (movedItemIds.size === 0 || movedItemIds.has(targetGroup.id)) {
+		return null;
+	}
+
+	for (const movedItemId of movedItemIds) {
+		const movedItem = sourceBoard.items.find((candidate) => candidate.id === movedItemId);
+		if (!movedItem || movedItem.type !== "group") {
+			continue;
+		}
+		if (isGroupDescendant(movedItem, targetGroup.id, new Set<string>())) {
+			return null;
+		}
+	}
+
+	const movedItems = sourceBoard.items.filter((candidate) => movedItemIds.has(candidate.id));
+	if (movedItems.length === 0) {
+		return null;
+	}
+
+	const affectedSourceOrganizerIds = new Set<string>();
+	for (const movedItem of movedItems) {
+		if (
+			!isContainableItem(movedItem) ||
+			!movedItem.parentOrganizerId ||
+			movedItemIds.has(movedItem.parentOrganizerId)
+		) {
+			continue;
+		}
+		affectedSourceOrganizerIds.add(movedItem.parentOrganizerId);
+	}
+
+	return {
+		movedItemIds,
+		affectedSourceOrganizerIds,
+	};
 }
 
 function collectMovedItemIds(board: Board, requestedItemIds: string[]): Set<string> {

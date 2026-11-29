@@ -73,7 +73,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Pressing Enter on an empty note is allowed; intentional blank lines persist after blur, while untouched single-line empty markup is normalized back to empty.
 - Groups and organizers support inline title renaming.
 - Notes/images are resizable.
-- Items are draggable; snapping guides are shown during alignment.
+- Items are draggable; magnetic center snapping uses absolute drag displacement with separate snap-entry/snap-release distances so slow drags can unsnap naturally, and guides are shown during alignment.
 - Dragging any item onto a group card moves it into that group board.
 - Board drops (group cards and ancestor breadcrumb links) animate with a shrink/fly-in for moved items.
 - Group drops add a short group "punch" response on top of the shared drop animation.

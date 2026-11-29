@@ -1,5 +1,6 @@
 import interact from "interactjs";
 import {
+	DRAG_SNAP_RELEASE_DISTANCE,
 	DRAG_SNAP_DISTANCE,
 	GROUP_WIDTH,
 	NOTE_HEIGHT,
@@ -739,6 +740,7 @@ export function initCanvas(): void {
 		proposedDx: number,
 		proposedDy: number,
 		excludedItemIds: Set<string>,
+		previousSnap: { x: number | null; y: number | null },
 	): { dx: number; dy: number; snapX: number | null; snapY: number | null } {
 		const snapTargets = getSnapTargetCenters(item, excludedItemIds);
 		if (snapTargets.length === 0) {
@@ -751,36 +753,63 @@ export function initCanvas(): void {
 			y: currentCenter.y + proposedDy,
 		};
 
-		let bestSnapDx: number | null = null;
-		let bestSnapDy: number | null = null;
-		let snapX: number | null = null;
-		let snapY: number | null = null;
+		const resolveAxisSnap = (
+			proposedValue: number,
+			targetValues: number[],
+			previousAxisSnap: number | null,
+		): { snap: number | null; delta: number } => {
+			const findClosestTarget = (value: number): number | null => {
+				let closest: number | null = null;
+				let closestDistance = Number.POSITIVE_INFINITY;
+				for (const targetValue of targetValues) {
+					const distance = Math.abs(targetValue - value);
+					if (distance < closestDistance) {
+						closest = targetValue;
+						closestDistance = distance;
+					}
+				}
+				return closest;
+			};
 
-		for (const targetCenter of snapTargets) {
-			const xDelta = targetCenter.x - proposedCenter.x;
-			if (
-				Math.abs(xDelta) <= DRAG_SNAP_DISTANCE &&
-				(bestSnapDx === null || Math.abs(xDelta) < Math.abs(bestSnapDx))
-			) {
-				bestSnapDx = xDelta;
-				snapX = targetCenter.x;
+			if (previousAxisSnap !== null) {
+				const matchingTarget = findClosestTarget(previousAxisSnap);
+				if (matchingTarget !== null) {
+					const releaseDelta = matchingTarget - proposedValue;
+					if (Math.abs(releaseDelta) <= DRAG_SNAP_RELEASE_DISTANCE) {
+						return { snap: matchingTarget, delta: releaseDelta };
+					}
+				}
 			}
 
-			const yDelta = targetCenter.y - proposedCenter.y;
-			if (
-				Math.abs(yDelta) <= DRAG_SNAP_DISTANCE &&
-				(bestSnapDy === null || Math.abs(yDelta) < Math.abs(bestSnapDy))
-			) {
-				bestSnapDy = yDelta;
-				snapY = targetCenter.y;
+			const nearestTarget = findClosestTarget(proposedValue);
+			if (nearestTarget === null) {
+				return { snap: null, delta: 0 };
 			}
-		}
+
+			const snapDelta = nearestTarget - proposedValue;
+			if (Math.abs(snapDelta) > DRAG_SNAP_DISTANCE) {
+				return { snap: null, delta: 0 };
+			}
+
+			return { snap: nearestTarget, delta: snapDelta };
+		};
+
+		const xSnap = resolveAxisSnap(
+			proposedCenter.x,
+			snapTargets.map((target) => target.x),
+			previousSnap.x,
+		);
+		const ySnap = resolveAxisSnap(
+			proposedCenter.y,
+			snapTargets.map((target) => target.y),
+			previousSnap.y,
+		);
 
 		return {
-			dx: proposedDx + (bestSnapDx ?? 0),
-			dy: proposedDy + (bestSnapDy ?? 0),
-			snapX,
-			snapY,
+			dx: proposedDx + xSnap.delta,
+			dy: proposedDy + ySnap.delta,
+			snapX: xSnap.snap,
+			snapY: ySnap.snap,
 		};
 	}
 
@@ -1183,19 +1212,28 @@ export function initCanvas(): void {
 		let draggedOrganizerIds = new Set<string>();
 		let snapExcludedIds = new Set<string>();
 		let lastDragPointerWorld: Point | null = null;
+		let dragStartPointerWorld: Point | null = null;
+		const dragStartPositions = new Map<string, Point>();
+		let activeSnapX: number | null = null;
+		let activeSnapY: number | null = null;
 
 		interact(element).draggable({
 			ignoreFrom:
 				"input, textarea, [contenteditable='true'], .item-resize-handle",
 			listeners: {
-				start() {
+				start(event) {
 					closeContextMenu();
 					hideSnapGuides();
 					setActiveDropTargetOrganizer(null);
 					setActiveDropTargetGroup(null);
 					setActiveDropTargetBreadcrumbBoard(null);
 					clearOrganizerInsertPreview();
-					lastDragPointerWorld = null;
+					const pointerWorld = getDragEventWorldPoint(event as DragPointerLikeEvent);
+					lastDragPointerWorld = pointerWorld;
+					dragStartPointerWorld = pointerWorld;
+					dragStartPositions.clear();
+					activeSnapX = null;
+					activeSnapY = null;
 					draggedIds =
 						selectedItemIds.size > 1 && selectedItemIds.has(item.id)
 							? Array.from(selectedItemIds)
@@ -1208,6 +1246,18 @@ export function initCanvas(): void {
 						),
 					);
 					snapExcludedIds = new Set(draggedIds);
+					for (const draggedId of draggedIds) {
+						const draggedItem = currentBoard().items.find(
+							(candidate) => candidate.id === draggedId,
+						);
+						if (!draggedItem) {
+							continue;
+						}
+						dragStartPositions.set(draggedId, {
+							x: draggedItem.x,
+							y: draggedItem.y,
+						});
+					}
 					for (const organizerId of draggedOrganizerIds) {
 						for (const candidate of currentBoard().items) {
 							if (
@@ -1239,6 +1289,9 @@ export function initCanvas(): void {
 					if (pointerWorld) {
 						lastDragPointerWorld = pointerWorld;
 					}
+					if (!dragStartPointerWorld && pointerWorld) {
+						dragStartPointerWorld = pointerWorld;
+					}
 
 					const draggedItems: Array<{ data: CanvasItem; element: HTMLElement }> = [];
 					for (const id of draggedIds) {
@@ -1257,10 +1310,27 @@ export function initCanvas(): void {
 						setActiveDropTargetGroup(null);
 						setActiveDropTargetBreadcrumbBoard(null);
 						clearOrganizerInsertPreview();
+						activeSnapX = null;
+						activeSnapY = null;
 						return;
 					}
 
 					const primaryDragged = draggedItems.length === 1 ? draggedItems[0] : null;
+					const primaryStart = primaryDragged
+						? dragStartPositions.get(primaryDragged.data.id)
+						: null;
+					if (primaryDragged && primaryStart && dragStartPointerWorld && pointerWorld) {
+						const pointerDisplacement = {
+							x: pointerWorld.x - dragStartPointerWorld.x,
+							y: pointerWorld.y - dragStartPointerWorld.y,
+						};
+						const intendedPosition = {
+							x: primaryStart.x + pointerDisplacement.x,
+							y: primaryStart.y + pointerDisplacement.y,
+						};
+						appliedDx = intendedPosition.x - primaryDragged.data.x;
+						appliedDy = intendedPosition.y - primaryDragged.data.y;
+					}
 					const ignoredDropTargetIds = new Set(draggedIds);
 					const hoveredBreadcrumbBoard =
 						pointerClient
@@ -1354,11 +1424,16 @@ export function initCanvas(): void {
 							appliedDx,
 							appliedDy,
 							snapExcludedIds,
+							{ x: activeSnapX, y: activeSnapY },
 						);
 						appliedDx = snapped.dx;
 						appliedDy = snapped.dy;
+						activeSnapX = snapped.snapX;
+						activeSnapY = snapped.snapY;
 						showSnapGuides(snapped.snapX, snapped.snapY);
 					} else {
+						activeSnapX = null;
+						activeSnapY = null;
 						hideSnapGuides();
 					}
 
@@ -1409,6 +1484,10 @@ export function initCanvas(): void {
 					refreshConnectionPreview();
 				},
 				end(event) {
+					activeSnapX = null;
+					activeSnapY = null;
+					dragStartPointerWorld = null;
+					dragStartPositions.clear();
 					const pointerClient = getDragEventClientPoint(event as DragPointerLikeEvent);
 					const pointerWorld =
 						getDragEventWorldPoint(event as DragPointerLikeEvent) ?? lastDragPointerWorld;

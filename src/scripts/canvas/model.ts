@@ -9,6 +9,7 @@ export const ORGANIZER_BODY_INSET = 10;
 export const ORGANIZER_GRID_SIZE = 14;
 export const EDGE_PADDING = 12;
 export const DRAG_SNAP_DISTANCE = 14;
+export const DRAG_SNAP_RELEASE_DISTANCE = 18;
 export const CONTEXT_MENU_WIDTH = 170;
 export const CONTEXT_MENU_HEIGHT = 84;
 export const SVG_NS = "http://www.w3.org/2000/svg";

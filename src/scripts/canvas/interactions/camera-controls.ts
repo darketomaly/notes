@@ -10,12 +10,19 @@ interface CreateCameraControlsOptions {
 	onTransform?: () => void;
 }
 
+export interface CameraState {
+	x: number;
+	y: number;
+	zoom: number;
+}
+
 export interface CameraControls {
 	applyTransform: () => void;
 	getViewportPoint: (clientX: number, clientY: number) => Point;
 	viewportToWorldPoint: (point: Point) => Point;
 	worldToViewportPoint: (point: Point) => Point;
 	getWorldPoint: (clientX: number, clientY: number) => Point;
+	getState: () => CameraState;
 	getWheelPixelDeltas: (event: WheelEvent) => Point;
 	panBy: (viewportDeltaX: number, viewportDeltaY: number, snapToInteger?: boolean) => void;
 	queueSmoothPan: (viewportDeltaX: number, viewportDeltaY: number) => void;
@@ -215,6 +222,7 @@ export function createCameraControls({
 		viewportToWorldPoint,
 		worldToViewportPoint,
 		getWorldPoint,
+		getState: () => ({ ...camera }),
 		getWheelPixelDeltas,
 		panBy,
 		queueSmoothPan,

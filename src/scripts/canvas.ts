@@ -79,6 +79,10 @@ interface DragPointerLikeEvent {
 interface DomRefs {
 	canvas: HTMLElement;
 	itemsLayer: HTMLElement;
+	verticalScrollbar: HTMLElement;
+	verticalScrollbarThumb: HTMLElement;
+	horizontalScrollbar: HTMLElement;
+	horizontalScrollbarThumb: HTMLElement;
 	contextMenu: HTMLElement;
 	createNoteAction: HTMLButtonElement;
 	createGroupAction: HTMLButtonElement;
@@ -106,6 +110,10 @@ interface DomRefs {
 export function initCanvas(): void {
 	const canvas = document.getElementById("canvas");
 	const itemsLayer = document.getElementById("canvas-items-layer");
+	const verticalScrollbar = document.getElementById("canvas-vertical-scrollbar");
+	const verticalScrollbarThumb = document.getElementById("canvas-vertical-scrollbar-thumb");
+	const horizontalScrollbar = document.getElementById("canvas-horizontal-scrollbar");
+	const horizontalScrollbarThumb = document.getElementById("canvas-horizontal-scrollbar-thumb");
 	const contextMenu = document.getElementById("context-menu");
 	const createNoteAction = document.getElementById("create-note-action");
 	const createGroupAction = document.getElementById("create-group-action");
@@ -132,6 +140,10 @@ export function initCanvas(): void {
 	if (
 		!(canvas instanceof HTMLElement) ||
 		!(itemsLayer instanceof HTMLElement) ||
+		!(verticalScrollbar instanceof HTMLElement) ||
+		!(verticalScrollbarThumb instanceof HTMLElement) ||
+		!(horizontalScrollbar instanceof HTMLElement) ||
+		!(horizontalScrollbarThumb instanceof HTMLElement) ||
 		!(contextMenu instanceof HTMLElement) ||
 		!(createNoteAction instanceof HTMLButtonElement) ||
 		!(createGroupAction instanceof HTMLButtonElement) ||
@@ -166,6 +178,10 @@ export function initCanvas(): void {
 	const dom: DomRefs = {
 		canvas,
 		itemsLayer,
+		verticalScrollbar,
+		verticalScrollbarThumb,
+		horizontalScrollbar,
+		horizontalScrollbarThumb,
 		contextMenu,
 		createNoteAction,
 		createGroupAction,
@@ -201,6 +217,38 @@ export function initCanvas(): void {
 	let suppressNextCanvasClick = false;
 	let activeDropTargetOrganizerId: string | null = null;
 	let activeOrganizerInsertPreview: { organizerId: string; insertIndex: number } | null = null;
+	type VerticalScrollbarMetrics = {
+		rangeTop: number;
+		scrollableWorldRange: number;
+		maxThumbTravelPx: number;
+		thumbHeightPx: number;
+	};
+	type VerticalScrollbarDragState = {
+		pointerId: number;
+		pointerStartY: number;
+		thumbStartOffsetPx: number;
+		frozenMetrics: VerticalScrollbarMetrics;
+	};
+	type HorizontalScrollbarMetrics = {
+		rangeLeft: number;
+		scrollableWorldRange: number;
+		maxThumbTravelPx: number;
+		thumbWidthPx: number;
+	};
+	type HorizontalScrollbarDragState = {
+		pointerId: number;
+		pointerStartX: number;
+		thumbStartOffsetPx: number;
+		frozenMetrics: HorizontalScrollbarMetrics;
+	};
+	const VERTICAL_SCROLLBAR_MIN_THUMB_HEIGHT = 18;
+	const HORIZONTAL_SCROLLBAR_MIN_THUMB_WIDTH = 18;
+	let verticalScrollbarAnimationFrame: number | null = null;
+	let verticalScrollbarMetrics: VerticalScrollbarMetrics | null = null;
+	let verticalScrollbarDragState: VerticalScrollbarDragState | null = null;
+	let horizontalScrollbarAnimationFrame: number | null = null;
+	let horizontalScrollbarMetrics: HorizontalScrollbarMetrics | null = null;
+	let horizontalScrollbarDragState: HorizontalScrollbarDragState | null = null;
 	const textToolbarController = createTextToolbarController({
 		canvas: dom.canvas,
 		textToolbar: dom.textToolbar,
@@ -210,7 +258,10 @@ export function initCanvas(): void {
 		canvas: dom.canvas,
 		itemsLayer: dom.itemsLayer,
 		connectionsCameraLayer: dom.connectionsCameraLayer,
-		onTransform: () => textToolbarController.repositionActive(),
+		onTransform: () => {
+			textToolbarController.repositionActive();
+			scheduleCanvasScrollbarsRefresh();
+		},
 	});
 
 	function applyCameraTransform(): void {
@@ -231,6 +282,364 @@ export function initCanvas(): void {
 
 	function getWorldPoint(clientX: number, clientY: number): Point {
 		return cameraControls.getWorldPoint(clientX, clientY);
+	}
+
+	function clamp(value: number, minimum: number, maximum: number): number {
+		return Math.min(Math.max(value, minimum), maximum);
+	}
+
+	function getViewportTopWorld(): number {
+		const cameraState = cameraControls.getState();
+		return -cameraState.y / cameraState.zoom;
+	}
+
+	function getViewportLeftWorld(): number {
+		const cameraState = cameraControls.getState();
+		return -cameraState.x / cameraState.zoom;
+	}
+
+	function getThumbOffsetForViewportTop(
+		metrics: VerticalScrollbarMetrics,
+		viewportTop: number,
+	): number {
+		if (metrics.scrollableWorldRange <= 0 || metrics.maxThumbTravelPx <= 0) {
+			return 0;
+		}
+
+		const viewportOffset = clamp(
+			viewportTop - metrics.rangeTop,
+			0,
+			metrics.scrollableWorldRange,
+		);
+		return (viewportOffset / metrics.scrollableWorldRange) * metrics.maxThumbTravelPx;
+	}
+
+	function getThumbOffsetForViewportLeft(
+		metrics: HorizontalScrollbarMetrics,
+		viewportLeft: number,
+	): number {
+		if (metrics.scrollableWorldRange <= 0 || metrics.maxThumbTravelPx <= 0) {
+			return 0;
+		}
+
+		const viewportOffset = clamp(
+			viewportLeft - metrics.rangeLeft,
+			0,
+			metrics.scrollableWorldRange,
+		);
+		return (viewportOffset / metrics.scrollableWorldRange) * metrics.maxThumbTravelPx;
+	}
+
+	function setViewportTopWorld(nextViewportTop: number): void {
+		const cameraState = cameraControls.getState();
+		const targetCameraY = -nextViewportTop * cameraState.zoom;
+		const viewportDeltaY = targetCameraY - cameraState.y;
+		if (viewportDeltaY === 0) {
+			return;
+		}
+		stopWheelPanAnimation();
+		cameraControls.panBy(0, viewportDeltaY, false);
+	}
+
+	function setViewportLeftWorld(nextViewportLeft: number): void {
+		const cameraState = cameraControls.getState();
+		const targetCameraX = -nextViewportLeft * cameraState.zoom;
+		const viewportDeltaX = targetCameraX - cameraState.x;
+		if (viewportDeltaX === 0) {
+			return;
+		}
+		stopWheelPanAnimation();
+		cameraControls.panBy(viewportDeltaX, 0, false);
+	}
+
+	function setViewportFromThumbOffset(
+		thumbOffsetPx: number,
+		metricsOverride?: VerticalScrollbarMetrics,
+	): void {
+		const metrics = metricsOverride ?? verticalScrollbarMetrics;
+		if (!metrics) {
+			return;
+		}
+		if (metrics.scrollableWorldRange <= 0 || metrics.maxThumbTravelPx <= 0) {
+			return;
+		}
+
+		const clampedThumbOffset = clamp(thumbOffsetPx, 0, metrics.maxThumbTravelPx);
+		const thumbProgress = clampedThumbOffset / metrics.maxThumbTravelPx;
+		const viewportTop = metrics.rangeTop + thumbProgress * metrics.scrollableWorldRange;
+		setViewportTopWorld(viewportTop);
+	}
+
+	function setViewportFromHorizontalThumbOffset(
+		thumbOffsetPx: number,
+		metricsOverride?: HorizontalScrollbarMetrics,
+	): void {
+		const metrics = metricsOverride ?? horizontalScrollbarMetrics;
+		if (!metrics) {
+			return;
+		}
+		if (metrics.scrollableWorldRange <= 0 || metrics.maxThumbTravelPx <= 0) {
+			return;
+		}
+
+		const clampedThumbOffset = clamp(thumbOffsetPx, 0, metrics.maxThumbTravelPx);
+		const thumbProgress = clampedThumbOffset / metrics.maxThumbTravelPx;
+		const viewportLeft = metrics.rangeLeft + thumbProgress * metrics.scrollableWorldRange;
+		setViewportLeftWorld(viewportLeft);
+	}
+
+	function beginVerticalScrollbarDrag(
+		pointerId: number,
+		pointerStartY: number,
+		thumbStartOffsetPx: number,
+		metrics: VerticalScrollbarMetrics,
+	): void {
+		verticalScrollbarDragState = {
+			pointerId,
+			pointerStartY,
+			thumbStartOffsetPx,
+			frozenMetrics: { ...metrics },
+		};
+		dom.verticalScrollbarThumb.classList.add("is-dragging");
+	}
+
+	function beginHorizontalScrollbarDrag(
+		pointerId: number,
+		pointerStartX: number,
+		thumbStartOffsetPx: number,
+		metrics: HorizontalScrollbarMetrics,
+	): void {
+		horizontalScrollbarDragState = {
+			pointerId,
+			pointerStartX,
+			thumbStartOffsetPx,
+			frozenMetrics: { ...metrics },
+		};
+		dom.horizontalScrollbarThumb.classList.add("is-dragging");
+	}
+
+	function endVerticalScrollbarDrag(pointerId?: number): boolean {
+		if (!verticalScrollbarDragState) {
+			return false;
+		}
+		if (typeof pointerId === "number" && verticalScrollbarDragState.pointerId !== pointerId) {
+			return false;
+		}
+
+		verticalScrollbarDragState = null;
+		dom.verticalScrollbarThumb.classList.remove("is-dragging");
+		return true;
+	}
+
+	function endHorizontalScrollbarDrag(pointerId?: number): boolean {
+		if (!horizontalScrollbarDragState) {
+			return false;
+		}
+		if (typeof pointerId === "number" && horizontalScrollbarDragState.pointerId !== pointerId) {
+			return false;
+		}
+
+		horizontalScrollbarDragState = null;
+		dom.horizontalScrollbarThumb.classList.remove("is-dragging");
+		return true;
+	}
+
+	function hideVerticalScrollbar(): void {
+		verticalScrollbarMetrics = null;
+		endVerticalScrollbarDrag();
+		dom.verticalScrollbar.classList.remove("is-visible");
+		dom.verticalScrollbarThumb.style.removeProperty("height");
+		dom.verticalScrollbarThumb.style.removeProperty("transform");
+	}
+
+	function hideHorizontalScrollbar(): void {
+		horizontalScrollbarMetrics = null;
+		endHorizontalScrollbarDrag();
+		dom.horizontalScrollbar.classList.remove("is-visible");
+		dom.horizontalScrollbarThumb.style.removeProperty("width");
+		dom.horizontalScrollbarThumb.style.removeProperty("transform");
+	}
+
+	function getBoardVerticalBounds(): { top: number; bottom: number } | null {
+		if (currentBoard().items.length === 0) {
+			return null;
+		}
+
+		let top = Number.POSITIVE_INFINITY;
+		let bottom = Number.NEGATIVE_INFINITY;
+		for (const item of currentBoard().items) {
+			const size = getItemFallbackSize(item);
+			top = Math.min(top, item.y);
+			bottom = Math.max(bottom, item.y + size.height);
+		}
+		return { top, bottom };
+	}
+
+	function getBoardHorizontalBounds(): { left: number; right: number } | null {
+		if (currentBoard().items.length === 0) {
+			return null;
+		}
+
+		let left = Number.POSITIVE_INFINITY;
+		let right = Number.NEGATIVE_INFINITY;
+		for (const item of currentBoard().items) {
+			const size = getItemFallbackSize(item);
+			left = Math.min(left, item.x);
+			right = Math.max(right, item.x + size.width);
+		}
+		return { left, right };
+	}
+
+	function refreshVerticalScrollbar(): void {
+		if (verticalScrollbarDragState) {
+			const metrics = verticalScrollbarDragState.frozenMetrics;
+			const thumbOffsetPx = getThumbOffsetForViewportTop(
+				metrics,
+				getViewportTopWorld(),
+			);
+			dom.verticalScrollbarThumb.style.height = `${metrics.thumbHeightPx}px`;
+			dom.verticalScrollbarThumb.style.transform = `translateY(${thumbOffsetPx}px)`;
+			dom.verticalScrollbar.classList.add("is-visible");
+			return;
+		}
+
+		const boardBounds = getBoardVerticalBounds();
+		if (!boardBounds) {
+			hideVerticalScrollbar();
+			return;
+		}
+
+		const viewportHeightPx = dom.canvas.clientHeight;
+		const trackHeightPx = dom.verticalScrollbar.clientHeight;
+		const cameraState = cameraControls.getState();
+		if (viewportHeightPx <= 0 || trackHeightPx <= 0 || cameraState.zoom <= 0) {
+			hideVerticalScrollbar();
+			return;
+		}
+
+		const viewportTop = -cameraState.y / cameraState.zoom;
+		const viewportHeightWorld = viewportHeightPx / cameraState.zoom;
+		const viewportBottom = viewportTop + viewportHeightWorld;
+		const hasOffscreenContent =
+			boardBounds.top < viewportTop || boardBounds.bottom > viewportBottom;
+		if (!hasOffscreenContent) {
+			hideVerticalScrollbar();
+			return;
+		}
+
+		const rangeTop = Math.min(boardBounds.top, viewportTop);
+		const rangeBottom = Math.max(boardBounds.bottom, viewportBottom);
+		const rangeHeight = Math.max(rangeBottom - rangeTop, viewportHeightWorld);
+		const viewportRatio = Math.min(1, viewportHeightWorld / rangeHeight);
+		const thumbHeightPx = Math.max(
+			VERTICAL_SCROLLBAR_MIN_THUMB_HEIGHT,
+			Math.round(trackHeightPx * viewportRatio),
+		);
+
+		const maxThumbTravelPx = Math.max(trackHeightPx - thumbHeightPx, 0);
+		const scrollableWorldRange = Math.max(rangeHeight - viewportHeightWorld, 0);
+		verticalScrollbarMetrics = {
+			rangeTop,
+			scrollableWorldRange,
+			maxThumbTravelPx,
+			thumbHeightPx,
+		};
+		const thumbOffsetPx = getThumbOffsetForViewportTop(verticalScrollbarMetrics, viewportTop);
+
+		dom.verticalScrollbarThumb.style.height = `${thumbHeightPx}px`;
+		dom.verticalScrollbarThumb.style.transform = `translateY(${thumbOffsetPx}px)`;
+		dom.verticalScrollbar.classList.add("is-visible");
+	}
+
+	function refreshHorizontalScrollbar(): void {
+		if (horizontalScrollbarDragState) {
+			const metrics = horizontalScrollbarDragState.frozenMetrics;
+			const thumbOffsetPx = getThumbOffsetForViewportLeft(
+				metrics,
+				getViewportLeftWorld(),
+			);
+			dom.horizontalScrollbarThumb.style.width = `${metrics.thumbWidthPx}px`;
+			dom.horizontalScrollbarThumb.style.transform = `translateX(${thumbOffsetPx}px)`;
+			dom.horizontalScrollbar.classList.add("is-visible");
+			return;
+		}
+
+		const boardBounds = getBoardHorizontalBounds();
+		if (!boardBounds) {
+			hideHorizontalScrollbar();
+			return;
+		}
+
+		const viewportWidthPx = dom.canvas.clientWidth;
+		const trackWidthPx = dom.horizontalScrollbar.clientWidth;
+		const cameraState = cameraControls.getState();
+		if (viewportWidthPx <= 0 || trackWidthPx <= 0 || cameraState.zoom <= 0) {
+			hideHorizontalScrollbar();
+			return;
+		}
+
+		const viewportLeft = -cameraState.x / cameraState.zoom;
+		const viewportWidthWorld = viewportWidthPx / cameraState.zoom;
+		const viewportRight = viewportLeft + viewportWidthWorld;
+		const hasOffscreenContent =
+			boardBounds.left < viewportLeft || boardBounds.right > viewportRight;
+		if (!hasOffscreenContent) {
+			hideHorizontalScrollbar();
+			return;
+		}
+
+		const rangeLeft = Math.min(boardBounds.left, viewportLeft);
+		const rangeRight = Math.max(boardBounds.right, viewportRight);
+		const rangeWidth = Math.max(rangeRight - rangeLeft, viewportWidthWorld);
+		const viewportRatio = Math.min(1, viewportWidthWorld / rangeWidth);
+		const thumbWidthPx = Math.max(
+			HORIZONTAL_SCROLLBAR_MIN_THUMB_WIDTH,
+			Math.round(trackWidthPx * viewportRatio),
+		);
+
+		const maxThumbTravelPx = Math.max(trackWidthPx - thumbWidthPx, 0);
+		const scrollableWorldRange = Math.max(rangeWidth - viewportWidthWorld, 0);
+		horizontalScrollbarMetrics = {
+			rangeLeft,
+			scrollableWorldRange,
+			maxThumbTravelPx,
+			thumbWidthPx,
+		};
+		const thumbOffsetPx = getThumbOffsetForViewportLeft(
+			horizontalScrollbarMetrics,
+			viewportLeft,
+		);
+
+		dom.horizontalScrollbarThumb.style.width = `${thumbWidthPx}px`;
+		dom.horizontalScrollbarThumb.style.transform = `translateX(${thumbOffsetPx}px)`;
+		dom.horizontalScrollbar.classList.add("is-visible");
+	}
+
+	function scheduleVerticalScrollbarRefresh(): void {
+		if (verticalScrollbarAnimationFrame !== null) {
+			return;
+		}
+
+		verticalScrollbarAnimationFrame = window.requestAnimationFrame(() => {
+			verticalScrollbarAnimationFrame = null;
+			refreshVerticalScrollbar();
+		});
+	}
+
+	function scheduleHorizontalScrollbarRefresh(): void {
+		if (horizontalScrollbarAnimationFrame !== null) {
+			return;
+		}
+
+		horizontalScrollbarAnimationFrame = window.requestAnimationFrame(() => {
+			horizontalScrollbarAnimationFrame = null;
+			refreshHorizontalScrollbar();
+		});
+	}
+
+	function scheduleCanvasScrollbarsRefresh(): void {
+		scheduleVerticalScrollbarRefresh();
+		scheduleHorizontalScrollbarRefresh();
 	}
 
 	function getDragEventWorldPoint(event: DragPointerLikeEvent): Point | null {
@@ -776,6 +1185,7 @@ export function initCanvas(): void {
 			svgNs: SVG_NS,
 			markerEnd: "url(#connection-arrowhead)",
 		});
+		scheduleCanvasScrollbarsRefresh();
 	}
 
 	function refreshConnectionPreview(): void {
@@ -1277,6 +1687,7 @@ export function initCanvas(): void {
 		if (item.type === "image") {
 			makeResizableImage(element, item);
 		}
+		scheduleCanvasScrollbarsRefresh();
 	}
 
 	function renderBoard(): void {
@@ -1437,6 +1848,94 @@ export function initCanvas(): void {
 		}
 	});
 
+	dom.verticalScrollbar.addEventListener("pointerdown", (event) => {
+		if (
+			event.button !== 0 ||
+			!verticalScrollbarMetrics ||
+			horizontalScrollbarDragState ||
+			verticalScrollbarDragState
+		) {
+			return;
+		}
+
+		event.preventDefault();
+		event.stopPropagation();
+		const scrollbarRect = dom.verticalScrollbar.getBoundingClientRect();
+		const pointerOffsetY = clamp(
+			event.clientY - scrollbarRect.top,
+			0,
+			scrollbarRect.height,
+		);
+
+		let thumbStartOffsetPx = getThumbOffsetForViewportTop(
+			verticalScrollbarMetrics,
+			getViewportTopWorld(),
+		);
+		const target = event.target instanceof HTMLElement ? event.target : null;
+		const hitThumb =
+			target instanceof HTMLElement &&
+			target.closest("#canvas-vertical-scrollbar-thumb");
+		if (!hitThumb) {
+			thumbStartOffsetPx = clamp(
+				pointerOffsetY - verticalScrollbarMetrics.thumbHeightPx / 2,
+				0,
+				verticalScrollbarMetrics.maxThumbTravelPx,
+			);
+			setViewportFromThumbOffset(thumbStartOffsetPx);
+		}
+
+		beginVerticalScrollbarDrag(
+			event.pointerId,
+			event.clientY,
+			thumbStartOffsetPx,
+			verticalScrollbarMetrics,
+		);
+	});
+
+	dom.horizontalScrollbar.addEventListener("pointerdown", (event) => {
+		if (
+			event.button !== 0 ||
+			!horizontalScrollbarMetrics ||
+			horizontalScrollbarDragState ||
+			verticalScrollbarDragState
+		) {
+			return;
+		}
+
+		event.preventDefault();
+		event.stopPropagation();
+		const scrollbarRect = dom.horizontalScrollbar.getBoundingClientRect();
+		const pointerOffsetX = clamp(
+			event.clientX - scrollbarRect.left,
+			0,
+			scrollbarRect.width,
+		);
+
+		let thumbStartOffsetPx = getThumbOffsetForViewportLeft(
+			horizontalScrollbarMetrics,
+			getViewportLeftWorld(),
+		);
+		const target = event.target instanceof HTMLElement ? event.target : null;
+		const hitThumb =
+			target instanceof HTMLElement &&
+			target.closest("#canvas-horizontal-scrollbar-thumb");
+		if (!hitThumb) {
+			thumbStartOffsetPx = clamp(
+				pointerOffsetX - horizontalScrollbarMetrics.thumbWidthPx / 2,
+				0,
+				horizontalScrollbarMetrics.maxThumbTravelPx,
+			);
+			setViewportFromHorizontalThumbOffset(thumbStartOffsetPx);
+		}
+
+		beginHorizontalScrollbarDrag(
+			event.pointerId,
+			event.clientX,
+			thumbStartOffsetPx,
+			horizontalScrollbarMetrics,
+		);
+	});
+
 	dom.canvas.addEventListener("pointerdown", (event) => {
 		if (event.button !== 1) {
 			return;
@@ -1453,19 +1952,67 @@ export function initCanvas(): void {
 	});
 
 	document.addEventListener("pointermove", (event) => {
+		if (
+			verticalScrollbarDragState &&
+			event.pointerId === verticalScrollbarDragState.pointerId
+		) {
+			const metrics = verticalScrollbarDragState.frozenMetrics;
+			const dragDeltaY = event.clientY - verticalScrollbarDragState.pointerStartY;
+			const nextThumbOffsetPx = clamp(
+				verticalScrollbarDragState.thumbStartOffsetPx + dragDeltaY,
+				0,
+				metrics.maxThumbTravelPx,
+			);
+			setViewportFromThumbOffset(nextThumbOffsetPx, metrics);
+			return;
+		}
+		if (
+			horizontalScrollbarDragState &&
+			event.pointerId === horizontalScrollbarDragState.pointerId
+		) {
+			const metrics = horizontalScrollbarDragState.frozenMetrics;
+			const dragDeltaX = event.clientX - horizontalScrollbarDragState.pointerStartX;
+			const nextThumbOffsetPx = clamp(
+				horizontalScrollbarDragState.thumbStartOffsetPx + dragDeltaX,
+				0,
+				metrics.maxThumbTravelPx,
+			);
+			setViewportFromHorizontalThumbOffset(nextThumbOffsetPx, metrics);
+			return;
+		}
+
 		cameraControls.updateMiddlePan(event.pointerId, event.clientX, event.clientY);
 	});
 
 	document.addEventListener("pointerup", (event) => {
 		cameraControls.endMiddlePan(event.pointerId);
+		const endedVerticalDrag = endVerticalScrollbarDrag(event.pointerId);
+		const endedHorizontalDrag = endHorizontalScrollbarDrag(event.pointerId);
+		if (endedVerticalDrag || endedHorizontalDrag) {
+			scheduleCanvasScrollbarsRefresh();
+		}
 	});
 
 	document.addEventListener("pointercancel", (event) => {
 		cameraControls.endMiddlePan(event.pointerId);
+		const endedVerticalDrag = endVerticalScrollbarDrag(event.pointerId);
+		const endedHorizontalDrag = endHorizontalScrollbarDrag(event.pointerId);
+		if (endedVerticalDrag || endedHorizontalDrag) {
+			scheduleCanvasScrollbarsRefresh();
+		}
 	});
 
 	window.addEventListener("blur", () => {
 		cameraControls.stopAllPan();
+		const endedVerticalDrag = endVerticalScrollbarDrag();
+		const endedHorizontalDrag = endHorizontalScrollbarDrag();
+		if (endedVerticalDrag || endedHorizontalDrag) {
+			scheduleCanvasScrollbarsRefresh();
+		}
+	});
+
+	window.addEventListener("resize", () => {
+		scheduleCanvasScrollbarsRefresh();
 	});
 
 	dom.canvas.addEventListener(

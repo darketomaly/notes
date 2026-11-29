@@ -38,6 +38,14 @@ All commands are run from the root of the project, from a terminal:
 | `npm run astro ...`       | Run CLI commands like `astro add`, `astro check` |
 | `npm run astro -- --help` | Get help using the Astro CLI                     |
 
+## 🧭 Canvas behavior
+
+- The canvas hides scrollbars when there are no items.
+- Vertical and horizontal scrollbar cues appear only when canvas items are out of viewport bounds on that axis.
+- Scrollbar cues are draggable/clickable to pan on their axis.
+- As you pan farther from item bounds, scrollbar thumbs shrink to communicate distance/range.
+- While dragging a scrollbar thumb, its size stays fixed and recalculates after release.
+
 ## 👀 Want to learn more?
 
 Feel free to check [our documentation](https://docs.astro.build) or jump into our [Discord server](https://astro.build/chat).

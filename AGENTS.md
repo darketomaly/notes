@@ -129,6 +129,10 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Canonical document snapshots now include collaboration-ready metadata (`ownerId`, `workspaceId`, `updatedAt`) and an optional ACL shared-with list shape for future auth + sharing integration.
 - This metadata is normalized at the document boundary and has no current UI/auth behavior change yet.
 - Document parsing now routes through explicit migration hooks before normalization, so future schema upgrades can add version-step migrations without touching UI modules.
+- `CANVAS_DOCUMENT_VERSION` in `src/scripts/canvas/document.ts` is a **schema** version, not an edit/version-history counter.
+- Bump `CANVAS_DOCUMENT_VERSION` **only** when the persisted document shape changes (field add/remove/rename/move, payload restructure, semantics requiring data rewrite).
+- When bumping, add a migration step in `CANVAS_DOCUMENT_MIGRATIONS` from previous version to the new version and add/update migration tests.
+- Do **not** bump document version for UI-only or behavior-only patches when persisted shape is unchanged.
 
 ## Required maintenance rule for agents
 

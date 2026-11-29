@@ -14,6 +14,11 @@ export interface GroupBoardTransferPreview {
 	affectedSourceOrganizerIds: Set<string>;
 }
 
+export interface BoardTransferPreview {
+	movedItemIds: Set<string>;
+	affectedSourceOrganizerIds: Set<string>;
+}
+
 export function resolveGroupForPoint({
 	point,
 	board,
@@ -66,11 +71,40 @@ export function moveItemsToGroupBoard({
 	movedItemIds: Set<string>;
 	affectedSourceOrganizerIds: Set<string>;
 } {
+	return moveItemsToBoard({
+		sourceBoard,
+		targetBoard: targetGroup.board,
+		requestedItemIds,
+		preview:
+			preview ??
+			previewGroupBoardTransfer({
+				sourceBoard,
+				targetGroup,
+				requestedItemIds,
+			}) ??
+			undefined,
+	});
+}
+
+export function moveItemsToBoard({
+	sourceBoard,
+	targetBoard,
+	requestedItemIds,
+	preview,
+}: {
+	sourceBoard: Board;
+	targetBoard: Board;
+	requestedItemIds: string[];
+	preview?: BoardTransferPreview;
+}): {
+	movedItemIds: Set<string>;
+	affectedSourceOrganizerIds: Set<string>;
+} {
 	const resolvedPreview =
 		preview ??
-		previewGroupBoardTransfer({
+		previewBoardTransfer({
 			sourceBoard,
-			targetGroup,
+			targetBoard,
 			requestedItemIds,
 		});
 	if (!resolvedPreview) {
@@ -102,8 +136,8 @@ export function moveItemsToGroupBoard({
 	} = splitConnectionsForMove(sourceBoard.connections, movedItemIds);
 	sourceBoard.connections = remainingSourceConnections;
 
-	targetGroup.board.items.push(...movedItems);
-	targetGroup.board.connections.push(...connectionsToMove);
+	targetBoard.items.push(...movedItems);
+	targetBoard.connections.push(...connectionsToMove);
 
 	return { movedItemIds, affectedSourceOrganizerIds };
 }
@@ -120,9 +154,32 @@ export function previewGroupBoardTransfer({
 	if (targetGroup.board === sourceBoard) {
 		return null;
 	}
+	const preview = previewBoardTransfer({
+		sourceBoard,
+		targetBoard: targetGroup.board,
+		requestedItemIds,
+	});
+	if (!preview || preview.movedItemIds.has(targetGroup.id)) {
+		return null;
+	}
+	return preview;
+}
+
+export function previewBoardTransfer({
+	sourceBoard,
+	targetBoard,
+	requestedItemIds,
+}: {
+	sourceBoard: Board;
+	targetBoard: Board;
+	requestedItemIds: string[];
+}): BoardTransferPreview | null {
+	if (targetBoard === sourceBoard) {
+		return null;
+	}
 
 	const movedItemIds = collectMovedItemIds(sourceBoard, requestedItemIds);
-	if (movedItemIds.size === 0 || movedItemIds.has(targetGroup.id)) {
+	if (movedItemIds.size === 0) {
 		return null;
 	}
 
@@ -131,7 +188,7 @@ export function previewGroupBoardTransfer({
 		if (!movedItem || movedItem.type !== "group") {
 			continue;
 		}
-		if (isGroupDescendant(movedItem, targetGroup.id, new Set<string>())) {
+		if (isBoardDescendant(movedItem.board, targetBoard.id, new Set<string>())) {
 			return null;
 		}
 	}
@@ -213,24 +270,24 @@ function splitConnectionsForMove(
 	};
 }
 
-function isGroupDescendant(
-	group: GroupItem,
-	targetGroupId: string,
+function isBoardDescendant(
+	board: Board,
+	targetBoardId: string,
 	visitedBoardIds: Set<string>,
 ): boolean {
-	if (visitedBoardIds.has(group.board.id)) {
+	if (board.id === targetBoardId) {
+		return true;
+	}
+	if (visitedBoardIds.has(board.id)) {
 		return false;
 	}
-	visitedBoardIds.add(group.board.id);
+	visitedBoardIds.add(board.id);
 
-	for (const item of group.board.items) {
+	for (const item of board.items) {
 		if (item.type !== "group") {
 			continue;
 		}
-		if (item.id === targetGroupId) {
-			return true;
-		}
-		if (isGroupDescendant(item, targetGroupId, visitedBoardIds)) {
+		if (isBoardDescendant(item.board, targetBoardId, visitedBoardIds)) {
 			return true;
 		}
 	}

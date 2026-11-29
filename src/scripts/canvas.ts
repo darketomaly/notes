@@ -33,7 +33,9 @@ import {
 	type OrganizerContainedItemBounds,
 } from "./canvas/organizer-layout";
 import {
+	moveItemsToBoard,
 	moveItemsToGroupBoard,
+	previewBoardTransfer,
 	previewGroupBoardTransfer,
 	resolveGroupForPoint as resolveGroupForPointImpl,
 } from "./canvas/group-drop";
@@ -242,6 +244,7 @@ export function initCanvas(): void {
 	let suppressNextCanvasClick = false;
 	let activeDropTargetOrganizerId: string | null = null;
 	let activeDropTargetGroupId: string | null = null;
+	let activeDropTargetBreadcrumbBoardId: string | null = null;
 	let activeOrganizerInsertPreview: {
 		organizerId: string;
 		insertIndex: number;
@@ -312,7 +315,7 @@ export function initCanvas(): void {
 		return cameraControls.getWorldPoint(clientX, clientY);
 	}
 
-	function getDragEventWorldPoint(event: DragPointerLikeEvent): Point | null {
+	function getDragEventClientPoint(event: DragPointerLikeEvent): Point | null {
 		const clientX =
 			typeof event.clientX === "number"
 				? event.clientX
@@ -328,7 +331,15 @@ export function initCanvas(): void {
 		if (clientX === null || clientY === null) {
 			return null;
 		}
-		return getWorldPoint(clientX, clientY);
+		return { x: clientX, y: clientY };
+	}
+
+	function getDragEventWorldPoint(event: DragPointerLikeEvent): Point | null {
+		const clientPoint = getDragEventClientPoint(event);
+		if (!clientPoint) {
+			return null;
+		}
+		return getWorldPoint(clientPoint.x, clientPoint.y);
 	}
 
 	function stopWheelPanAnimation(): void {
@@ -424,6 +435,66 @@ export function initCanvas(): void {
 		dom.canvas.classList.toggle("is-connection-hovering", Boolean(hoveredConnectionId));
 	}
 
+	function resolveBreadcrumbDropBoardAtClientPoint(
+		clientX: number,
+		clientY: number,
+	): Board | null {
+		for (const candidate of document.elementsFromPoint(clientX, clientY)) {
+			if (!(candidate instanceof HTMLElement)) {
+				continue;
+			}
+			const link = candidate.closest(".breadcrumbs-link");
+			if (!(link instanceof HTMLButtonElement)) {
+				continue;
+			}
+			const boardId = link.dataset.boardId;
+			if (!boardId) {
+				continue;
+			}
+			const board = boardStack.find((entry) => entry.id === boardId);
+			if (!board) {
+				continue;
+			}
+			return board;
+		}
+		return null;
+	}
+
+	function setActiveDropTargetBreadcrumbBoard(boardId: string | null): void {
+		if (activeDropTargetBreadcrumbBoardId === boardId) {
+			return;
+		}
+
+		if (activeDropTargetBreadcrumbBoardId) {
+			for (const candidate of dom.boardBreadcrumbs.querySelectorAll(".breadcrumbs-link")) {
+				if (!(candidate instanceof HTMLButtonElement)) {
+					continue;
+				}
+				if (candidate.dataset.boardId !== activeDropTargetBreadcrumbBoardId) {
+					continue;
+				}
+				candidate.classList.remove("is-drop-target");
+				break;
+			}
+		}
+
+		activeDropTargetBreadcrumbBoardId = boardId;
+		if (!activeDropTargetBreadcrumbBoardId) {
+			return;
+		}
+
+		for (const candidate of dom.boardBreadcrumbs.querySelectorAll(".breadcrumbs-link")) {
+			if (!(candidate instanceof HTMLButtonElement)) {
+				continue;
+			}
+			if (candidate.dataset.boardId !== activeDropTargetBreadcrumbBoardId) {
+				continue;
+			}
+			candidate.classList.add("is-drop-target");
+			break;
+		}
+	}
+
 	function refreshBoardHeader(): void {
 		dom.boardBreadcrumbs.replaceChildren();
 
@@ -449,6 +520,7 @@ export function initCanvas(): void {
 			const link = document.createElement("button");
 			link.type = "button";
 			link.className = "breadcrumbs-link";
+			link.dataset.boardId = board.id;
 			link.textContent = board.title;
 			link.setAttribute("aria-label", `Go to ${board.title}`);
 			link.addEventListener("click", () => {
@@ -1121,6 +1193,7 @@ export function initCanvas(): void {
 					hideSnapGuides();
 					setActiveDropTargetOrganizer(null);
 					setActiveDropTargetGroup(null);
+					setActiveDropTargetBreadcrumbBoard(null);
 					clearOrganizerInsertPreview();
 					lastDragPointerWorld = null;
 					draggedIds =
@@ -1161,6 +1234,7 @@ export function initCanvas(): void {
 					};
 					let appliedDx = worldDelta.x;
 					let appliedDy = worldDelta.y;
+					const pointerClient = getDragEventClientPoint(event as DragPointerLikeEvent);
 					const pointerWorld = getDragEventWorldPoint(event as DragPointerLikeEvent);
 					if (pointerWorld) {
 						lastDragPointerWorld = pointerWorld;
@@ -1181,31 +1255,44 @@ export function initCanvas(): void {
 						hideSnapGuides();
 						setActiveDropTargetOrganizer(null);
 						setActiveDropTargetGroup(null);
+						setActiveDropTargetBreadcrumbBoard(null);
 						clearOrganizerInsertPreview();
 						return;
 					}
 
 					const primaryDragged = draggedItems.length === 1 ? draggedItems[0] : null;
 					const ignoredDropTargetIds = new Set(draggedIds);
-					const hoveredDropGroup = pointerWorld
-						? resolveGroupForPoint(pointerWorld, ignoredDropTargetIds)
-						: primaryDragged
-							? resolveGroupForPoint(
-									{
-										x:
-											primaryDragged.element.offsetLeft +
-											primaryDragged.element.offsetWidth / 2 +
-											appliedDx,
-										y:
-											primaryDragged.element.offsetTop +
-											primaryDragged.element.offsetHeight / 2 +
-											appliedDy,
-									},
-									ignoredDropTargetIds,
+					const hoveredBreadcrumbBoard =
+						pointerClient
+							? resolveBreadcrumbDropBoardAtClientPoint(
+									pointerClient.x,
+									pointerClient.y,
 								)
 							: null;
+					const hoveredDropGroup = hoveredBreadcrumbBoard
+						? null
+						: pointerWorld
+							? resolveGroupForPoint(pointerWorld, ignoredDropTargetIds)
+							: primaryDragged
+								? resolveGroupForPoint(
+										{
+											x:
+												primaryDragged.element.offsetLeft +
+												primaryDragged.element.offsetWidth / 2 +
+												appliedDx,
+											y:
+												primaryDragged.element.offsetTop +
+												primaryDragged.element.offsetHeight / 2 +
+												appliedDy,
+										},
+										ignoredDropTargetIds,
+									)
+								: null;
 					const hoveredDropOrganizer =
-						!hoveredDropGroup && primaryDragged && isContainableItem(primaryDragged.data)
+						!hoveredBreadcrumbBoard &&
+						!hoveredDropGroup &&
+						primaryDragged &&
+						isContainableItem(primaryDragged.data)
 							? pointerWorld && primaryDragged.data.id === item.id
 								? resolveOrganizerForPoint(pointerWorld, primaryDragged.data.id)
 								: resolveOrganizerForPoint(
@@ -1222,6 +1309,7 @@ export function initCanvas(): void {
 										primaryDragged.data.id,
 									)
 							: null;
+					setActiveDropTargetBreadcrumbBoard(hoveredBreadcrumbBoard?.id ?? null);
 					setActiveDropTargetGroup(hoveredDropGroup?.id ?? null);
 					setActiveDropTargetOrganizer(hoveredDropOrganizer?.id ?? null);
 					if (
@@ -1257,7 +1345,8 @@ export function initCanvas(): void {
 						draggedItems.length === 1 &&
 						!isOrganizerManagedItem &&
 						!hoveredDropOrganizer &&
-						!hoveredDropGroup
+						!hoveredDropGroup &&
+						!hoveredBreadcrumbBoard
 					) {
 						const snapped = getSnappedDragDelta(
 							draggedItems[0].data,
@@ -1320,22 +1409,62 @@ export function initCanvas(): void {
 					refreshConnectionPreview();
 				},
 				end(event) {
+					const pointerClient = getDragEventClientPoint(event as DragPointerLikeEvent);
 					const pointerWorld =
 						getDragEventWorldPoint(event as DragPointerLikeEvent) ?? lastDragPointerWorld;
 					const board = currentBoard();
-					const ignoredDropTargetIds = new Set(draggedIds);
-					const dropTargetGroup = pointerWorld
-						? resolveGroupForPoint(pointerWorld, ignoredDropTargetIds)
-						: (() => {
-								const draggedElement = itemElements.get(item.id);
-								if (!draggedElement) {
-									return null;
+					const dropTargetBreadcrumbBoard =
+						pointerClient
+							? resolveBreadcrumbDropBoardAtClientPoint(
+									pointerClient.x,
+									pointerClient.y,
+								)
+							: null;
+					if (dropTargetBreadcrumbBoard) {
+						const transferPreview = previewBoardTransfer({
+							sourceBoard: board,
+							targetBoard: dropTargetBreadcrumbBoard,
+							requestedItemIds: draggedIds,
+						});
+						if (transferPreview) {
+							const transfer = moveItemsToBoard({
+								sourceBoard: board,
+								targetBoard: dropTargetBreadcrumbBoard,
+								requestedItemIds: draggedIds,
+								preview: transferPreview,
+							});
+							if (transfer.movedItemIds.size > 0) {
+								for (const organizerId of transfer.affectedSourceOrganizerIds) {
+									layoutOrganizerItems(organizerId);
 								}
-								return resolveGroupForPoint(
-									getElementCenter(draggedElement),
-									ignoredDropTargetIds,
-								);
-							})();
+								for (const movedItemId of transfer.movedItemIds) {
+									selectedItemIds.delete(movedItemId);
+								}
+								hideSnapGuides();
+								setActiveDropTargetOrganizer(null);
+								setActiveDropTargetGroup(null);
+								setActiveDropTargetBreadcrumbBoard(null);
+								clearOrganizerInsertPreview();
+								renderBoard();
+								return;
+							}
+						}
+					}
+					const ignoredDropTargetIds = new Set(draggedIds);
+					const dropTargetGroup = dropTargetBreadcrumbBoard
+						? null
+						: pointerWorld
+							? resolveGroupForPoint(pointerWorld, ignoredDropTargetIds)
+							: (() => {
+									const draggedElement = itemElements.get(item.id);
+									if (!draggedElement) {
+										return null;
+									}
+									return resolveGroupForPoint(
+										getElementCenter(draggedElement),
+										ignoredDropTargetIds,
+									);
+								})();
 					if (dropTargetGroup) {
 						const transferPreview = previewGroupBoardTransfer({
 							sourceBoard: board,
@@ -1345,6 +1474,7 @@ export function initCanvas(): void {
 						if (transferPreview) {
 							hideSnapGuides();
 							setActiveDropTargetOrganizer(null);
+							setActiveDropTargetBreadcrumbBoard(null);
 							clearOrganizerInsertPreview();
 							triggerGroupFeedPunch(dropTargetGroup.id);
 							void animateItemsIntoGroup(
@@ -1359,6 +1489,7 @@ export function initCanvas(): void {
 								});
 								if (transfer.movedItemIds.size === 0) {
 									setActiveDropTargetGroup(null);
+									setActiveDropTargetBreadcrumbBoard(null);
 									return;
 								}
 								for (const organizerId of transfer.affectedSourceOrganizerIds) {
@@ -1368,6 +1499,7 @@ export function initCanvas(): void {
 									selectedItemIds.delete(movedItemId);
 								}
 								setActiveDropTargetGroup(null);
+								setActiveDropTargetBreadcrumbBoard(null);
 								renderBoard();
 							});
 							return;
@@ -1455,6 +1587,7 @@ export function initCanvas(): void {
 					hideSnapGuides();
 					setActiveDropTargetOrganizer(null);
 					setActiveDropTargetGroup(null);
+					setActiveDropTargetBreadcrumbBoard(null);
 					clearOrganizerInsertPreview();
 				},
 			},
@@ -1601,6 +1734,7 @@ export function initCanvas(): void {
 		clearOrganizerInsertPreview();
 		setActiveDropTargetOrganizer(null);
 		setActiveDropTargetGroup(null);
+		setActiveDropTargetBreadcrumbBoard(null);
 		noteElements.clear();
 		itemElements.clear();
 		for (const element of dom.canvas.querySelectorAll(".item")) {
@@ -1805,6 +1939,7 @@ export function initCanvas(): void {
 		hideSnapGuides();
 		setActiveDropTargetOrganizer(null);
 		setActiveDropTargetGroup(null);
+		setActiveDropTargetBreadcrumbBoard(null);
 		stopMarqueeSelection();
 		dom.canvas.setPointerCapture(event.pointerId);
 	});

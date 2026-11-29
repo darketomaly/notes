@@ -68,6 +68,11 @@
 	text-shadow: 0 0 10px var(--glow-strong);
 }
 
+.breadcrumbs-link.is-drop-target {
+	color: #fff;
+	text-shadow: 0 0 14px var(--glow-strong);
+}
+
 .breadcrumbs-link:focus-visible {
 	outline: none;
 }

@@ -86,6 +86,8 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 
 - Directed connections with arrowheads between connectable items (notes/images).
 - Connection preview during draft and context-menu deletion for edges.
+- Connection right-click hit-testing resolves by pointer position so edge context actions work even when overlay layers sit above the SVG connection layer.
+- Hovering a connection edge switches the canvas cursor to a hand (`pointer`) to make edge interactivity obvious.
 
 ### Scrollbars (custom, Figma-like)
 

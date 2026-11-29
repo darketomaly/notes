@@ -338,6 +338,38 @@ export function initCanvas(): void {
 		return boardStack[boardStack.length - 1];
 	}
 
+	function findConnectionAtClientPoint(clientX: number, clientY: number): string | null {
+		for (const element of document.elementsFromPoint(clientX, clientY)) {
+			if (!(element instanceof Element)) {
+				continue;
+			}
+			if (
+				element.closest(".item") ||
+				element.closest("#context-menu") ||
+				element.closest("#text-toolbar") ||
+				element.closest(".toolbar") ||
+				element.closest("#zoom-indicator") ||
+				element.closest("#zoom-menu") ||
+				element.closest(".canvas-vertical-scrollbar") ||
+				element.closest(".canvas-horizontal-scrollbar")
+			) {
+				return null;
+			}
+			const connectionTarget = element.closest("[data-connection-id]");
+			if (!(connectionTarget instanceof SVGElement)) {
+				continue;
+			}
+			const connectionId = connectionTarget.getAttribute("data-connection-id");
+			if (!connectionId) {
+				continue;
+			}
+			if (currentBoard().connections.some((connection) => connection.id === connectionId)) {
+				return connectionId;
+			}
+		}
+		return null;
+	}
+
 	const contextMenuController = createCanvasContextMenu({
 		dom: {
 			canvas: dom.canvas,
@@ -362,6 +394,7 @@ export function initCanvas(): void {
 			getViewportPoint,
 			viewportToWorldPoint,
 			canOpenCanvasMenu,
+			findConnectionAtClientPoint,
 			findGroup: (groupId) => Boolean(findGroupInCurrentBoard(groupId)),
 			findOrganizer: (organizerId) => Boolean(findOrganizerInCurrentBoard(organizerId)),
 			findNote: (noteId) => Boolean(findNoteInCurrentBoard(noteId)),
@@ -375,6 +408,11 @@ export function initCanvas(): void {
 
 	function closeContextMenu(): void {
 		contextMenuController.close();
+	}
+
+	function refreshConnectionHoverCursor(clientX: number, clientY: number): void {
+		const hoveredConnectionId = findConnectionAtClientPoint(clientX, clientY);
+		dom.canvas.classList.toggle("is-connection-hovering", Boolean(hoveredConnectionId));
 	}
 
 	function refreshBoardHeader(): void {
@@ -1596,9 +1634,15 @@ export function initCanvas(): void {
 
 	document.addEventListener("pointermove", (event) => {
 		if (scrollbarsControls.handlePointerMove(event)) {
+			dom.canvas.classList.remove("is-connection-hovering");
 			return;
 		}
 		cameraControls.updateMiddlePan(event.pointerId, event.clientX, event.clientY);
+		if (cameraControls.isMiddlePanning()) {
+			dom.canvas.classList.remove("is-connection-hovering");
+			return;
+		}
+		refreshConnectionHoverCursor(event.clientX, event.clientY);
 	});
 
 	document.addEventListener("pointerup", (event) => {
@@ -1615,6 +1659,7 @@ export function initCanvas(): void {
 		cameraControls.stopAllPan();
 		scrollbarsControls.releasePointer();
 		zoomIndicatorControls.closeMenu();
+		dom.canvas.classList.remove("is-connection-hovering");
 	});
 
 	window.addEventListener("resize", () => {

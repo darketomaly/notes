@@ -39,3 +39,7 @@
 	stroke-dasharray: 6 6;
 	opacity: 0.9;
 }
+
+.canvas.is-connection-hovering {
+	cursor: pointer;
+}

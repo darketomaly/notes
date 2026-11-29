@@ -32,6 +32,7 @@ interface CanvasContextMenuDeps {
 	getViewportPoint: (clientX: number, clientY: number) => Point;
 	viewportToWorldPoint: (point: Point) => Point;
 	canOpenCanvasMenu: (eventTarget: EventTarget | null) => boolean;
+	findConnectionAtClientPoint: (clientX: number, clientY: number) => string | null;
 	findGroup: (groupId: string) => boolean;
 	findOrganizer: (organizerId: string) => boolean;
 	findNote: (noteId: string) => boolean;
@@ -226,13 +227,23 @@ export function createCanvasContextMenu({
 		const target = event.target instanceof Element ? event.target : null;
 		const viewportPoint = deps.getViewportPoint(event.clientX, event.clientY);
 		const worldPoint = deps.viewportToWorldPoint(viewportPoint);
+		const connectionIdAtPoint = deps.findConnectionAtClientPoint(
+			event.clientX,
+			event.clientY,
+		);
 		const noteTarget = target?.closest(".note");
 		const groupTarget = target?.closest(".group-item");
 		const organizerTarget = target?.closest(".organizer-item");
 		const imageTarget = target?.closest(".image-item");
 		const connectionTarget = target?.closest("[data-connection-id]");
 
-		if (connectionTarget instanceof SVGElement) {
+		if (connectionIdAtPoint) {
+			if (!deps.hasConnection(connectionIdAtPoint)) {
+				close();
+				return;
+			}
+			showConnectionMenu(connectionIdAtPoint);
+		} else if (connectionTarget instanceof SVGElement) {
 			const connectionId = connectionTarget.getAttribute("data-connection-id");
 			if (!connectionId || !deps.hasConnection(connectionId)) {
 				close();

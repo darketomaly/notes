@@ -128,6 +128,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 
 - Canonical document snapshots now include collaboration-ready metadata (`ownerId`, `workspaceId`, `updatedAt`) and an optional ACL shared-with list shape for future auth + sharing integration.
 - This metadata is normalized at the document boundary and has no current UI/auth behavior change yet.
+- Document parsing now routes through explicit migration hooks before normalization, so future schema upgrades can add version-step migrations without touching UI modules.
 
 ## Required maintenance rule for agents
 

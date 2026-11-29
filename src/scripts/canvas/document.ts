@@ -1,6 +1,7 @@
 import { type Board, type CanvasItem, type Connection } from "./model";
 
 export const CANVAS_DOCUMENT_VERSION = 1 as const;
+export const LEGACY_CANVAS_DOCUMENT_VERSION = 0 as const;
 export const MIN_CANVAS_ZOOM = 0.25;
 export const MAX_CANVAS_ZOOM = 4;
 export const DEFAULT_CANVAS_DOCUMENT_UPDATED_AT = "1970-01-01T00:00:00.000Z";
@@ -45,6 +46,22 @@ export interface CreateCanvasDocumentSnapshotOptions {
 	camera?: CanvasDocumentCamera;
 	metadata?: CanvasDocumentMetadata;
 }
+
+type CanvasDocumentRecord = Record<string, unknown>;
+
+export interface CanvasDocumentMigrationStep {
+	fromVersion: number;
+	toVersion: number;
+	migrate: (document: CanvasDocumentRecord) => CanvasDocumentRecord | null;
+}
+
+export const CANVAS_DOCUMENT_MIGRATIONS: ReadonlyArray<CanvasDocumentMigrationStep> = [
+	{
+		fromVersion: LEGACY_CANVAS_DOCUMENT_VERSION,
+		toVersion: CANVAS_DOCUMENT_VERSION,
+		migrate: migrateLegacyDocumentToV1,
+	},
+];
 
 export function createCanvasDocumentSnapshot({
 	rootBoard,
@@ -126,22 +143,22 @@ export function parseCanvasDocumentValue(value: unknown): CanvasDocumentV1 | nul
 		return null;
 	}
 
-	const version = value.version;
-	if (version !== CANVAS_DOCUMENT_VERSION) {
+	const migratedValue = migrateCanvasDocumentValue(value);
+	if (!migratedValue) {
 		return null;
 	}
 
-	const rootBoard = parseBoard(value.rootBoard, new Set<string>());
+	const rootBoard = parseBoard(migratedValue.rootBoard, new Set<string>());
 	if (!rootBoard) {
 		return null;
 	}
-	const boardPathIds = parseStringArray(value.boardPathIds);
+	const boardPathIds = parseStringArray(migratedValue.boardPathIds);
 	if (!boardPathIds) {
 		return null;
 	}
-	const selectedItemIds = parseStringArray(value.selectedItemIds) ?? [];
-	const camera = parseCamera(value.camera);
-	const metadata = parseDocumentMetadata(value.metadata);
+	const selectedItemIds = parseStringArray(migratedValue.selectedItemIds) ?? [];
+	const camera = parseCamera(migratedValue.camera);
+	const metadata = parseDocumentMetadata(migratedValue.metadata);
 
 	return normalizeCanvasDocument({
 		version: CANVAS_DOCUMENT_VERSION,
@@ -151,6 +168,37 @@ export function parseCanvasDocumentValue(value: unknown): CanvasDocumentV1 | nul
 		camera: camera ?? undefined,
 		metadata,
 	});
+}
+
+export function migrateCanvasDocumentValue(value: CanvasDocumentRecord): CanvasDocumentRecord | null {
+	let workingDocument = value;
+	let version = parseDocumentVersion(workingDocument.version);
+	if (version === null) {
+		return null;
+	}
+
+	while (version < CANVAS_DOCUMENT_VERSION) {
+		const migration = CANVAS_DOCUMENT_MIGRATIONS.find(
+			(candidate) => candidate.fromVersion === version,
+		);
+		if (!migration) {
+			return null;
+		}
+
+		const migrated = migration.migrate(workingDocument);
+		if (!migrated) {
+			return null;
+		}
+		const migratedVersion = parseDocumentVersion(migrated.version);
+		if (migratedVersion !== migration.toVersion) {
+			return null;
+		}
+
+		workingDocument = migrated;
+		version = migratedVersion;
+	}
+
+	return version === CANVAS_DOCUMENT_VERSION ? workingDocument : null;
 }
 
 export function cloneBoardTree(board: Board): Board {
@@ -327,6 +375,30 @@ function normalizeZoom(zoom: number): number {
 		return 1;
 	}
 	return Math.min(Math.max(zoom, MIN_CANVAS_ZOOM), MAX_CANVAS_ZOOM);
+}
+
+function migrateLegacyDocumentToV1(document: CanvasDocumentRecord): CanvasDocumentRecord {
+	const migrated: CanvasDocumentRecord = {
+		...document,
+		version: CANVAS_DOCUMENT_VERSION,
+	};
+	if (!("metadata" in migrated) || !isRecord(migrated.metadata)) {
+		migrated.metadata = createDefaultCanvasDocumentMetadata();
+	}
+	return migrated;
+}
+
+function parseDocumentVersion(value: unknown): number | null {
+	if (value === undefined) {
+		return LEGACY_CANVAS_DOCUMENT_VERSION;
+	}
+	if (typeof value !== "number" || !Number.isInteger(value)) {
+		return null;
+	}
+	if (value < LEGACY_CANVAS_DOCUMENT_VERSION) {
+		return null;
+	}
+	return value;
 }
 
 function parseBoard(value: unknown, activeBoardIds: Set<string>): Board | null {

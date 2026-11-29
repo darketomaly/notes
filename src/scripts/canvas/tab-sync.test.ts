@@ -67,6 +67,33 @@ describe("createCanvasTabSyncController", () => {
 		expect(appliedTitles).toEqual(["remote-5"]);
 	});
 
+	it("does not rebroadcast when applying remote envelopes", () => {
+		const broadcastChannel = new FakeBroadcastChannel();
+		const storageEventTarget = new FakeStorageEventTarget();
+		const appliedTitles: string[] = [];
+		createCanvasTabSyncController({
+			onRemoteDocument: (document) => {
+				appliedTitles.push(document.rootBoard.title);
+			},
+			tabId: "tab-a",
+			storageEventTarget,
+			createBroadcastChannel: () => broadcastChannel,
+			storageEventKey: "sync-key",
+		});
+
+		broadcastChannel.emit(
+			createEnvelope({
+				tabId: "tab-b",
+				sequence: 2,
+				updatedAt: "2026-01-01T00:00:02.000Z",
+				title: "remote-no-rebroadcast",
+			}),
+		);
+
+		expect(appliedTitles).toEqual(["remote-no-rebroadcast"]);
+		expect(broadcastChannel.postedMessages).toHaveLength(0);
+	});
+
 	it("ignores self events and stale remote envelopes", () => {
 		const broadcastChannel = new FakeBroadcastChannel();
 		const storageEventTarget = new FakeStorageEventTarget();
@@ -107,6 +134,126 @@ describe("createCanvasTabSyncController", () => {
 		);
 
 		expect(appliedTitles).toEqual(["newer-remote"]);
+	});
+
+	it("uses deterministic tie-break for simultaneous same-timestamp envelopes", () => {
+		const broadcastChannel = new FakeBroadcastChannel();
+		const storageEventTarget = new FakeStorageEventTarget();
+		const appliedTitles: string[] = [];
+		createCanvasTabSyncController({
+			onRemoteDocument: (document) => {
+				appliedTitles.push(document.rootBoard.title);
+			},
+			tabId: "tab-local",
+			storageEventTarget,
+			createBroadcastChannel: () => broadcastChannel,
+			storageEventKey: "sync-key",
+		});
+
+		broadcastChannel.emit(
+			createEnvelope({
+				tabId: "tab-z",
+				sequence: 1,
+				updatedAt: "2026-01-01T00:00:05.000Z",
+				title: "tab-z",
+			}),
+		);
+		broadcastChannel.emit(
+			createEnvelope({
+				tabId: "tab-a",
+				sequence: 99,
+				updatedAt: "2026-01-01T00:00:05.000Z",
+				title: "tab-a",
+			}),
+		);
+		broadcastChannel.emit(
+			createEnvelope({
+				tabId: "tab-z",
+				sequence: 2,
+				updatedAt: "2026-01-01T00:00:05.000Z",
+				title: "tab-z-newer-seq",
+			}),
+		);
+
+		expect(appliedTitles).toEqual(["tab-z", "tab-z-newer-seq"]);
+	});
+
+	it("defers remote apply while editing and flushes newest deferred snapshot", () => {
+		const broadcastChannel = new FakeBroadcastChannel();
+		const storageEventTarget = new FakeStorageEventTarget();
+		const appliedTitles: string[] = [];
+		let isEditing = true;
+		const controller = createCanvasTabSyncController({
+			onRemoteDocument: (document) => {
+				appliedTitles.push(document.rootBoard.title);
+			},
+			tabId: "tab-local",
+			shouldDeferRemoteDocumentApply: () => isEditing,
+			storageEventTarget,
+			createBroadcastChannel: () => broadcastChannel,
+			storageEventKey: "sync-key",
+		});
+
+		broadcastChannel.emit(
+			createEnvelope({
+				tabId: "tab-b",
+				sequence: 1,
+				updatedAt: "2026-01-01T00:00:04.000Z",
+				title: "deferred-older",
+			}),
+		);
+		broadcastChannel.emit(
+			createEnvelope({
+				tabId: "tab-b",
+				sequence: 2,
+				updatedAt: "2026-01-01T00:00:05.000Z",
+				title: "deferred-newer",
+			}),
+		);
+
+		expect(appliedTitles).toEqual([]);
+		expect(controller.hasDeferredRemoteDocument()).toBe(true);
+
+		isEditing = false;
+		expect(controller.flushDeferredRemoteDocument()).toBe(true);
+		expect(controller.flushDeferredRemoteDocument()).toBe(false);
+		expect(appliedTitles).toEqual(["deferred-newer"]);
+	});
+
+	it("drops deferred remote snapshot when local publish becomes fresher", () => {
+		const broadcastChannel = new FakeBroadcastChannel();
+		const storage = new FakeStorage();
+		const storageEventTarget = new FakeStorageEventTarget();
+		const appliedTitles: string[] = [];
+		let isEditing = true;
+		const controller = createCanvasTabSyncController({
+			onRemoteDocument: (document) => {
+				appliedTitles.push(document.rootBoard.title);
+			},
+			tabId: "tab-local",
+			shouldDeferRemoteDocumentApply: () => isEditing,
+			storage,
+			storageEventTarget,
+			createBroadcastChannel: () => broadcastChannel,
+			storageEventKey: "sync-key",
+		});
+
+		broadcastChannel.emit(
+			createEnvelope({
+				tabId: "tab-b",
+				sequence: 1,
+				updatedAt: "2026-01-01T00:00:05.000Z",
+				title: "deferred-remote",
+			}),
+		);
+		controller.publishChange(
+			createStateChange(8, "2026-01-01T00:00:06.000Z", "local-fresher"),
+		);
+
+		isEditing = false;
+		expect(controller.flushDeferredRemoteDocument()).toBe(false);
+		expect(appliedTitles).toEqual([]);
+		expect(storage.writes).toHaveLength(1);
 	});
 });
 

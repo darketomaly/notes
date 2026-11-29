@@ -58,6 +58,9 @@ This handoff now reflects the **implemented local-saving baseline**.
      - dedupe repeated deliveries (channel + storage echo)
      - apply only fresher snapshots (`updatedAt` + deterministic tie-break)
      - apply via `canvasState.applyDocumentSnapshot(...)`
+   - Edit-safety policy:
+     - while local inline editing is active (note/group/organizer), remote snapshots are deferred
+     - when editing ends, the newest deferred snapshot is flushed and applied if still freshest
    - Loop guard:
      - `document-apply` state changes are excluded from autosave + rebroadcast to avoid ping-pong loops.
 
@@ -79,6 +82,8 @@ This handoff now reflects the **implemented local-saving baseline**.
   - publish envelope shape (channel + fallback storage write)
   - duplicate delivery suppression (channel + storage echo)
   - self/stale envelope rejection
+  - deterministic same-timestamp ordering tie-break behavior
+  - defer-while-editing flush behavior and stale deferred-drop behavior
 
 ## Current behavioral contract
 
@@ -87,6 +92,7 @@ This handoff now reflects the **implemented local-saving baseline**.
 - Parseable-but-messy payloads are normalized before apply.
 - Content-only edits that mutate items outside history transactions (note body and group/organizer title edits) emit `document-mutation` state changes on blur so autosave persists them.
 - Open tabs are treated as peer collaborators with live last-writer-wins sync based on freshness ordering.
+- During active local typing/rename editing, incoming remote snapshots are temporarily deferred and then reconciled with freshness checks when editing stops.
 - Schema versioning rule remains:
   - `CANVAS_DOCUMENT_VERSION` is schema-only.
   - bump only when persisted shape changes, with migration + tests.

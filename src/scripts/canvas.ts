@@ -301,6 +301,7 @@ export function initCanvas(): void {
 		},
 	});
 	tabSyncController = createCanvasTabSyncController({
+		shouldDeferRemoteDocumentApply: () => hasActiveInlineEditor(),
 		onRemoteDocument: (document) => {
 			isApplyingRemoteDocument = true;
 			try {
@@ -369,6 +370,53 @@ export function initCanvas(): void {
 
 	function notifyDocumentMutation(): void {
 		canvasState.notifyDocumentMutation();
+	}
+
+	function hasActiveInlineEditor(): boolean {
+		if (textToolbarController.hasActiveEditor()) {
+			return true;
+		}
+
+		const activeElement = document.activeElement;
+		if (activeElement instanceof HTMLElement && dom.canvas.contains(activeElement)) {
+			if (activeElement.isContentEditable) {
+				return true;
+			}
+			if (activeElement instanceof HTMLInputElement || activeElement instanceof HTMLTextAreaElement) {
+				if (!activeElement.disabled) {
+					return true;
+				}
+			}
+		}
+
+		for (const inputElement of dom.canvas.querySelectorAll(
+			".group-item.is-editing input, .organizer-item.is-editing .organizer-header input",
+		)) {
+			if (inputElement instanceof HTMLInputElement && !inputElement.disabled) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	function flushDeferredRemoteDocumentIfIdle(): void {
+		if (!tabSyncController || !tabSyncController.hasDeferredRemoteDocument()) {
+			return;
+		}
+		if (hasActiveInlineEditor()) {
+			return;
+		}
+		const applied = tabSyncController.flushDeferredRemoteDocument();
+		if (applied) {
+			renderBoard();
+		}
+	}
+
+	function scheduleDeferredRemoteFlushIfIdle(): void {
+		queueMicrotask(() => {
+			flushDeferredRemoteDocumentIfIdle();
+		});
 	}
 
 	function applyCameraTransform(): void {
@@ -2786,6 +2834,12 @@ export function initCanvas(): void {
 		renderBoard,
 		startGroupEditingById,
 		startOrganizerEditingById,
+	});
+	dom.canvas.addEventListener("focusout", () => {
+		scheduleDeferredRemoteFlushIfIdle();
+	});
+	dom.canvas.addEventListener("pointerup", () => {
+		scheduleDeferredRemoteFlushIfIdle();
 	});
 
 	renderBoard();

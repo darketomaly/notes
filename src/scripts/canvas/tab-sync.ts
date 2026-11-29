@@ -3,6 +3,8 @@ import type { CanvasStateChange } from "./state";
 
 export interface CanvasTabSyncController {
 	publishChange: (change: CanvasStateChange) => void;
+	flushDeferredRemoteDocument: () => boolean;
+	hasDeferredRemoteDocument: () => boolean;
 }
 
 export interface CanvasTabSyncStorage {
@@ -42,6 +44,7 @@ export interface CreateCanvasTabSyncControllerOptions {
 	storageEventTarget?: CanvasTabSyncStorageEventTarget | null;
 	createBroadcastChannel?: (channelName: string) => CanvasTabSyncBroadcastChannel | null;
 	tabId?: string;
+	shouldDeferRemoteDocumentApply?: () => boolean;
 	onSyncError?: (error: unknown) => void;
 }
 
@@ -73,6 +76,7 @@ export function createCanvasTabSyncController({
 	storageEventTarget = resolveCanvasTabSyncStorageEventTarget(),
 	createBroadcastChannel = createBrowserBroadcastChannel,
 	tabId = createCanvasTabId(),
+	shouldDeferRemoteDocumentApply,
 	onSyncError,
 }: CreateCanvasTabSyncControllerOptions): CanvasTabSyncController {
 	const broadcastChannel = createBroadcastChannel(channelName);
@@ -80,6 +84,7 @@ export function createCanvasTabSyncController({
 	const seenEventIdQueue: string[] = [];
 	let outboundSequence = 0;
 	let lastAppliedMarker: CanvasTabSyncFreshnessMarker | null = null;
+	let deferredRemoteEnvelope: CanvasTabSyncEnvelopeV1 | null = null;
 
 	const markEventAsSeen = (eventId: string): void => {
 		if (seenEventIds.has(eventId)) {
@@ -109,6 +114,12 @@ export function createCanvasTabSyncController({
 
 		const envelopeMarker = createFreshnessMarker(envelope);
 		if (lastAppliedMarker && compareFreshnessMarkers(envelopeMarker, lastAppliedMarker) <= 0) {
+			return;
+		}
+
+		if (shouldDeferRemoteDocumentApply?.()) {
+			deferredRemoteEnvelope = envelope;
+			lastAppliedMarker = envelopeMarker;
 			return;
 		}
 
@@ -164,6 +175,25 @@ export function createCanvasTabSyncController({
 				onSyncError?.(error);
 			}
 		},
+		flushDeferredRemoteDocument: () => {
+			if (!deferredRemoteEnvelope) {
+				return false;
+			}
+
+			const envelopeToApply = deferredRemoteEnvelope;
+			deferredRemoteEnvelope = null;
+			const deferredMarker = createFreshnessMarker(envelopeToApply);
+			if (
+				lastAppliedMarker &&
+				compareFreshnessMarkers(deferredMarker, lastAppliedMarker) < 0
+			) {
+				return false;
+			}
+
+			onRemoteDocument(envelopeToApply.document);
+			return true;
+		},
+		hasDeferredRemoteDocument: () => deferredRemoteEnvelope !== null,
 	};
 }
 

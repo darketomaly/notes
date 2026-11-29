@@ -151,6 +151,8 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Autosave race handling keeps only the newest pending change and compares revision first, then `metadata.updatedAt`, so stale queued/in-flight writes do not win over newer snapshots.
 - Tab sync broadcasts local snapshots over `BroadcastChannel` with a localStorage storage-event fallback payload key.
 - Tab sync applies only fresher remote snapshots (ordered by `updatedAt`, then deterministic tie-breakers), ignores self-originated events, and de-duplicates repeated deliveries.
+- Deterministic tie-break for same-timestamp snapshots uses sync envelope identity (`tabId`, then per-tab `sequence`/`eventId`) so ordering is stable across tabs.
+- While a local note/title editor is active, remote snapshots are deferred; the newest deferred snapshot is applied after editing ends (blur/idle flush) to avoid clobbering active typing.
 - Remote-applied snapshots flow through `applyDocumentSnapshot(...)`; `document-apply` changes are excluded from autosave/rebroadcast to prevent sync ping-pong loops.
 - `CANVAS_DOCUMENT_VERSION` in `src/scripts/canvas/document.ts` is a **schema** version, not an edit/version-history counter.
 - Bump `CANVAS_DOCUMENT_VERSION` **only** when the persisted document shape changes (field add/remove/rename/move, payload restructure, semantics requiring data rewrite).

@@ -28,6 +28,7 @@ export interface CameraControls {
 	getWorldPoint: (clientX: number, clientY: number) => Point;
 	getState: () => CameraState;
 	getWheelPixelDeltas: (event: WheelEvent) => Point;
+	setZoomAtViewportPoint: (viewportPoint: Point, zoom: number) => boolean;
 	zoomAtViewportPoint: (
 		viewportPoint: Point,
 		wheelDeltaY: number,
@@ -97,6 +98,23 @@ export function createCameraControls({
 	const normalizeZoom = (zoom: number): number =>
 		Math.abs(zoom - 1) <= ZOOM_SNAP_TO_ONE_THRESHOLD ? 1 : zoom;
 
+	const applyZoomAtViewportPoint = (
+		viewportPoint: Point,
+		requestedZoom: number,
+	): boolean => {
+		const nextZoom = normalizeZoom(clampZoom(requestedZoom));
+		if (nextZoom === camera.zoom) {
+			return false;
+		}
+
+		const zoomRatio = nextZoom / camera.zoom;
+		const nextCameraX = viewportPoint.x - (viewportPoint.x - camera.x) * zoomRatio;
+		const nextCameraY = viewportPoint.y - (viewportPoint.y - camera.y) * zoomRatio;
+		camera.zoom = nextZoom;
+		setCameraPosition(nextCameraX, nextCameraY, nextZoom === 1);
+		return true;
+	};
+
 	const setCameraPosition = (
 		positionX: number,
 		positionY: number,
@@ -131,17 +149,15 @@ export function createCameraControls({
 		}
 
 		const zoomFactor = Math.exp(-wheelDeltaY * ZOOM_WHEEL_SENSITIVITY);
-		const nextZoom = normalizeZoom(clampZoom(camera.zoom * zoomFactor));
-		if (nextZoom === camera.zoom) {
-			return false;
+		const targetZoom = camera.zoom * zoomFactor;
+		if (
+			(camera.zoom < 1 && targetZoom > 1) ||
+			(camera.zoom > 1 && targetZoom < 1)
+		) {
+			return applyZoomAtViewportPoint(viewportPoint, 1);
 		}
 
-		const zoomRatio = nextZoom / camera.zoom;
-		const nextCameraX = viewportPoint.x - (viewportPoint.x - camera.x) * zoomRatio;
-		const nextCameraY = viewportPoint.y - (viewportPoint.y - camera.y) * zoomRatio;
-		camera.zoom = nextZoom;
-		setCameraPosition(nextCameraX, nextCameraY, nextZoom === 1);
-		return true;
+		return applyZoomAtViewportPoint(viewportPoint, targetZoom);
 	};
 
 	const scheduleSmoothWheelPan = (): void => {
@@ -259,6 +275,8 @@ export function createCameraControls({
 		getWorldPoint,
 		getState: () => ({ ...camera }),
 		getWheelPixelDeltas,
+		setZoomAtViewportPoint: (viewportPoint, zoom) =>
+			applyZoomAtViewportPoint(viewportPoint, zoom),
 		zoomAtViewportPoint,
 		panBy,
 		queueSmoothPan,

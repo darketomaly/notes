@@ -89,6 +89,8 @@ interface DomRefs {
 	horizontalScrollbar: HTMLElement;
 	horizontalScrollbarThumb: HTMLElement;
 	zoomIndicator: HTMLElement;
+	zoomMenu: HTMLElement;
+	zoomResetAction: HTMLButtonElement;
 	contextMenu: HTMLElement;
 	createNoteAction: HTMLButtonElement;
 	createGroupAction: HTMLButtonElement;
@@ -121,6 +123,8 @@ export function initCanvas(): void {
 	const horizontalScrollbar = document.getElementById("canvas-horizontal-scrollbar");
 	const horizontalScrollbarThumb = document.getElementById("canvas-horizontal-scrollbar-thumb");
 	const zoomIndicator = document.getElementById("zoom-indicator");
+	const zoomMenu = document.getElementById("zoom-menu");
+	const zoomResetAction = document.getElementById("zoom-reset-action");
 	const contextMenu = document.getElementById("context-menu");
 	const createNoteAction = document.getElementById("create-note-action");
 	const createGroupAction = document.getElementById("create-group-action");
@@ -152,6 +156,8 @@ export function initCanvas(): void {
 		!(horizontalScrollbar instanceof HTMLElement) ||
 		!(horizontalScrollbarThumb instanceof HTMLElement) ||
 		!(zoomIndicator instanceof HTMLElement) ||
+		!(zoomMenu instanceof HTMLElement) ||
+		!(zoomResetAction instanceof HTMLButtonElement) ||
 		!(contextMenu instanceof HTMLElement) ||
 		!(createNoteAction instanceof HTMLButtonElement) ||
 		!(createGroupAction instanceof HTMLButtonElement) ||
@@ -191,6 +197,8 @@ export function initCanvas(): void {
 		horizontalScrollbar,
 		horizontalScrollbarThumb,
 		zoomIndicator,
+		zoomMenu,
+		zoomResetAction,
 		contextMenu,
 		createNoteAction,
 		createGroupAction,
@@ -257,7 +265,9 @@ export function initCanvas(): void {
 	scrollbarsControlsRef = scrollbarsControls;
 
 	const zoomIndicatorControls = createZoomIndicatorControls({
+		canvas: dom.canvas,
 		zoomIndicator: dom.zoomIndicator,
+		zoomMenu: dom.zoomMenu,
 		cameraControls,
 	});
 	zoomIndicatorControlsRef = zoomIndicatorControls;
@@ -1464,6 +1474,7 @@ export function initCanvas(): void {
 	});
 
 	dom.canvas.addEventListener("contextmenu", (event) => {
+		zoomIndicatorControls.closeMenu();
 		contextMenuController.handleContextMenuEvent(event);
 	});
 
@@ -1505,6 +1516,18 @@ export function initCanvas(): void {
 		scrollbar.addEventListener("dblclick", stopCanvasEventPropagationAndDefault);
 		scrollbar.addEventListener("contextmenu", stopCanvasEventPropagationAndDefault);
 	}
+
+	dom.zoomIndicator.addEventListener("click", (event) => {
+		zoomIndicatorControls.handleIndicatorClick(event);
+	});
+
+	dom.zoomMenu.addEventListener("pointerdown", (event) => {
+		zoomIndicatorControls.handleMenuPointerDown(event);
+	});
+
+	dom.zoomResetAction.addEventListener("click", (event) => {
+		zoomIndicatorControls.handleResetClick(event);
+	});
 
 	dom.verticalScrollbar.addEventListener("pointerdown", (event) => {
 		scrollbarsControls.handleVerticalPointerDown(event);
@@ -1549,6 +1572,7 @@ export function initCanvas(): void {
 	window.addEventListener("blur", () => {
 		cameraControls.stopAllPan();
 		scrollbarsControls.releasePointer();
+		zoomIndicatorControls.closeMenu();
 	});
 
 	window.addEventListener("resize", () => {
@@ -1988,6 +2012,7 @@ export function initCanvas(): void {
 	document.addEventListener("pointerdown", (event) => {
 		const target = event.target;
 		textToolbarController.handleDocumentPointerDown(target);
+		zoomIndicatorControls.handleDocumentPointerDown(target);
 
 		if (
 			connectionDraft &&
@@ -2019,6 +2044,7 @@ export function initCanvas(): void {
 		isActiveEditableTarget,
 		clearTransientUI: () => {
 			closeContextMenu();
+			zoomIndicatorControls.closeMenu();
 			clearConnectionPreview();
 			setSingleSelectedItem(null);
 			stopMarqueeSelection();

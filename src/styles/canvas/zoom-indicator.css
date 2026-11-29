@@ -1,4 +1,5 @@
 .zoom-indicator {
+	appearance: none;
 	position: absolute;
 	right: 1.2rem;
 	bottom: 1.2rem;
@@ -9,12 +10,24 @@
 	border-radius: 0.5rem;
 	background: rgba(9, 10, 13, 0.62);
 	backdrop-filter: blur(8px);
+	font-family: inherit;
 	color: #f3f6ff;
 	font-size: 0.82rem;
 	font-weight: 600;
 	line-height: 1.2;
 	letter-spacing: 0.015em;
 	text-align: center;
-	pointer-events: none;
+	cursor: pointer;
 	user-select: none;
+}
+
+.zoom-indicator:hover,
+.zoom-indicator:focus-visible {
+	border-color: #3c3f45;
+	background: rgba(14, 16, 21, 0.74);
+}
+
+.zoom-indicator:focus-visible {
+	outline: none;
+	box-shadow: 0 0 0 1px var(--glow-soft), 0 0 14px var(--glow-strong);
 }

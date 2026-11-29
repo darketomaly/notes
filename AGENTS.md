@@ -98,6 +98,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 
 - Bottom-right zoom indicator displays current zoom percent.
 - Indicator is updated from camera transforms (single source of truth: camera state).
+- Clicking the zoom indicator opens a context-style menu with **Reset to 100%**.
 
 ## Required maintenance rule for agents
 

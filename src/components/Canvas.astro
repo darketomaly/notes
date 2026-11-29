@@ -32,7 +32,12 @@ import "../styles/canvas.css";
 	<div class="toolbar">
 		<nav class="breadcrumbs" id="board-breadcrumbs" aria-label="Board hierarchy"></nav>
 	</div>
-	<div class="zoom-indicator" id="zoom-indicator" aria-live="polite">100%</div>
+	<button class="zoom-indicator" id="zoom-indicator" type="button" aria-live="polite">
+		100%
+	</button>
+	<div class="context-menu" id="zoom-menu" hidden>
+		<button type="button" id="zoom-reset-action">Reset to 100%</button>
+	</div>
 	<div class="text-toolbar" id="text-toolbar" hidden>
 		<button type="button" id="bold-action" aria-label="Bold text" title="Bold">
 			<strong>B</strong>

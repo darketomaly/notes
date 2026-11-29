@@ -1,3 +1,8 @@
+import {
+	CANVAS_DOCUMENT_VERSION,
+	createCanvasDocumentSnapshot,
+	serializeCanvasDocument,
+} from "./document";
 import { type Board, type CanvasItem } from "./model";
 
 export interface CanvasHistoryLiveState {
@@ -33,15 +38,6 @@ export interface CanvasHistoryController {
 }
 
 const DEFAULT_MAX_HISTORY_ENTRIES = 200;
-
-export function cloneBoardTree(board: Board): Board {
-	return {
-		id: board.id,
-		title: board.title,
-		items: board.items.map(cloneItemTree),
-		connections: board.connections.map((connection) => ({ ...connection })),
-	};
-}
 
 export function resolveBoardPathByIds(rootBoard: Board, boardPathIds: string[]): Board[] {
 	const path: Board[] = [rootBoard];
@@ -144,30 +140,31 @@ function trimToMaxEntries(entries: CanvasHistoryEntry[], maxEntries: number): vo
 }
 
 function snapshotFromLiveState(state: CanvasHistoryLiveState): CanvasHistorySnapshot {
+	const snapshot = createCanvasDocumentSnapshot({
+		rootBoard: state.rootBoard,
+		boardPathIds: state.boardPathIds,
+		selectedItemIds: state.selectedItemIds,
+	});
+
 	return {
-		rootBoard: cloneBoardTree(state.rootBoard),
-		boardPathIds: [...state.boardPathIds],
-		selectedItemIds: Array.from(state.selectedItemIds).sort(),
+		rootBoard: snapshot.rootBoard,
+		boardPathIds: snapshot.boardPathIds,
+		selectedItemIds: snapshot.selectedItemIds,
 	};
 }
 
 function cloneSnapshot(snapshot: CanvasHistorySnapshot): CanvasHistorySnapshot {
+	const normalizedSnapshot = createCanvasDocumentSnapshot({
+		rootBoard: snapshot.rootBoard,
+		boardPathIds: snapshot.boardPathIds,
+		selectedItemIds: snapshot.selectedItemIds,
+	});
+
 	return {
-		rootBoard: cloneBoardTree(snapshot.rootBoard),
-		boardPathIds: [...snapshot.boardPathIds],
-		selectedItemIds: [...snapshot.selectedItemIds],
+		rootBoard: normalizedSnapshot.rootBoard,
+		boardPathIds: normalizedSnapshot.boardPathIds,
+		selectedItemIds: normalizedSnapshot.selectedItemIds,
 	};
-}
-
-function cloneItemTree(item: CanvasItem): CanvasItem {
-	if (item.type === "group") {
-		return {
-			...item,
-			board: cloneBoardTree(item.board),
-		};
-	}
-
-	return { ...item };
 }
 
 function areSnapshotsEqual(left: CanvasHistorySnapshot, right: CanvasHistorySnapshot): boolean {
@@ -175,5 +172,10 @@ function areSnapshotsEqual(left: CanvasHistorySnapshot, right: CanvasHistorySnap
 }
 
 function serializeSnapshot(snapshot: CanvasHistorySnapshot): string {
-	return JSON.stringify(snapshot);
+	return serializeCanvasDocument({
+		version: CANVAS_DOCUMENT_VERSION,
+		rootBoard: snapshot.rootBoard,
+		boardPathIds: snapshot.boardPathIds,
+		selectedItemIds: snapshot.selectedItemIds,
+	});
 }

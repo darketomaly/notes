@@ -38,6 +38,8 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
   - CRUD/duplicate/delete behavior for canvas items and dependent links.
 - `src/scripts/canvas/history.ts`
   - Undo/redo history snapshots and board-path restoration helpers.
+- `src/scripts/canvas/document.ts`
+  - Canonical versioned canvas document model + serialization/parsing normalization helpers for persistence boundaries.
 - `src/scripts/canvas/group-drop.ts`
   - Group drop-target resolution and cross-board item transfer helpers.
 - `src/scripts/canvas/organizer-layout.ts`

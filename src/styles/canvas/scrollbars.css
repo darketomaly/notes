@@ -26,7 +26,7 @@
 	width: 100%;
 	height: 100%;
 	border-radius: 999px;
-	background: rgba(237, 242, 255, 0.62);
+	background: rgba(237, 242, 255, 0.31);
 	box-shadow: 0 0 0 1px rgba(8, 12, 20, 0.32);
 	cursor: grab;
 	transition:
@@ -71,7 +71,7 @@
 	width: 100%;
 	height: 100%;
 	border-radius: 999px;
-	background: rgba(237, 242, 255, 0.62);
+	background: rgba(237, 242, 255, 0.31);
 	box-shadow: 0 0 0 1px rgba(8, 12, 20, 0.32);
 	cursor: grab;
 	transition:

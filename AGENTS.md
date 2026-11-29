@@ -40,6 +40,8 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
   - Undo/redo history snapshots and board-path restoration helpers.
 - `src/scripts/canvas/document.ts`
   - Canonical versioned canvas document model + serialization/parsing normalization helpers for persistence boundaries, including collaboration metadata envelope (`ownerId`, `workspaceId`, `updatedAt`, optional ACL/shared-with list).
+- `src/scripts/canvas/autosave.ts`
+  - Debounced autosave coordinator that consumes state-boundary change events and persists the newest snapshot with revision/timestamp race guards.
 - `src/scripts/canvas/persistence.ts`
   - Persistence adapter contract (`loadDocument`/`saveDocument`) plus localStorage implementation that always round-trips through document parse/migration/normalization helpers.
 - `src/scripts/canvas/state.ts`
@@ -135,6 +137,8 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - The local adapter persists serialized documents and always loads through `parseCanvasDocument(...)`, so migration + normalization rules are consistently applied to stored payloads.
 - Canvas startup now attempts local document hydration via the persistence adapter and applies loaded documents through `canvasState.applyDocumentSnapshot(...)`.
 - Hydration restores board path, current selection, metadata, and camera transform via the state boundary/camera controls (single canonical apply path).
+- Autosave now subscribes to `createCanvasStateController` change events (`onDidChange`) and writes through a debounced persistence queue.
+- Autosave race handling keeps only the newest pending change and compares revision first, then `metadata.updatedAt`, so stale queued/in-flight writes do not win over newer snapshots.
 - `CANVAS_DOCUMENT_VERSION` in `src/scripts/canvas/document.ts` is a **schema** version, not an edit/version-history counter.
 - Bump `CANVAS_DOCUMENT_VERSION` **only** when the persisted document shape changes (field add/remove/rename/move, payload restructure, semantics requiring data rewrite).
 - When bumping, add a migration step in `CANVAS_DOCUMENT_MIGRATIONS` from previous version to the new version and add/update migration tests.

@@ -72,6 +72,7 @@ import {
 	setupKeyboardShortcuts,
 	type EditableRenameTarget,
 } from "./canvas/keyboard-shortcuts";
+import { createCanvasAutosaveController } from "./canvas/autosave";
 import { createItemActions } from "./canvas/item-actions";
 import { createLocalCanvasDocumentPersistenceAdapter } from "./canvas/persistence";
 import { createCanvasStateController } from "./canvas/state";
@@ -275,11 +276,21 @@ export function initCanvas(): void {
 			refreshOrganizerInsertGuide();
 		},
 	});
+	const persistenceAdapter = createLocalCanvasDocumentPersistenceAdapter();
+	const autosaveController = createCanvasAutosaveController({
+		persistenceAdapter,
+		onSaveError: (error) => {
+			console.error("Failed to save canvas document to local persistence.", error);
+		},
+	});
 	const canvasState = createCanvasStateController({
 		selectedItemIds,
 		getCameraState: () => cameraControls.getState(),
 		setCameraState: (camera) => {
 			cameraControls.setState(camera);
+		},
+		onDidChange: (change) => {
+			autosaveController.enqueueChange(change);
 		},
 	});
 
@@ -2755,7 +2766,6 @@ export function initCanvas(): void {
 	});
 
 	async function hydrateCanvasFromLocalPersistence(): Promise<void> {
-		const persistenceAdapter = createLocalCanvasDocumentPersistenceAdapter();
 		const persistedDocument = await persistenceAdapter.loadDocument();
 		if (!persistedDocument) {
 			return;

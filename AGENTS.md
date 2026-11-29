@@ -31,6 +31,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
   - `zoom-indicator-controls.ts`: zoom percentage HUD updates.
 - `src/scripts/canvas/items/*`
   - Item-specific rendering + editing interaction for note/group/organizer/image.
+  - `note-scrollbar.ts`: note-internal custom vertical scrollbar controller (canvas-style thumb/track, drag, visibility, and native-scrollbar suppression support).
 - `src/scripts/canvas/context-menu.ts`
   - Context menu state machine + action visibility.
 - `src/scripts/canvas/item-actions.ts`
@@ -94,7 +95,8 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Scrollbar track click + thumb drag pans camera on matching axis.
 - During thumb drag, size/range metrics are frozen; recomputed on release.
 - Scrollbar events block canvas hit-through (no accidental canvas double-click creation).
-- Canvas and note scrollbars share the same theme tokens for thumb/track colors.
+- Notes use the same custom vertical scrollbar classes/visuals as canvas (DOM overlay + custom thumb), not native browser scrollbar rendering.
+- Native note editor scrollbars are hidden to guarantee cross-browser visual parity with canvas scrollbars.
 
 ### Zoom HUD
 

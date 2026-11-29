@@ -62,8 +62,8 @@
 .note.is-height-locked .note-editor {
 	height: 100%;
 	overflow: auto;
-	scrollbar-width: thin;
-	scrollbar-color: var(--ui-scrollbar-thumb-firefox) var(--ui-scrollbar-track-bg);
+	scrollbar-width: none;
+	-ms-overflow-style: none;
 }
 
 .note.is-height-locked .note-editor[contenteditable="false"] {
@@ -71,21 +71,13 @@
 }
 
 .note.is-height-locked .note-editor::-webkit-scrollbar {
-	width: 10px;
-	height: 10px;
+	width: 0;
+	height: 0;
 }
 
-.note.is-height-locked .note-editor::-webkit-scrollbar-track {
-	background: var(--ui-scrollbar-track-bg);
-	border-radius: 999px;
-}
-
-.note.is-height-locked .note-editor::-webkit-scrollbar-thumb {
-	background: var(--ui-scrollbar-thumb-bg);
-	border: 2px solid var(--ui-scrollbar-thumb-border);
-	border-radius: 999px;
-}
-
-.note.is-height-locked .note-editor::-webkit-scrollbar-thumb:hover {
-	background: var(--ui-scrollbar-thumb-bg-hover);
+.note-vertical-scrollbar {
+	top: 0.55rem;
+	right: 0.3rem;
+	bottom: 0.55rem;
+	z-index: 2;
 }

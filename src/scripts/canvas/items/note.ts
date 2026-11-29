@@ -1,4 +1,5 @@
 import { NOTE_WIDTH, type NoteItem } from "../model";
+import { attachNoteVerticalScrollbar } from "./note-scrollbar";
 
 export interface NoteItemRenderDeps {
 	normalizeRichEditorContent: (editor: HTMLElement) => void;
@@ -36,6 +37,7 @@ export function createNoteItemElement(
 	editor.setAttribute("data-placeholder", "Write a note…");
 	editor.contentEditable = "false";
 	editor.innerHTML = item.htmlContent;
+	const noteScrollbarControls = attachNoteVerticalScrollbar(note, editor);
 	editor.addEventListener("input", () => {
 		deps.normalizeRichEditorContent(editor);
 		item.htmlContent = editor.innerHTML;
@@ -44,6 +46,7 @@ export function createNoteItemElement(
 		deps.refreshConnectionPreview();
 		deps.positionTextToolbar(editor);
 		deps.refreshBoldButtonState();
+		noteScrollbarControls.refresh();
 	});
 
 	note.addEventListener("dblclick", (event) => {
@@ -71,6 +74,7 @@ export function createNoteItemElement(
 		deps.hideTextToolbar();
 		deps.renderConnections();
 		deps.refreshConnectionPreview();
+		noteScrollbarControls.refresh();
 	});
 
 	editor.addEventListener("keydown", (event) => {
@@ -121,6 +125,7 @@ export function createNoteItemElement(
 			editor.focus();
 			deps.showTextToolbarFor(editor, item);
 			deps.syncEditorTypingBold(item.typingBold);
+			noteScrollbarControls.refresh();
 		});
 	}
 

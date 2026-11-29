@@ -73,6 +73,7 @@ import {
 	type EditableRenameTarget,
 } from "./canvas/keyboard-shortcuts";
 import { createItemActions } from "./canvas/item-actions";
+import { createLocalCanvasDocumentPersistenceAdapter } from "./canvas/persistence";
 import { createCanvasStateController } from "./canvas/state";
 import { createTextToolbarController } from "./canvas/text-toolbar";
 
@@ -241,7 +242,6 @@ export function initCanvas(): void {
 	const selectionControls = createSelectionControls({ canvas: dom.canvas });
 	const selectedItemIds = selectionControls.selectedItemIds;
 	let lastPointerClientPoint: Point | null = null;
-	const canvasState = createCanvasStateController({ selectedItemIds });
 	let suppressNextCanvasClick = false;
 	let activeDropTargetOrganizerId: string | null = null;
 	let activeDropTargetGroupId: string | null = null;
@@ -273,6 +273,13 @@ export function initCanvas(): void {
 			scrollbarsControlsRef?.scheduleRefresh();
 			zoomIndicatorControlsRef?.refresh();
 			refreshOrganizerInsertGuide();
+		},
+	});
+	const canvasState = createCanvasStateController({
+		selectedItemIds,
+		getCameraState: () => cameraControls.getState(),
+		setCameraState: (camera) => {
+			cameraControls.setState(camera);
 		},
 	});
 
@@ -2743,4 +2750,17 @@ export function initCanvas(): void {
 	});
 
 	renderBoard();
+	void hydrateCanvasFromLocalPersistence().catch((error: unknown) => {
+		console.error("Failed to hydrate canvas document from local persistence.", error);
+	});
+
+	async function hydrateCanvasFromLocalPersistence(): Promise<void> {
+		const persistenceAdapter = createLocalCanvasDocumentPersistenceAdapter();
+		const persistedDocument = await persistenceAdapter.loadDocument();
+		if (!persistedDocument) {
+			return;
+		}
+		canvasState.applyDocumentSnapshot(persistedDocument);
+		renderBoard();
+	}
 }

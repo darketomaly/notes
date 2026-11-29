@@ -27,6 +27,7 @@ export interface CameraControls {
 	worldToViewportPoint: (point: Point) => Point;
 	getWorldPoint: (clientX: number, clientY: number) => Point;
 	getState: () => CameraState;
+	setState: (state: CameraState) => void;
 	getWheelPixelDeltas: (event: WheelEvent) => Point;
 	setZoomAtViewportPoint: (viewportPoint: Point, zoom: number) => boolean;
 	zoomAtViewportPoint: (
@@ -274,6 +275,11 @@ export function createCameraControls({
 		worldToViewportPoint,
 		getWorldPoint,
 		getState: () => ({ ...camera }),
+		setState: (state) => {
+			stopAllPan();
+			camera.zoom = normalizeZoom(clampZoom(state.zoom));
+			setCameraPosition(state.x, state.y, camera.zoom === 1);
+		},
 		getWheelPixelDeltas,
 		setZoomAtViewportPoint: (viewportPoint, zoom) =>
 			applyZoomAtViewportPoint(viewportPoint, zoom),

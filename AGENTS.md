@@ -21,7 +21,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - `src/components/Canvas.astro`
   - Canvas shell and static UI elements (layers, toolbars, context menu, scrollbars).
 - `src/scripts/canvas.ts`
-  - Composition root: wires modules, board state, item rendering, and top-level event plumbing.
+  - Composition root: wires modules, board state, item rendering, top-level event plumbing, and startup local-document hydration.
 - `src/scripts/canvas/model.ts`
   - Shared types, constants, and core helpers.
 - `src/scripts/canvas/interactions/*`
@@ -133,6 +133,8 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Document parsing now routes through explicit migration hooks before normalization, so future schema upgrades can add version-step migrations without touching UI modules.
 - Local persistence now has an async adapter boundary (`loadDocument`/`saveDocument`) with a localStorage-backed implementation in `src/scripts/canvas/persistence.ts`.
 - The local adapter persists serialized documents and always loads through `parseCanvasDocument(...)`, so migration + normalization rules are consistently applied to stored payloads.
+- Canvas startup now attempts local document hydration via the persistence adapter and applies loaded documents through `canvasState.applyDocumentSnapshot(...)`.
+- Hydration restores board path, current selection, metadata, and camera transform via the state boundary/camera controls (single canonical apply path).
 - `CANVAS_DOCUMENT_VERSION` in `src/scripts/canvas/document.ts` is a **schema** version, not an edit/version-history counter.
 - Bump `CANVAS_DOCUMENT_VERSION` **only** when the persisted document shape changes (field add/remove/rename/move, payload restructure, semantics requiring data rewrite).
 - When bumping, add a migration step in `CANVAS_DOCUMENT_MIGRATIONS` from previous version to the new version and add/update migration tests.

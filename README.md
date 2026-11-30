@@ -12,6 +12,15 @@ Visual note-making canvas app for `notes.darketomaly.com`, with local persistenc
   - optimistic-concurrency conflict envelopes (`error: "version_conflict"`).
 - Share UI is still not implemented, but scoped access payloads now drive internal client-side mutation guards (read-only viewers cannot mutate canvas state).
 
+## Realtime protocol foundation (pre-transport UX)
+
+- Added typed realtime contract parsing at `src/scripts/canvas/realtime/contracts.ts` for:
+  - negotiated session envelopes (`notes-realtime.v1`, scoped access, capabilities),
+  - presence event envelopes for cursor/selection/caret/leave payload families.
+- Added authenticated session negotiation client at `src/scripts/canvas/realtime/session-client.ts` targeting:
+  - `GET /v1/notes/realtime/session`.
+- This is protocol groundwork only; no live cursor/caret rendering transport or share UI is enabled yet.
+
 ## Cloud sync architecture
 
 - **Auth issuer:** `framework-site` (`darketomaly.com`) creates the shared session cookie.

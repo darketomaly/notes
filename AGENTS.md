@@ -42,6 +42,9 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
   - Canonical versioned canvas document model + serialization/parsing normalization helpers for persistence boundaries, including collaboration metadata envelope (`ownerId`, `workspaceId`, `updatedAt`, optional ACL/shared-with list).
 - `src/scripts/canvas/sharing/contracts.ts`
   - Pre-UX typed sharing contract/parsing module for hierarchical scope (`scopeRootBoardId` descendants), effective access payloads, invitation lifecycle payloads, and optimistic concurrency conflict envelopes.
+- `src/scripts/canvas/realtime/*`
+  - `contracts.ts`: typed realtime protocol session/event envelope parsers (`notes-realtime.v1`) for cursor/selection/caret/leave presence payload families.
+  - `session-client.ts`: authenticated realtime session negotiation client for `GET /v1/notes/realtime/session` (foundation only; no live transport wiring yet).
 - `src/scripts/canvas/autosave.ts`
   - Debounced autosave coordinator that consumes state-boundary change events and persists the newest snapshot with revision/timestamp race guards.
 - `src/scripts/canvas/persistence.ts`
@@ -145,6 +148,12 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 
 - Top-right source status pill briefly fades in/out to report current hydration source: **Loaded cloud notes** or **Loaded local notes**.
 
+### Realtime collaboration foundation (pre-UX transport)
+
+- The client now has typed parsers for realtime session negotiation and presence event envelopes (`notes-realtime.v1`), aligned to backend response/event wire contracts.
+- The client now includes a dedicated realtime session negotiation client (`/v1/notes/realtime/session`) that can request owner/scoped collaboration session metadata for future transport wiring.
+- No live websocket/broadcast transport or remote cursor/caret rendering is enabled yet.
+
 ### Persistence
 
 - Canvas local state is autosaved through the state boundary using a debounced queue, so frequent edits coalesce into fewer writes.
@@ -182,6 +191,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Remote-applied snapshots flow through `applyDocumentSnapshot(...)`; `document-apply` changes are excluded from autosave/rebroadcast to prevent sync ping-pong loops.
 - Sharing/invitation groundwork now has a dedicated typed contract parser surface (`src/scripts/canvas/sharing/contracts.ts`) aligned with backend payload shapes, while remaining behavior-neutral until invitation/access enforcement is wired.
 - Cloud document envelopes now parse optional effective-access/scope payloads and propagate a normalized access state into the client permission controller during hydration/fallback flows.
+- Realtime protocol envelopes are validated fail-closed at the contract boundary; malformed session/event payloads are rejected before reaching canvas interaction layers.
 - `CANVAS_DOCUMENT_VERSION` in `src/scripts/canvas/document.ts` is a **schema** version, not an edit/version-history counter.
 - Bump `CANVAS_DOCUMENT_VERSION` **only** when the persisted document shape changes (field add/remove/rename/move, payload restructure, semantics requiring data rewrite).
 - When bumping, add a migration step in `CANVAS_DOCUMENT_MIGRATIONS` from previous version to the new version and add/update migration tests.

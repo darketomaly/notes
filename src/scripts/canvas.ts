@@ -76,12 +76,18 @@ import { createCanvasAutosaveController } from "./canvas/autosave";
 import { createCanvasCloudConflictApplyController } from "./canvas/cloud-conflict-apply";
 import {
 	createAuthAwareCanvasDocumentPersistenceAdapter,
+	createFullCanvasDocumentAccessState,
 	createCanvasCloudSessionClient,
 	type CanvasDocumentLoadSource,
+	type CanvasDocumentAccessState,
 	type CanvasCloudSession,
 } from "./canvas/cloud-persistence";
-import { serializeCanvasDocument } from "./canvas/document";
+import {
+	serializeCanvasDocument,
+	type CanvasDocumentV1,
+} from "./canvas/document";
 import { createItemActions } from "./canvas/item-actions";
+import { createCanvasPermissionsController } from "./canvas/permissions";
 import { createCanvasStateController } from "./canvas/state";
 import { createCanvasTabSyncController } from "./canvas/tab-sync";
 import { createTextToolbarController } from "./canvas/text-toolbar";
@@ -297,6 +303,9 @@ export function initCanvas(): void {
 	let sourceStatusHideHandle: ReturnType<typeof setTimeout> | null = null;
 	let lastLoadedDocumentSource: CanvasDocumentLoadSource | null = null;
 	const sessionClient = createCanvasCloudSessionClient();
+	const permissionsController = createCanvasPermissionsController(
+		createFullCanvasDocumentAccessState("local"),
+	);
 	const canvasState = createCanvasStateController({
 		selectedItemIds,
 		getCameraState: () => cameraControls.getState(),
@@ -307,14 +316,21 @@ export function initCanvas(): void {
 			if (change.reason === "document-apply" || isApplyingRemoteDocument) {
 				return;
 			}
+			if (!permissionsController.canEditDocument()) {
+				return;
+			}
 			autosaveController?.enqueueChange(change);
 			tabSyncController?.publishChange(change);
 		},
 	});
 	const applyRemoteDocument = (document: Parameters<typeof canvasState.applyDocumentSnapshot>[0]): void => {
+		const sanitizedDocument = sanitizeDocumentForPermissions(document);
+		if (!sanitizedDocument) {
+			return;
+		}
 		isApplyingRemoteDocument = true;
 		try {
-			canvasState.applyDocumentSnapshot(document);
+			canvasState.applyDocumentSnapshot(sanitizedDocument);
 		} finally {
 			isApplyingRemoteDocument = false;
 		}
@@ -335,6 +351,9 @@ export function initCanvas(): void {
 		},
 		onDocumentLoaded: (source) => {
 			showLoadedDocumentSourceStatus(source);
+		},
+		onResolvedAccessState: (state) => {
+			applyResolvedAccessState(state);
 		},
 	});
 	autosaveController = createCanvasAutosaveController({
@@ -392,6 +411,9 @@ export function initCanvas(): void {
 	}
 
 	function undoHistory(): boolean {
+		if (!canEditCurrentBoard()) {
+			return false;
+		}
 		const undone = canvasState.undoHistory();
 		if (!undone) {
 			return false;
@@ -402,6 +424,9 @@ export function initCanvas(): void {
 	}
 
 	function redoHistory(): boolean {
+		if (!canEditCurrentBoard()) {
+			return false;
+		}
 		const redone = canvasState.redoHistory();
 		if (!redone) {
 			return false;
@@ -412,6 +437,9 @@ export function initCanvas(): void {
 	}
 
 	function notifyDocumentMutation(): void {
+		if (!canEditCurrentBoard()) {
+			return;
+		}
 		canvasState.notifyDocumentMutation();
 	}
 
@@ -562,6 +590,67 @@ export function initCanvas(): void {
 
 	function currentBoard(): Board {
 		return canvasState.currentBoard();
+	}
+
+	function canReadBoardById(boardId: string): boolean {
+		const rootBoard = canvasState.getBoardStack()[0];
+		if (!rootBoard) {
+			return false;
+		}
+		return permissionsController.canReadBoard(rootBoard, boardId);
+	}
+
+	function canEditBoardById(boardId: string): boolean {
+		const rootBoard = canvasState.getBoardStack()[0];
+		if (!rootBoard) {
+			return false;
+		}
+		return permissionsController.canEditBoard(rootBoard, boardId);
+	}
+
+	function canEditCurrentBoard(): boolean {
+		return canEditBoardById(currentBoard().id);
+	}
+
+	function applyResolvedAccessState(state: CanvasDocumentAccessState): void {
+		const changed = permissionsController.setAccessState(state);
+		if (!changed) {
+			return;
+		}
+		closeContextMenu();
+		clearConnectionPreview();
+		renderBoard();
+	}
+
+	function sanitizeDocumentForPermissions(document: CanvasDocumentV1): CanvasDocumentV1 | null {
+		if (!permissionsController.canReadBoard(document.rootBoard, document.rootBoard.id)) {
+			return null;
+		}
+
+		const sanitizedBoardPathIds: string[] = [];
+		for (const boardId of document.boardPathIds) {
+			if (!permissionsController.canReadBoard(document.rootBoard, boardId)) {
+				break;
+			}
+			sanitizedBoardPathIds.push(boardId);
+		}
+		if (sanitizedBoardPathIds.length === 0) {
+			sanitizedBoardPathIds.push(document.rootBoard.id);
+		}
+
+		const boardPathUnchanged =
+			sanitizedBoardPathIds.length === document.boardPathIds.length &&
+			sanitizedBoardPathIds.every(
+				(boardId, index) => boardId === document.boardPathIds[index],
+			);
+		if (boardPathUnchanged) {
+			return document;
+		}
+
+		return {
+			...document,
+			boardPathIds: sanitizedBoardPathIds,
+		};
 	}
 
 	function findConnectionAtClientPoint(clientX: number, clientY: number): string | null {
@@ -729,6 +818,9 @@ export function initCanvas(): void {
 			link.textContent = board.title;
 			link.setAttribute("aria-label", `Go to ${board.title}`);
 			link.addEventListener("click", () => {
+				if (!canReadBoardById(board.id)) {
+					return;
+				}
 				if (canvasState.navigateToPathIndex(index)) {
 					renderBoard();
 				}
@@ -880,6 +972,9 @@ export function initCanvas(): void {
 	}
 
 	function beginConnectionFromItem(itemId: string): void {
+		if (!canEditCurrentBoard()) {
+			return;
+		}
 		connectionDraft = { fixedItemId: itemId };
 		const sourceElement = itemElements.get(itemId);
 		connectionPreviewMousePoint = sourceElement ? getElementCenter(sourceElement) : null;
@@ -1288,6 +1383,9 @@ export function initCanvas(): void {
 	});
 
 	function removeNoteById(noteId: string): boolean {
+		if (!canEditCurrentBoard()) {
+			return false;
+		}
 		const historyToken = beginHistoryTransaction();
 		const removed = itemActions.removeNoteById(noteId);
 		if (!removed) {
@@ -1299,6 +1397,9 @@ export function initCanvas(): void {
 	}
 
 	function removeGroupById(groupId: string): boolean {
+		if (!canEditCurrentBoard()) {
+			return false;
+		}
 		const historyToken = beginHistoryTransaction();
 		const removed = itemActions.removeGroupById(groupId);
 		if (!removed) {
@@ -1310,6 +1411,9 @@ export function initCanvas(): void {
 	}
 
 	function removeImageById(imageId: string): boolean {
+		if (!canEditCurrentBoard()) {
+			return false;
+		}
 		const historyToken = beginHistoryTransaction();
 		const removed = itemActions.removeImageById(imageId);
 		if (!removed) {
@@ -1321,6 +1425,9 @@ export function initCanvas(): void {
 	}
 
 	function removeOrganizerById(organizerId: string): boolean {
+		if (!canEditCurrentBoard()) {
+			return false;
+		}
 		const historyToken = beginHistoryTransaction();
 		const removed = itemActions.removeOrganizerById(organizerId);
 		if (!removed) {
@@ -1332,6 +1439,9 @@ export function initCanvas(): void {
 	}
 
 	function deleteSelectedItems(): boolean {
+		if (!canEditCurrentBoard()) {
+			return false;
+		}
 		const historyToken = beginHistoryTransaction();
 		const removedAny = itemActions.deleteSelectedItems();
 		if (!removedAny) {
@@ -1343,6 +1453,9 @@ export function initCanvas(): void {
 	}
 
 	function deleteItemsByIds(itemIds: Set<string>): boolean {
+		if (!canEditCurrentBoard()) {
+			return false;
+		}
 		const historyToken = beginHistoryTransaction();
 		const removedAny = itemActions.deleteItemsByIds(itemIds);
 		if (!removedAny) {
@@ -1354,6 +1467,9 @@ export function initCanvas(): void {
 	}
 
 	function duplicateItemsByIds(itemIds: Set<string>): boolean {
+		if (!canEditCurrentBoard()) {
+			return false;
+		}
 		const historyToken = beginHistoryTransaction();
 		const duplicated = itemActions.duplicateItemsByIds(itemIds);
 		if (!duplicated) {
@@ -1369,6 +1485,9 @@ export function initCanvas(): void {
 	}
 
 	function pasteCopiedItemsNearPointer(): boolean {
+		if (!canEditCurrentBoard()) {
+			return false;
+		}
 		const worldPoint = getPreferredPasteWorldPoint();
 		const historyToken = beginHistoryTransaction();
 		const pasted = itemActions.pasteCopiedItemsAt(worldPoint.x, worldPoint.y);
@@ -1436,6 +1555,9 @@ export function initCanvas(): void {
 	}
 
 	function startGroupEditingById(groupId: string): void {
+		if (!canEditCurrentBoard()) {
+			return;
+		}
 		for (const candidate of dom.canvas.querySelectorAll(".group-item")) {
 			if (!(candidate instanceof HTMLElement)) {
 				continue;
@@ -1458,6 +1580,9 @@ export function initCanvas(): void {
 	}
 
 	function startOrganizerEditingById(organizerId: string): void {
+		if (!canEditCurrentBoard()) {
+			return;
+		}
 		for (const candidate of dom.canvas.querySelectorAll(".organizer-item")) {
 			if (!(candidate instanceof HTMLElement)) {
 				continue;
@@ -1480,6 +1605,7 @@ export function initCanvas(): void {
 	}
 
 	function makeDraggable(element: HTMLElement, item: CanvasItem): void {
+		let dragAllowed = false;
 		let draggedIds: string[] = [item.id];
 		let draggedOrganizerIds = new Set<string>();
 		let snapExcludedIds = new Set<string>();
@@ -1500,6 +1626,10 @@ export function initCanvas(): void {
 				"input, textarea, [contenteditable='true'], .item-resize-handle",
 			listeners: {
 				start(event) {
+					dragAllowed = canEditCurrentBoard();
+					if (!dragAllowed) {
+						return;
+					}
 					dragHistoryToken = beginHistoryTransaction();
 					closeContextMenu();
 					hideSnapGuides();
@@ -1549,6 +1679,9 @@ export function initCanvas(): void {
 					}
 				},
 				move(event) {
+					if (!dragAllowed) {
+						return;
+					}
 					if (!(event.target instanceof HTMLElement)) {
 						return;
 					}
@@ -1611,14 +1744,19 @@ export function initCanvas(): void {
 						appliedDy = intendedPosition.y - primaryDragged.data.y;
 					}
 					const ignoredDropTargetIds = new Set(draggedIds);
-					const hoveredBreadcrumbBoard =
+					const hoveredBreadcrumbBoardCandidate =
 						pointerClient
 							? resolveBreadcrumbDropBoardAtClientPoint(
 									pointerClient.x,
 									pointerClient.y,
 								)
 							: null;
-					const hoveredDropGroup = hoveredBreadcrumbBoard
+					const hoveredBreadcrumbBoard =
+						hoveredBreadcrumbBoardCandidate &&
+						canEditBoardById(hoveredBreadcrumbBoardCandidate.id)
+							? hoveredBreadcrumbBoardCandidate
+							: null;
+					const hoveredDropGroupCandidate = hoveredBreadcrumbBoard
 						? null
 						: pointerWorld
 							? resolveGroupForPoint(pointerWorld, ignoredDropTargetIds)
@@ -1637,6 +1775,11 @@ export function initCanvas(): void {
 										ignoredDropTargetIds,
 									)
 								: null;
+					const hoveredDropGroup =
+						hoveredDropGroupCandidate &&
+						canEditBoardById(hoveredDropGroupCandidate.board.id)
+							? hoveredDropGroupCandidate
+							: null;
 					const hoveredDropOrganizer =
 						!hoveredBreadcrumbBoard &&
 						!hoveredDropGroup &&
@@ -1763,6 +1906,10 @@ export function initCanvas(): void {
 					refreshConnectionPreview();
 				},
 				end(event) {
+					if (!dragAllowed) {
+						return;
+					}
+					dragAllowed = false;
 					activeSnapX = null;
 					activeSnapY = null;
 					dragStartPointerWorld = null;
@@ -1771,12 +1918,17 @@ export function initCanvas(): void {
 					const pointerWorld =
 						getDragEventWorldPoint(event as DragPointerLikeEvent) ?? lastDragPointerWorld;
 					const board = currentBoard();
-					const dropTargetBreadcrumbBoard =
+					const dropTargetBreadcrumbBoardCandidate =
 						pointerClient
 							? resolveBreadcrumbDropBoardAtClientPoint(
 									pointerClient.x,
 									pointerClient.y,
 								)
+							: null;
+					const dropTargetBreadcrumbBoard =
+						dropTargetBreadcrumbBoardCandidate &&
+						canEditBoardById(dropTargetBreadcrumbBoardCandidate.id)
+							? dropTargetBreadcrumbBoardCandidate
 							: null;
 					if (dropTargetBreadcrumbBoard) {
 						const transferPreview = previewBoardTransfer({
@@ -1821,7 +1973,7 @@ export function initCanvas(): void {
 						}
 					}
 					const ignoredDropTargetIds = new Set(draggedIds);
-					const dropTargetGroup = dropTargetBreadcrumbBoard
+					const dropTargetGroupCandidate = dropTargetBreadcrumbBoard
 						? null
 						: pointerWorld
 							? resolveGroupForPoint(pointerWorld, ignoredDropTargetIds)
@@ -1835,6 +1987,11 @@ export function initCanvas(): void {
 										ignoredDropTargetIds,
 									);
 								})();
+					const dropTargetGroup =
+						dropTargetGroupCandidate &&
+						canEditBoardById(dropTargetGroupCandidate.board.id)
+							? dropTargetGroupCandidate
+							: null;
 					if (dropTargetGroup) {
 						const transferPreview = previewGroupBoardTransfer({
 							sourceBoard: board,
@@ -2048,6 +2205,7 @@ export function initCanvas(): void {
 	}
 
 	const noteItemRenderDeps: NoteItemRenderDeps = {
+		canEditCurrentBoard,
 		normalizeRichEditorContent,
 		reflowContainingOrganizer,
 		renderConnections,
@@ -2063,18 +2221,23 @@ export function initCanvas(): void {
 	};
 
 	const groupItemRenderDeps: GroupItemRenderDeps = {
+		canEditCurrentBoard,
 		growGroupWidthToFitTitle,
 		reflowContainingOrganizer,
 		refreshBoardHeader,
 		exitInlineEditMode,
 		notifyDocumentMutation,
 		openBoard: (group) => {
+			if (!canReadBoardById(group.board.id)) {
+				return;
+			}
 			canvasState.openChildBoard(group.board);
 			renderBoard();
 		},
 	};
 
 	const organizerItemRenderDeps: OrganizerItemRenderDeps = {
+		canEditCurrentBoard,
 		exitInlineEditMode,
 		headerHeight: ORGANIZER_HEADER_HEIGHT,
 		notifyDocumentMutation,
@@ -2108,17 +2271,54 @@ export function initCanvas(): void {
 		if (item.type === "note") {
 			noteElements.set(item.id, element);
 		}
-		makeDraggable(element, item);
-		if (item.type === "note") {
-			makeResizableNote(element, item);
-		}
-		if (item.type === "image") {
-			makeResizableImage(element, item);
+		if (canEditCurrentBoard()) {
+			makeDraggable(element, item);
+			if (item.type === "note") {
+				makeResizableNote(element, item);
+			}
+			if (item.type === "image") {
+				makeResizableImage(element, item);
+			}
 		}
 		scrollbarsControls.scheduleRefresh();
 	}
 
+	function ensureCurrentBoardReadable(): boolean {
+		const boardPath = canvasState.getBoardStack();
+		for (let index = boardPath.length - 1; index >= 0; index -= 1) {
+			if (!canReadBoardById(boardPath[index].id)) {
+				continue;
+			}
+			if (index === boardPath.length - 1) {
+				return true;
+			}
+			canvasState.navigateToPathIndex(index);
+			return true;
+		}
+		return false;
+	}
+
 	function renderBoard(): void {
+		if (!ensureCurrentBoardReadable()) {
+			closeContextMenu();
+			hideTextToolbar();
+			clearOrganizerInsertPreview();
+			setActiveDropTargetOrganizer(null);
+			setActiveDropTargetGroup(null);
+			setActiveDropTargetBreadcrumbBoard(null);
+			noteElements.clear();
+			itemElements.clear();
+			for (const element of dom.canvas.querySelectorAll(".item")) {
+				element.remove();
+			}
+			dom.connectionsPermanent.replaceChildren();
+			refreshConnectionPreview();
+			refreshSelectedItemUI();
+			dom.boardBreadcrumbs.replaceChildren();
+			document.title = "Notes";
+			applyCameraTransform();
+			return;
+		}
 		closeContextMenu();
 		hideTextToolbar();
 		clearOrganizerInsertPreview();
@@ -2149,6 +2349,9 @@ export function initCanvas(): void {
 	}
 
 	function createNoteAt(positionX: number, positionY: number): void {
+		if (!canEditCurrentBoard()) {
+			return;
+		}
 		const historyToken = beginHistoryTransaction();
 		const note = itemActions.createNoteAt(positionX, positionY);
 		renderItem(note, true);
@@ -2156,6 +2359,9 @@ export function initCanvas(): void {
 	}
 
 	function createGroupAt(positionX: number, positionY: number): void {
+		if (!canEditCurrentBoard()) {
+			return;
+		}
 		const historyToken = beginHistoryTransaction();
 		const group = itemActions.createGroupAt(positionX, positionY);
 		renderItem(group, true);
@@ -2163,6 +2369,9 @@ export function initCanvas(): void {
 	}
 
 	function createOrganizerAt(positionX: number, positionY: number): void {
+		if (!canEditCurrentBoard()) {
+			return;
+		}
 		const historyToken = beginHistoryTransaction();
 		const organizer = itemActions.createOrganizerAt(positionX, positionY);
 		renderItem(organizer, true);
@@ -2197,6 +2406,9 @@ export function initCanvas(): void {
 	}
 
 	async function createImageAt(positionX: number, positionY: number): Promise<void> {
+		if (!canEditCurrentBoard()) {
+			return;
+		}
 		const file = await pickImageFile();
 		if (!file || !file.type.startsWith("image/")) {
 			return;
@@ -2240,6 +2452,9 @@ export function initCanvas(): void {
 			width: initialSize.width,
 			height: initialSize.height,
 		};
+		if (!canEditCurrentBoard()) {
+			return;
+		}
 		const historyToken = beginHistoryTransaction();
 		currentBoard().items.push(imageItem);
 		renderItem(imageItem, true);
@@ -2257,6 +2472,9 @@ export function initCanvas(): void {
 		}
 
 		const worldPoint = getWorldPoint(event.clientX, event.clientY);
+		if (!canEditCurrentBoard()) {
+			return;
+		}
 		closeContextMenu();
 		createNoteAt(worldPoint.x, worldPoint.y);
 	});
@@ -2517,6 +2735,10 @@ export function initCanvas(): void {
 			clearConnectionPreview();
 			return;
 		}
+		if (!canEditCurrentBoard()) {
+			clearConnectionPreview();
+			return;
+		}
 
 		const clickedItem = currentBoard().items.find((item) => item.id === clickedItemId);
 		const fixedItem = currentBoard().items.find((item) => item.id === connectionDraft.fixedItemId);
@@ -2656,6 +2878,10 @@ export function initCanvas(): void {
 	});
 
 	dom.replaceGroupBgAction.addEventListener("click", () => {
+		if (!canEditCurrentBoard()) {
+			closeContextMenu();
+			return;
+		}
 		const contextMenuState = contextMenuController.getState();
 		if (!contextMenuState || contextMenuState.type !== "group") {
 			return;
@@ -2683,6 +2909,10 @@ export function initCanvas(): void {
 			const reader = new FileReader();
 			reader.onload = () => {
 				if (typeof reader.result === "string") {
+					if (!canEditCurrentBoard()) {
+						picker.remove();
+						return;
+					}
 					const historyToken = beginHistoryTransaction();
 					group.backgroundImageUrl = reader.result;
 					renderBoard();
@@ -2777,6 +3007,10 @@ export function initCanvas(): void {
 	});
 
 	dom.deleteConnectionAction.addEventListener("click", () => {
+		if (!canEditCurrentBoard()) {
+			closeContextMenu();
+			return;
+		}
 		const contextMenuState = contextMenuController.getState();
 		if (!contextMenuState || contextMenuState.type !== "connection") {
 			return;
@@ -2818,10 +3052,16 @@ export function initCanvas(): void {
 	});
 
 	dom.boldAction.addEventListener("mousedown", (event) => {
+		if (!canEditCurrentBoard()) {
+			return;
+		}
 		textToolbarController.handleBoldMouseDown(event);
 	});
 
 	dom.boldAction.addEventListener("click", (event) => {
+		if (!canEditCurrentBoard()) {
+			return;
+		}
 		textToolbarController.handleBoldClick(event);
 	});
 
@@ -3010,12 +3250,17 @@ export function initCanvas(): void {
 			if (!persistedDocument) {
 				return;
 			}
+			const sanitizedPersistedDocument =
+				sanitizeDocumentForPermissions(persistedDocument);
+			if (!sanitizedPersistedDocument) {
+				return;
+			}
 			const currentDocument = canvasState.createDocumentSnapshot();
 			if (
-				serializeCanvasDocument(persistedDocument) !==
+				serializeCanvasDocument(sanitizedPersistedDocument) !==
 				serializeCanvasDocument(currentDocument)
 			) {
-				applyRemoteDocument(persistedDocument);
+				applyRemoteDocument(sanitizedPersistedDocument);
 			}
 		} finally {
 			isHydratingPersistenceDocument = false;

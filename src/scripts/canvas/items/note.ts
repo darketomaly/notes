@@ -2,6 +2,7 @@ import { NOTE_WIDTH, type NoteItem } from "../model";
 import { attachNoteVerticalScrollbar } from "./note-scrollbar";
 
 export interface NoteItemRenderDeps {
+	canEditCurrentBoard: () => boolean;
 	normalizeRichEditorContent: (editor: HTMLElement) => void;
 	reflowContainingOrganizer: (item: NoteItem) => void;
 	renderConnections: () => void;
@@ -60,6 +61,9 @@ export function createNoteItemElement(
 
 	note.addEventListener("dblclick", (event) => {
 		if (note.classList.contains("is-editing")) {
+			return;
+		}
+		if (!deps.canEditCurrentBoard()) {
 			return;
 		}
 
@@ -133,6 +137,9 @@ export function createNoteItemElement(
 
 	if (focusInput) {
 		queueMicrotask(() => {
+			if (!deps.canEditCurrentBoard()) {
+				return;
+			}
 			note.classList.add("is-editing");
 			editor.contentEditable = "true";
 			editor.focus();

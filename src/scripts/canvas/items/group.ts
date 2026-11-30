@@ -1,6 +1,7 @@
 import { GROUP_WIDTH, type GroupItem } from "../model";
 
 export interface GroupItemRenderDeps {
+	canEditCurrentBoard: () => boolean;
 	growGroupWidthToFitTitle: (
 		groupItem: HTMLElement,
 		input: HTMLInputElement,
@@ -83,6 +84,9 @@ export function createGroupItemElement(
 
 	if (focusInput) {
 		queueMicrotask(() => {
+			if (!deps.canEditCurrentBoard()) {
+				return;
+			}
 			groupItem.classList.add("is-editing");
 			input.disabled = false;
 			input.focus();

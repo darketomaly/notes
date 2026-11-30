@@ -47,7 +47,9 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - `src/scripts/canvas/persistence.ts`
   - Persistence adapter contract (`loadDocument`/`saveDocument`) plus localStorage implementation that always round-trips through document parse/migration/normalization helpers, with in-memory fallback when localStorage access is blocked.
 - `src/scripts/canvas/cloud-persistence.ts`
-  - Cloud session probe + cloud document persistence adapter (`api.darketomaly.com`) and auth-aware composite adapter with strict cloud authority when authenticated plus local fallback on auth/network failures.
+  - Cloud session probe + cloud document persistence adapter (`api.darketomaly.com`) and auth-aware composite adapter with strict cloud authority when authenticated plus local fallback on auth/network failures, including resolved access-scope metadata surfaced to canvas permission control.
+- `src/scripts/canvas/permissions.ts`
+  - Client-side hierarchical read/edit gatekeeper that maps scope-root access to board-descendant permissions and centralizes mutation guards.
 - `src/scripts/canvas/cloud-conflict-apply.ts`
   - Deferred remote-apply controller for cloud conflict snapshots so server-winner documents can be queued during active inline editing and flushed when idle.
 - `src/scripts/canvas/tab-sync.ts`
@@ -88,6 +90,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 ### Editing + manipulation
 
 - Notes support rich-text content editing and bold formatting via floating toolbar.
+- Scoped access enforcement now blocks client-side mutations (create/edit/resize/drag/delete/duplicate/paste/connect, undo/redo, and rename) when the active board is not editable for the resolved access context.
 - Pressing Enter on an empty note is allowed; intentional blank lines persist after blur, while untouched single-line empty markup is normalized back to empty.
 - Groups and organizers support inline title renaming.
 - Note rich-text edits and group/organizer title renames mark document mutations on blur so autosave persists those content-only changes even without history transactions.
@@ -98,6 +101,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Group drops add a short group "punch" response on top of the shared drop animation.
 - Group drops carry organizer-contained children with their organizer; only connections whose endpoints both move are preserved in the destination board.
 - Dragging an item onto an ancestor breadcrumb link (including **Home**) moves it back to that board level.
+- Group open/navigation now requires readable target boards, and drag-drop transfer targets are permission-gated so cross-board moves only apply into editable destinations.
 - Toolbar/breadcrumb interactions block canvas hit-through (e.g., double-clicking breadcrumbs does not create notes on the canvas).
 - Marquee selection supports multi-select.
 - Selection actions include duplicate/delete (context menu + shortcuts).
@@ -144,6 +148,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 ### Persistence
 
 - Canvas local state is autosaved through the state boundary using a debounced queue, so frequent edits coalesce into fewer writes.
+- Non-editable sessions (for example scoped viewers) suppress autosave + tab-sync publication for local navigation-only changes, preventing unauthorized cloud writes from client state churn.
 - If browser/embed privacy restrictions block localStorage access, persistence gracefully falls back to in-memory storage for the active page session (no crash, but no durable local writes).
 - On startup, persistence now resolves auth state via backend session endpoint and hydrates from cloud when authenticated; otherwise it hydrates from local cache.
 - Guest-local notes are now stored in a dedicated local bucket that is isolated from authenticated cloud-cache mirrors, so logging in/out no longer overwrites the guest-local dataset.
@@ -176,6 +181,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - While a local note/title editor is active, remote snapshots are deferred; the newest deferred snapshot is applied after editing ends (blur/idle flush) to avoid clobbering active typing.
 - Remote-applied snapshots flow through `applyDocumentSnapshot(...)`; `document-apply` changes are excluded from autosave/rebroadcast to prevent sync ping-pong loops.
 - Sharing/invitation groundwork now has a dedicated typed contract parser surface (`src/scripts/canvas/sharing/contracts.ts`) aligned with backend payload shapes, while remaining behavior-neutral until invitation/access enforcement is wired.
+- Cloud document envelopes now parse optional effective-access/scope payloads and propagate a normalized access state into the client permission controller during hydration/fallback flows.
 - `CANVAS_DOCUMENT_VERSION` in `src/scripts/canvas/document.ts` is a **schema** version, not an edit/version-history counter.
 - Bump `CANVAS_DOCUMENT_VERSION` **only** when the persisted document shape changes (field add/remove/rename/move, payload restructure, semantics requiring data rewrite).
 - When bumping, add a migration step in `CANVAS_DOCUMENT_MIGRATIONS` from previous version to the new version and add/update migration tests.

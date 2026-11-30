@@ -119,6 +119,53 @@ describe("createCanvasCloudDocumentPersistenceAdapter", () => {
 			currentDocument,
 		} satisfies Partial<CanvasCloudConflictError>);
 	});
+
+	it("captures scoped cloud access metadata from load responses", async () => {
+		const document = createDocument("Scoped viewer", "2026-01-01T00:00:00.000Z");
+		const fetchImpl = vi.fn(async () => {
+			return new Response(
+				JSON.stringify({
+					workspaceId: "default",
+					version: 3,
+					scope: {
+						boardId: "company",
+					},
+					access: {
+						workspaceId: "default",
+						isWorkspaceOwner: false,
+						effectiveRole: "viewer",
+						canRead: true,
+						canEdit: false,
+						effectiveScopes: [
+							{
+								workspaceId: "default",
+								scopeRootBoardId: "company",
+								includesDescendants: true,
+							},
+						],
+					},
+					document,
+				}),
+				{ status: 200 },
+			);
+		});
+		const cloudAdapter = createCanvasCloudDocumentPersistenceAdapter({
+			apiBaseUrl: "https://api.test",
+			fetchImpl,
+		});
+
+		await cloudAdapter.loadDocument();
+
+		expect(cloudAdapter.getLastAccessState()).toEqual({
+			source: "cloud",
+			workspaceId: "default",
+			isWorkspaceOwner: false,
+			canRead: true,
+			canEdit: false,
+			scopeBoardId: "company",
+			effectiveScopeRootBoardIds: ["company"],
+		});
+	});
 });
 
 describe("createAuthAwareCanvasDocumentPersistenceAdapter", () => {
@@ -127,10 +174,12 @@ describe("createAuthAwareCanvasDocumentPersistenceAdapter", () => {
 		const localSave = vi.fn(async () => {});
 		const cloudLoad = vi.fn(async () => createDocument("Cloud", "2026-01-01T00:00:00.000Z"));
 		const cloudSave = vi.fn(async () => {});
+		const onResolvedAccessState = vi.fn();
 		const adapter = createAuthAwareCanvasDocumentPersistenceAdapter({
 			localAdapter: { loadDocument: localLoad, saveDocument: localSave },
 			cloudAdapter: { loadDocument: cloudLoad, saveDocument: cloudSave },
 			sessionClient: createSessionClient(false),
+			onResolvedAccessState,
 		});
 
 		await adapter.loadDocument();
@@ -140,6 +189,14 @@ describe("createAuthAwareCanvasDocumentPersistenceAdapter", () => {
 		expect(localSave).toHaveBeenCalledTimes(1);
 		expect(cloudLoad).toHaveBeenCalledTimes(0);
 		expect(cloudSave).toHaveBeenCalledTimes(0);
+		expect(onResolvedAccessState).toHaveBeenCalledTimes(1);
+		expect(onResolvedAccessState).toHaveBeenCalledWith(
+			expect.objectContaining({
+				source: "local",
+				canRead: true,
+				canEdit: true,
+			}),
+		);
 	});
 
 	it("routes to cloud when authenticated and refreshes local cache", async () => {
@@ -160,6 +217,42 @@ describe("createAuthAwareCanvasDocumentPersistenceAdapter", () => {
 		expect(cloudLoad).toHaveBeenCalledTimes(1);
 		expect(cloudSave).toHaveBeenCalledTimes(1);
 		expect(localSave).toHaveBeenCalledTimes(2);
+	});
+
+	it("forwards scoped cloud access state through auth-aware loads", async () => {
+		const cloudDocument = createDocument("Scoped cloud", "2026-01-01T00:00:00.000Z");
+		const onResolvedAccessState = vi.fn();
+		const cloudAdapter = {
+			loadDocument: async () => cloudDocument,
+			saveDocument: async () => {},
+			getLastAccessState: () => ({
+				source: "cloud" as const,
+				workspaceId: "default",
+				isWorkspaceOwner: false,
+				canRead: true,
+				canEdit: false,
+				scopeBoardId: "company",
+				effectiveScopeRootBoardIds: ["company"],
+			}),
+		};
+		const adapter = createAuthAwareCanvasDocumentPersistenceAdapter({
+			localAdapter: { loadDocument: async () => null, saveDocument: async () => {} },
+			cloudAdapter,
+			sessionClient: createSessionClient(true),
+			onResolvedAccessState,
+		});
+
+		await adapter.loadDocument();
+
+		expect(onResolvedAccessState).toHaveBeenCalledWith({
+			source: "cloud",
+			workspaceId: "default",
+			isWorkspaceOwner: false,
+			canRead: true,
+			canEdit: false,
+			scopeBoardId: "company",
+			effectiveScopeRootBoardIds: ["company"],
+		});
 	});
 
 	it("keeps empty cloud as empty when authenticated (strict cloud source of truth)", async () => {

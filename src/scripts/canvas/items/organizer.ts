@@ -1,6 +1,7 @@
 import { type OrganizerItem } from "../model";
 
 export interface OrganizerItemRenderDeps {
+	canEditCurrentBoard: () => boolean;
 	exitInlineEditMode: (container: HTMLElement, input: HTMLInputElement) => void;
 	headerHeight: number;
 	notifyDocumentMutation: () => void;
@@ -61,6 +62,9 @@ export function createOrganizerItemElement(
 		if (organizerItem.classList.contains("is-editing")) {
 			return;
 		}
+		if (!deps.canEditCurrentBoard()) {
+			return;
+		}
 		const pointerY = event.clientY - organizerItem.getBoundingClientRect().top;
 		if (pointerY > deps.headerHeight) {
 			return;
@@ -76,6 +80,9 @@ export function createOrganizerItemElement(
 
 	if (focusInput) {
 		queueMicrotask(() => {
+			if (!deps.canEditCurrentBoard()) {
+				return;
+			}
 			organizerItem.classList.add("is-editing");
 			titleInput.disabled = false;
 			titleInput.focus();

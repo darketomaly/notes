@@ -10,7 +10,7 @@ Visual note-making canvas app for `notes.darketomaly.com`, with local persistenc
   - effective access resolution payloads (`canRead`/`canEdit`, role, owner flag),
   - invitation lifecycle payloads (`pending`, `accepted`, `revoked`, `expired`),
   - optimistic-concurrency conflict envelopes (`error: "version_conflict"`).
-- This is a preparatory contract layer only; no share UI or behavior changes are enabled yet.
+- Share UI is still not implemented, but scoped access payloads now drive internal client-side mutation guards (read-only viewers cannot mutate canvas state).
 
 ## Cloud sync architecture
 
@@ -21,6 +21,7 @@ Visual note-making canvas app for `notes.darketomaly.com`, with local persistenc
   - logged in: cloud as strict source of truth; empty cloud stays empty
   - auth/network failures: falls back to local notes and shows source status
   - auth switching: guest-local notes remain isolated from account cloud/mirror notes
+  - scoped access hydration: cloud access/scope envelopes now flow into a board-aware permission gate that restricts mutations to editable scopes
   - runtime auth refresh: focus/visibility and periodic checks detect auth-context changes and rehydrate only on context switch, so login/logout updates apply without manual reload or camera snapback
   - top-right source status pill animates in/out with `Loaded cloud notes` or `Loaded local notes`
   - restricted embeds: if `localStorage` access is blocked, client falls back to in-memory cache for the page session

@@ -4,6 +4,10 @@ import {
 	type CanvasDocumentV1,
 } from "./document";
 import {
+	parseNotesEffectiveAccess,
+	type NotesEffectiveAccess,
+} from "./sharing/contracts";
+import {
 	createLocalCanvasDocumentPersistenceAdapter,
 	DEFAULT_LOCAL_CANVAS_DOCUMENT_STORAGE_KEY,
 	type CanvasDocumentPersistenceAdapter,
@@ -41,11 +45,31 @@ export interface CreateAuthAwareCanvasDocumentPersistenceAdapterOptions {
 	onCloudSyncError?: (error: unknown) => void;
 	onRemoteDocument?: (document: CanvasDocumentV1) => void | Promise<void>;
 	onDocumentLoaded?: (source: CanvasDocumentLoadSource) => void;
+	onResolvedAccessState?: (state: CanvasDocumentAccessState) => void;
 }
 
 interface CloudDocumentEnvelope {
+	workspaceId: string | null;
 	version: number;
+	scopeBoardId: string | null;
+	effectiveAccess: NotesEffectiveAccess | null;
 	document: unknown;
+}
+
+export type CanvasDocumentAccessSource = "cloud" | "local";
+
+export interface CanvasDocumentAccessState {
+	source: CanvasDocumentAccessSource;
+	workspaceId: string | null;
+	isWorkspaceOwner: boolean;
+	canRead: boolean;
+	canEdit: boolean;
+	scopeBoardId: string | null;
+	effectiveScopeRootBoardIds: string[];
+}
+
+interface CanvasDocumentAccessStateProvider {
+	getLastAccessState: () => CanvasDocumentAccessState | null;
 }
 
 type CanvasFetch = (
@@ -97,6 +121,20 @@ export class CanvasCloudConflictError extends Error {
 	}
 }
 
+export function createFullCanvasDocumentAccessState(
+	source: CanvasDocumentAccessSource,
+): CanvasDocumentAccessState {
+	return {
+		source,
+		workspaceId: null,
+		isWorkspaceOwner: true,
+		canRead: true,
+		canEdit: true,
+		scopeBoardId: null,
+		effectiveScopeRootBoardIds: [],
+	};
+}
+
 export function createCanvasCloudSessionClient({
 	apiBaseUrl = DEFAULT_CLOUD_API_BASE_URL,
 	authEndpointPath = DEFAULT_SESSION_ENDPOINT_PATH,
@@ -130,10 +168,12 @@ export function createCanvasCloudDocumentPersistenceAdapter({
 	documentEndpointPath = DEFAULT_DOCUMENT_ENDPOINT_PATH,
 	workspaceId = DEFAULT_WORKSPACE_ID,
 	fetchImpl,
-}: CreateCanvasCloudDocumentPersistenceAdapterOptions = {}): CanvasDocumentPersistenceAdapter {
+}: CreateCanvasCloudDocumentPersistenceAdapterOptions = {}): CanvasDocumentPersistenceAdapter &
+	CanvasDocumentAccessStateProvider {
 	const resolvedFetch = resolveCanvasFetch(fetchImpl);
 	const endpointUrl = resolveEndpointUrl(apiBaseUrl, documentEndpointPath);
 	let knownVersion: number | null = null;
+	let knownAccessState: CanvasDocumentAccessState | null = null;
 
 	const buildDocumentUrl = (): string => {
 		const url = new URL(endpointUrl);
@@ -163,6 +203,7 @@ export function createCanvasCloudDocumentPersistenceAdapter({
 			const envelope = parseCloudDocumentEnvelope(payload);
 			knownVersion = envelope.version;
 			if (envelope.document === null) {
+				knownAccessState = normalizeCloudAccessState(envelope, null);
 				return null;
 			}
 
@@ -173,6 +214,7 @@ export function createCanvasCloudDocumentPersistenceAdapter({
 					"Cloud document payload is invalid.",
 				);
 			}
+			knownAccessState = normalizeCloudAccessState(envelope, parsedDocument);
 			return parsedDocument;
 		},
 		saveDocument: async (document) => {
@@ -200,6 +242,9 @@ export function createCanvasCloudDocumentPersistenceAdapter({
 				if (conflict.currentVersion !== null) {
 					knownVersion = conflict.currentVersion;
 				}
+				if (conflict.currentAccessState) {
+					knownAccessState = conflict.currentAccessState;
+				}
 				throw new CanvasCloudConflictError(
 					conflict.currentVersion ?? 0,
 					conflict.currentDocument,
@@ -215,7 +260,9 @@ export function createCanvasCloudDocumentPersistenceAdapter({
 
 			const envelope = parseCloudDocumentEnvelope(payload);
 			knownVersion = envelope.version;
+			knownAccessState = normalizeCloudAccessState(envelope, document);
 		},
+		getLastAccessState: () => knownAccessState,
 	};
 }
 
@@ -229,6 +276,7 @@ export function createAuthAwareCanvasDocumentPersistenceAdapter({
 	onCloudSyncError,
 	onRemoteDocument,
 	onDocumentLoaded,
+	onResolvedAccessState,
 }: CreateAuthAwareCanvasDocumentPersistenceAdapterOptions = {}): CanvasDocumentPersistenceAdapter {
 	const resolvedGuestLocalAdapter = resolveGuestLocalAdapter(
 		localAdapter,
@@ -241,9 +289,13 @@ export function createAuthAwareCanvasDocumentPersistenceAdapter({
 	let cachedSession: ResolvedCloudSession | null = null;
 	let cachedSessionTimestamp = 0;
 	const knownEmptyCloudSessionKeys = new Set<string>();
+	const knownCloudAccessBySessionStorageKey = new Map<string, CanvasDocumentAccessState>();
 
 	const notifyDocumentLoaded = (source: CanvasDocumentLoadSource): void => {
 		onDocumentLoaded?.(source);
+	};
+	const notifyResolvedAccessState = (state: CanvasDocumentAccessState): void => {
+		onResolvedAccessState?.(state);
 	};
 
 	const resolveSessionState = async (): Promise<ResolvedCloudSession> => {
@@ -283,6 +335,7 @@ export function createAuthAwareCanvasDocumentPersistenceAdapter({
 			const sessionState = await resolveSessionState();
 			if (!sessionState.authenticated) {
 				const guestDocument = await resolvedGuestLocalAdapter.loadDocument();
+				notifyResolvedAccessState(createFullCanvasDocumentAccessState("local"));
 				notifyDocumentLoaded("local");
 				return guestDocument;
 			}
@@ -291,6 +344,15 @@ export function createAuthAwareCanvasDocumentPersistenceAdapter({
 
 			try {
 				const cloudDocument = await cloudAdapter.loadDocument();
+				const cloudAccessState = resolveCloudAdapterAccessState(cloudAdapter);
+				const resolvedAccessState =
+					cloudAccessState ??
+					createFullCanvasDocumentAccessState("cloud");
+				knownCloudAccessBySessionStorageKey.set(
+					sessionStorageKey,
+					resolvedAccessState,
+				);
+				notifyResolvedAccessState(resolvedAccessState);
 				if (cloudDocument) {
 					knownEmptyCloudSessionKeys.delete(sessionStorageKey);
 					await resolvedCloudCacheAdapter.saveDocument(cloudDocument);
@@ -304,6 +366,7 @@ export function createAuthAwareCanvasDocumentPersistenceAdapter({
 				if (error instanceof CanvasCloudAuthError) {
 					setUnauthenticated();
 					const guestDocument = await resolvedGuestLocalAdapter.loadDocument();
+					notifyResolvedAccessState(createFullCanvasDocumentAccessState("local"));
 					notifyDocumentLoaded("local");
 					return guestDocument;
 				}
@@ -312,11 +375,19 @@ export function createAuthAwareCanvasDocumentPersistenceAdapter({
 				if (!knownEmptyCloudSessionKeys.has(sessionStorageKey)) {
 					const cloudCachedDocument = await resolvedCloudCacheAdapter.loadDocument();
 					if (cloudCachedDocument) {
+						const knownCloudAccessState = knownCloudAccessBySessionStorageKey.get(
+							sessionStorageKey,
+						);
+						notifyResolvedAccessState(
+							knownCloudAccessState ??
+								createFullCanvasDocumentAccessState("cloud"),
+						);
 						notifyDocumentLoaded("local");
 						return cloudCachedDocument;
 					}
 				}
 				const guestDocument = await resolvedGuestLocalAdapter.loadDocument();
+				notifyResolvedAccessState(createFullCanvasDocumentAccessState("local"));
 				notifyDocumentLoaded("local");
 				return guestDocument;
 			}
@@ -534,9 +605,27 @@ function parseCloudDocumentEnvelope(value: unknown): CloudDocumentEnvelope {
 		throw new CanvasCloudRequestError(500, "Cloud document response is invalid.");
 	}
 
+	const workspaceId =
+		parseNullableNonEmptyString((value as { workspaceId?: unknown }).workspaceId) ??
+		null;
 	const version = (value as { version?: unknown }).version;
 	if (typeof version !== "number" || !Number.isInteger(version) || version < 0) {
 		throw new CanvasCloudRequestError(500, "Cloud document version is invalid.");
+	}
+	const scopeBoardId = parseCloudDocumentScopeBoardId(
+		(value as { scope?: unknown; scopeRootBoardId?: unknown }).scope,
+		(value as { scopeRootBoardId?: unknown }).scopeRootBoardId,
+	);
+	const rawAccess = (value as { access?: unknown }).access;
+	let effectiveAccess: NotesEffectiveAccess | null = null;
+	if (rawAccess !== undefined && rawAccess !== null) {
+		effectiveAccess = parseNotesEffectiveAccess(rawAccess);
+		if (!effectiveAccess) {
+			throw new CanvasCloudRequestError(
+				500,
+				"Cloud document access payload is invalid.",
+			);
+		}
 	}
 
 	const documentValue = (value as { document?: unknown }).document;
@@ -545,7 +634,13 @@ function parseCloudDocumentEnvelope(value: unknown): CloudDocumentEnvelope {
 	}
 
 	if (documentValue === null) {
-		return { version, document: null };
+		return {
+			workspaceId,
+			version,
+			scopeBoardId,
+			effectiveAccess,
+			document: null,
+		};
 	}
 
 	if (typeof documentValue !== "object") {
@@ -553,7 +648,10 @@ function parseCloudDocumentEnvelope(value: unknown): CloudDocumentEnvelope {
 	}
 
 	return {
+		workspaceId,
 		version,
+		scopeBoardId,
+		effectiveAccess,
 		document: documentValue,
 	};
 }
@@ -561,14 +659,15 @@ function parseCloudDocumentEnvelope(value: unknown): CloudDocumentEnvelope {
 function parseCloudConflictPayload(value: unknown): {
 	currentVersion: number | null;
 	currentDocument: CanvasDocumentV1 | null;
+	currentAccessState: CanvasDocumentAccessState | null;
 } {
 	if (typeof value !== "object" || value === null) {
-		return { currentVersion: null, currentDocument: null };
+		return { currentVersion: null, currentDocument: null, currentAccessState: null };
 	}
 
 	const current = (value as { current?: unknown }).current;
 	if (typeof current !== "object" || current === null) {
-		return { currentVersion: null, currentDocument: null };
+		return { currentVersion: null, currentDocument: null, currentAccessState: null };
 	}
 
 	const currentVersion = (current as { version?: unknown }).version;
@@ -576,12 +675,114 @@ function parseCloudConflictPayload(value: unknown): {
 		typeof currentVersion === "number" && Number.isInteger(currentVersion) && currentVersion >= 0
 			? currentVersion
 			: null;
-	const currentDocument = parseCanvasDocumentValue((current as { document?: unknown }).document);
+	let currentAccessState: CanvasDocumentAccessState | null = null;
+	let currentDocument: CanvasDocumentV1 | null = null;
+	try {
+		const currentEnvelope = parseCloudDocumentEnvelope(current);
+		currentDocument = parseCanvasDocumentValue(currentEnvelope.document);
+		currentAccessState = normalizeCloudAccessState(currentEnvelope, currentDocument);
+	} catch {
+		currentDocument = parseCanvasDocumentValue((current as { document?: unknown }).document);
+		currentAccessState = null;
+	}
 
 	return {
 		currentVersion: normalizedVersion,
 		currentDocument: currentDocument ?? null,
+		currentAccessState,
 	};
+}
+
+function resolveCloudAdapterAccessState(
+	adapter: CanvasDocumentPersistenceAdapter,
+): CanvasDocumentAccessState | null {
+	const candidate = adapter as Partial<CanvasDocumentAccessStateProvider>;
+	if (typeof candidate.getLastAccessState !== "function") {
+		return null;
+	}
+	return candidate.getLastAccessState();
+}
+
+function normalizeCloudAccessState(
+	envelope: CloudDocumentEnvelope,
+	document: CanvasDocumentV1 | null,
+): CanvasDocumentAccessState {
+	const effectiveAccess = envelope.effectiveAccess;
+	if (!effectiveAccess) {
+		return {
+			...createFullCanvasDocumentAccessState("cloud"),
+			workspaceId: envelope.workspaceId ?? document?.metadata.workspaceId ?? null,
+			scopeBoardId: envelope.scopeBoardId,
+		};
+	}
+
+	const effectiveScopeRootBoardIds = new Set<string>();
+	for (const scope of effectiveAccess.effectiveScopes) {
+		if (scope.scopeRootBoardId.length > 0) {
+			effectiveScopeRootBoardIds.add(scope.scopeRootBoardId);
+		}
+	}
+	if (effectiveScopeRootBoardIds.size === 0 && envelope.scopeBoardId) {
+		effectiveScopeRootBoardIds.add(envelope.scopeBoardId);
+	}
+
+	return {
+		source: "cloud",
+		workspaceId: effectiveAccess.workspaceId,
+		isWorkspaceOwner: effectiveAccess.isWorkspaceOwner,
+		canRead: effectiveAccess.canRead,
+		canEdit: effectiveAccess.canEdit,
+		scopeBoardId: envelope.scopeBoardId,
+		effectiveScopeRootBoardIds: Array.from(effectiveScopeRootBoardIds),
+	};
+}
+
+function parseCloudDocumentScopeBoardId(
+	scopeValue: unknown,
+	legacyScopeRootBoardId: unknown,
+): string | null {
+	const hasLegacyScopeRootBoardId = legacyScopeRootBoardId !== undefined;
+	const legacyScopeBoardIdValue =
+		parseNullableNonEmptyString(legacyScopeRootBoardId);
+	if (hasLegacyScopeRootBoardId && legacyScopeBoardIdValue === undefined) {
+		throw new CanvasCloudRequestError(500, "Cloud document scope board is invalid.");
+	}
+	const legacyScopeBoardId = legacyScopeBoardIdValue ?? null;
+	if (scopeValue === undefined) {
+		return legacyScopeBoardId;
+	}
+	if (scopeValue === null) {
+		return null;
+	}
+	if (typeof scopeValue !== "object") {
+		throw new CanvasCloudRequestError(500, "Cloud document scope payload is invalid.");
+	}
+
+	const boardId = parseNullableNonEmptyString((scopeValue as { boardId?: unknown }).boardId);
+	if (
+		(boardId === null || boardId === undefined) &&
+		(scopeValue as { boardId?: unknown }).boardId !== undefined
+	) {
+		throw new CanvasCloudRequestError(500, "Cloud document scope board is invalid.");
+	}
+	if (boardId !== undefined) {
+		return boardId;
+	}
+	return legacyScopeBoardId;
+}
+
+function parseNullableNonEmptyString(value: unknown): string | null | undefined {
+	if (value === undefined) {
+		return undefined;
+	}
+	if (value === null) {
+		return null;
+	}
+	if (typeof value !== "string") {
+		return undefined;
+	}
+	const normalized = value.trim();
+	return normalized.length > 0 ? normalized : null;
 }
 
 async function resolveCloudConflictDocument(

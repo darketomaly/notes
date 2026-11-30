@@ -40,6 +40,8 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
   - Undo/redo history snapshots and board-path restoration helpers.
 - `src/scripts/canvas/document.ts`
   - Canonical versioned canvas document model + serialization/parsing normalization helpers for persistence boundaries, including collaboration metadata envelope (`ownerId`, `workspaceId`, `updatedAt`, optional ACL/shared-with list).
+- `src/scripts/canvas/sharing/contracts.ts`
+  - Pre-UX typed sharing contract/parsing module for hierarchical scope (`scopeRootBoardId` descendants), effective access payloads, invitation lifecycle payloads, and optimistic concurrency conflict envelopes.
 - `src/scripts/canvas/autosave.ts`
   - Debounced autosave coordinator that consumes state-boundary change events and persists the newest snapshot with revision/timestamp race guards.
 - `src/scripts/canvas/persistence.ts`
@@ -173,6 +175,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Deterministic tie-break for same-timestamp snapshots uses sync envelope identity (`tabId`, then per-tab `sequence`/`eventId`) so ordering is stable across tabs.
 - While a local note/title editor is active, remote snapshots are deferred; the newest deferred snapshot is applied after editing ends (blur/idle flush) to avoid clobbering active typing.
 - Remote-applied snapshots flow through `applyDocumentSnapshot(...)`; `document-apply` changes are excluded from autosave/rebroadcast to prevent sync ping-pong loops.
+- Sharing/invitation groundwork now has a dedicated typed contract parser surface (`src/scripts/canvas/sharing/contracts.ts`) aligned with backend payload shapes, while remaining behavior-neutral until invitation/access enforcement is wired.
 - `CANVAS_DOCUMENT_VERSION` in `src/scripts/canvas/document.ts` is a **schema** version, not an edit/version-history counter.
 - Bump `CANVAS_DOCUMENT_VERSION` **only** when the persisted document shape changes (field add/remove/rename/move, payload restructure, semantics requiring data rewrite).
 - When bumping, add a migration step in `CANVAS_DOCUMENT_MIGRATIONS` from previous version to the new version and add/update migration tests.

@@ -2,6 +2,16 @@
 
 Visual note-making canvas app for `notes.darketomaly.com`, with local persistence, cloud account sync, and multi-tab sync.
 
+## Sharing contract foundation (pre-UX)
+
+- The client now includes a typed sharing contract module at `src/scripts/canvas/sharing/contracts.ts`.
+- This module defines wire-shape types and parsers for:
+  - hierarchical share scopes (`scopeRootBoardId` + descendant inheritance),
+  - effective access resolution payloads (`canRead`/`canEdit`, role, owner flag),
+  - invitation lifecycle payloads (`pending`, `accepted`, `revoked`, `expired`),
+  - optimistic-concurrency conflict envelopes (`error: "version_conflict"`).
+- This is a preparatory contract layer only; no share UI or behavior changes are enabled yet.
+
 ## Cloud sync architecture
 
 - **Auth issuer:** `framework-site` (`darketomaly.com`) creates the shared session cookie.

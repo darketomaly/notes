@@ -3,6 +3,7 @@
 @import "./canvas/scrollbars.css";
 @import "./canvas/zoom-indicator.css";
 @import "./canvas/source-status.css";
+@import "./canvas/share-ui.css";
 @import "./canvas/selection.css";
 @import "./canvas/connections.css";
 @import "./canvas/items/shared.css";

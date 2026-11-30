@@ -91,6 +91,7 @@ import { createCanvasPermissionsController } from "./canvas/permissions";
 import { createCanvasStateController } from "./canvas/state";
 import { createCanvasTabSyncController } from "./canvas/tab-sync";
 import { createTextToolbarController } from "./canvas/text-toolbar";
+import { createShareInviteControls } from "./canvas/share-invite-controls";
 
 interface ConnectionDraft {
 	fixedItemId: string;
@@ -133,6 +134,13 @@ interface DomRefs {
 	duplicateSelectionAction: HTMLButtonElement;
 	deleteSelectionAction: HTMLButtonElement;
 	boardBreadcrumbs: HTMLElement;
+	shareToolbar: HTMLElement;
+	shareInviteButton: HTMLButtonElement;
+	shareInvitePopover: HTMLElement;
+	shareInviteInput: HTMLInputElement;
+	shareInviteFeedback: HTMLElement;
+	shareInviteSubmitAction: HTMLButtonElement;
+	shareInviteCancelAction: HTMLButtonElement;
 	connectionsCameraLayer: SVGGElement;
 	connectionsPermanent: SVGGElement;
 	connectionPreview: SVGLineElement;
@@ -174,6 +182,13 @@ export function initCanvas(): void {
 	const duplicateSelectionAction = document.getElementById("duplicate-selection-action");
 	const deleteSelectionAction = document.getElementById("delete-selection-action");
 	const boardBreadcrumbs = document.getElementById("board-breadcrumbs");
+	const shareToolbar = document.getElementById("share-toolbar");
+	const shareInviteButton = document.getElementById("share-invite-button");
+	const shareInvitePopover = document.getElementById("share-invite-popover");
+	const shareInviteInput = document.getElementById("share-invite-input");
+	const shareInviteFeedback = document.getElementById("share-invite-feedback");
+	const shareInviteSubmitAction = document.getElementById("share-invite-submit-action");
+	const shareInviteCancelAction = document.getElementById("share-invite-cancel-action");
 	const connectionsCameraLayer = document.getElementById("connections-camera-layer");
 	const connectionsPermanent = document.getElementById("connections-permanent");
 	const connectionPreview = document.getElementById("connection-preview");
@@ -208,6 +223,13 @@ export function initCanvas(): void {
 		!(duplicateSelectionAction instanceof HTMLButtonElement) ||
 		!(deleteSelectionAction instanceof HTMLButtonElement) ||
 		!(boardBreadcrumbs instanceof HTMLElement) ||
+		!(shareToolbar instanceof HTMLElement) ||
+		!(shareInviteButton instanceof HTMLButtonElement) ||
+		!(shareInvitePopover instanceof HTMLElement) ||
+		!(shareInviteInput instanceof HTMLInputElement) ||
+		!(shareInviteFeedback instanceof HTMLElement) ||
+		!(shareInviteSubmitAction instanceof HTMLButtonElement) ||
+		!(shareInviteCancelAction instanceof HTMLButtonElement) ||
 		!(connectionsCameraLayer instanceof SVGGElement) ||
 		!(connectionsPermanent instanceof SVGGElement) ||
 		!(connectionPreview instanceof SVGLineElement) ||
@@ -250,6 +272,13 @@ export function initCanvas(): void {
 		duplicateSelectionAction,
 		deleteSelectionAction,
 		boardBreadcrumbs,
+		shareToolbar,
+		shareInviteButton,
+		shareInvitePopover,
+		shareInviteInput,
+		shareInviteFeedback,
+		shareInviteSubmitAction,
+		shareInviteCancelAction,
 		connectionsCameraLayer,
 		connectionsPermanent,
 		connectionPreview,
@@ -397,6 +426,24 @@ export function initCanvas(): void {
 		cameraControls,
 	});
 	zoomIndicatorControlsRef = zoomIndicatorControls;
+	const shareInviteControls = createShareInviteControls({
+		shareToolbar: dom.shareToolbar,
+		inviteButton: dom.shareInviteButton,
+		invitePopover: dom.shareInvitePopover,
+		inviteInput: dom.shareInviteInput,
+		inviteFeedback: dom.shareInviteFeedback,
+		inviteSubmitAction: dom.shareInviteSubmitAction,
+		inviteCancelAction: dom.shareInviteCancelAction,
+		onInviteSubmit: (invitees) => {
+			dom.canvas.dispatchEvent(
+				new CustomEvent("canvas-share-invite-submit", {
+					detail: {
+						invitees,
+					},
+				}),
+			);
+		},
+	});
 
 	function beginHistoryTransaction(): number {
 		return canvasState.beginHistoryTransaction();
@@ -653,21 +700,30 @@ export function initCanvas(): void {
 		};
 	}
 
+	function isCanvasChromeElement(element: Element): boolean {
+		return Boolean(
+			element.closest("#context-menu") ||
+				element.closest("#text-toolbar") ||
+				element.closest(".toolbar") ||
+				element.closest("#zoom-indicator") ||
+				element.closest("#zoom-menu") ||
+				element.closest("#share-toolbar") ||
+				element.closest("#share-invite-popover") ||
+				element.closest(".canvas-vertical-scrollbar") ||
+				element.closest(".canvas-horizontal-scrollbar"),
+		);
+	}
+
+	function isCanvasChromeTarget(target: EventTarget | null): boolean {
+		return target instanceof Element && isCanvasChromeElement(target);
+	}
+
 	function findConnectionAtClientPoint(clientX: number, clientY: number): string | null {
 		for (const element of document.elementsFromPoint(clientX, clientY)) {
 			if (!(element instanceof Element)) {
 				continue;
 			}
-			if (
-				element.closest(".item") ||
-				element.closest("#context-menu") ||
-				element.closest("#text-toolbar") ||
-				element.closest(".toolbar") ||
-				element.closest("#zoom-indicator") ||
-				element.closest("#zoom-menu") ||
-				element.closest(".canvas-vertical-scrollbar") ||
-				element.closest(".canvas-horizontal-scrollbar")
-			) {
+			if (element.closest(".item") || isCanvasChromeElement(element)) {
 				return null;
 			}
 			const connectionTarget = element.closest("[data-connection-id]");
@@ -835,7 +891,7 @@ export function initCanvas(): void {
 	function canOpenCanvasMenu(eventTarget: EventTarget | null): boolean {
 		return !(
 			eventTarget instanceof HTMLElement &&
-			(eventTarget.closest(".item") || eventTarget.closest(".toolbar"))
+			(eventTarget.closest(".item") || isCanvasChromeElement(eventTarget))
 		);
 	}
 
@@ -2316,11 +2372,13 @@ export function initCanvas(): void {
 			refreshSelectedItemUI();
 			dom.boardBreadcrumbs.replaceChildren();
 			document.title = "Notes";
+			shareInviteControls.close();
 			applyCameraTransform();
 			return;
 		}
 		closeContextMenu();
 		hideTextToolbar();
+		shareInviteControls.close();
 		clearOrganizerInsertPreview();
 		setActiveDropTargetOrganizer(null);
 		setActiveDropTargetGroup(null);
@@ -2463,7 +2521,7 @@ export function initCanvas(): void {
 
 	dom.canvas.addEventListener("dblclick", (event) => {
 		const target = event.target instanceof HTMLElement ? event.target : null;
-		if (target && (target.closest("#text-toolbar") || target.closest("#context-menu"))) {
+		if (isCanvasChromeTarget(target)) {
 			return;
 		}
 
@@ -2481,6 +2539,7 @@ export function initCanvas(): void {
 
 	dom.canvas.addEventListener("contextmenu", (event) => {
 		zoomIndicatorControls.closeMenu();
+		shareInviteControls.close();
 		contextMenuController.handleContextMenuEvent(event);
 	});
 
@@ -2526,6 +2585,20 @@ export function initCanvas(): void {
 			"wheel",
 		]) {
 			breadcrumbsToolbar.addEventListener(eventName, stopCanvasEventPropagation);
+		}
+	}
+
+	for (const shareSurface of [dom.shareToolbar, dom.shareInvitePopover]) {
+		for (const eventName of [
+			"mousedown",
+			"auxclick",
+			"pointerdown",
+			"click",
+			"dblclick",
+			"contextmenu",
+			"wheel",
+		]) {
+			shareSurface.addEventListener(eventName, stopCanvasEventPropagation);
 		}
 	}
 
@@ -2614,10 +2687,7 @@ export function initCanvas(): void {
 		"wheel",
 		(event) => {
 			const target = event.target;
-			if (
-				target instanceof HTMLElement &&
-				(target.closest("#context-menu") || target.closest("#text-toolbar"))
-			) {
+			if (isCanvasChromeTarget(target)) {
 				return;
 			}
 			if (textToolbarController.isTargetInsideActiveEditor(target)) {
@@ -2673,7 +2743,7 @@ export function initCanvas(): void {
 
 		if (!connectionDraft) {
 			const target = event.target instanceof HTMLElement ? event.target : null;
-			if (target && (target.closest("#context-menu") || target.closest("#text-toolbar"))) {
+			if (isCanvasChromeTarget(target)) {
 				return;
 			}
 
@@ -2789,9 +2859,7 @@ export function initCanvas(): void {
 			!target ||
 			cameraControls.isMiddlePanning() ||
 			target.closest(".item") ||
-			target.closest("#context-menu") ||
-			target.closest("#text-toolbar") ||
-			target.closest(".toolbar") ||
+			isCanvasChromeElement(target) ||
 			target.closest("[data-connection-id]")
 		) {
 			return;
@@ -3074,6 +3142,7 @@ export function initCanvas(): void {
 		const target = event.target;
 		textToolbarController.handleDocumentPointerDown(target);
 		zoomIndicatorControls.handleDocumentPointerDown(target);
+		shareInviteControls.handleDocumentPointerDown(target);
 
 		if (
 			connectionDraft &&
@@ -3106,6 +3175,7 @@ export function initCanvas(): void {
 		clearTransientUI: () => {
 			closeContextMenu();
 			zoomIndicatorControls.closeMenu();
+			shareInviteControls.close();
 			clearConnectionPreview();
 			setSingleSelectedItem(null);
 			stopMarqueeSelection();

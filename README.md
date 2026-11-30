@@ -10,7 +10,13 @@ Visual note-making canvas app for `notes.darketomaly.com`, with local persistenc
   - effective access resolution payloads (`canRead`/`canEdit`, role, owner flag),
   - invitation lifecycle payloads (`pending`, `accepted`, `revoked`, `expired`),
   - optimistic-concurrency conflict envelopes (`error: "version_conflict"`).
-- Share UI is still not implemented, but scoped access payloads now drive internal client-side mutation guards (read-only viewers cannot mutate canvas state).
+- Scoped access payloads now drive internal client-side mutation guards (read-only viewers cannot mutate canvas state).
+
+## Sharing UX foundation (invite surface)
+
+- Added a top-right share header with a circular **+** invite button and placeholder collaborator area.
+- Added an invite popover with comma-separated recipient input plus **Invite**/**Cancel** actions.
+- Invite parsing is client-side only for now (trim + empty filtering + case-insensitive dedupe), and submit emits an internal canvas event for future invitation API wiring.
 
 ## Realtime protocol foundation (pre-transport UX)
 

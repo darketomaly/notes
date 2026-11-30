@@ -32,6 +32,52 @@ import "../styles/canvas.css";
 	<div class="toolbar">
 		<nav class="breadcrumbs" id="board-breadcrumbs" aria-label="Board hierarchy"></nav>
 	</div>
+	<div class="share-toolbar" id="share-toolbar" aria-label="Sharing controls">
+		<div class="share-collaborators" id="share-collaborators" aria-hidden="true"></div>
+		<button
+			class="share-invite-button"
+			id="share-invite-button"
+			type="button"
+			aria-label="Invite collaborators"
+			aria-haspopup="dialog"
+			aria-expanded="false"
+			aria-controls="share-invite-popover"
+		>
+			<span class="share-invite-button-icon" aria-hidden="true">+</span>
+		</button>
+	</div>
+	<div
+		class="share-invite-popover"
+		id="share-invite-popover"
+		role="dialog"
+		aria-modal="false"
+		aria-labelledby="share-invite-title"
+		hidden
+	>
+		<h2 class="share-invite-title" id="share-invite-title">Invite people</h2>
+		<p class="share-invite-description">Separate emails or usernames with commas.</p>
+		<label class="share-invite-label" for="share-invite-input">Invite recipients</label>
+		<input
+			class="share-invite-input"
+			id="share-invite-input"
+			type="text"
+			autocomplete="off"
+			placeholder="you@example.com, @teammate"
+		/>
+		<p
+			class="share-invite-feedback"
+			id="share-invite-feedback"
+			role="status"
+			aria-live="polite"
+			aria-atomic="true"
+		></p>
+		<div class="share-invite-actions">
+			<button class="share-invite-action" id="share-invite-cancel-action" type="button">Cancel</button>
+			<button class="share-invite-action is-primary" id="share-invite-submit-action" type="button">
+				Invite
+			</button>
+		</div>
+	</div>
 	<div
 		class="canvas-source-status"
 		id="canvas-source-status"

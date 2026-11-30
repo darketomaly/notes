@@ -19,7 +19,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 ## Current architecture map
 
 - `src/components/Canvas.astro`
-  - Canvas shell and static UI elements (layers, toolbars, context menu, scrollbars, persistence-source status HUD).
+  - Canvas shell and static UI elements (layers, toolbars, share header/invite popover, context menu, scrollbars, persistence-source status HUD).
 - `src/scripts/canvas.ts`
   - Composition root: wires modules, board state, item rendering, top-level event plumbing, and startup auth-aware document hydration.
 - `src/scripts/canvas/model.ts`
@@ -65,6 +65,8 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
   - Organizer containment, layout, insert positioning, reorder logic.
 - `src/scripts/canvas/text-toolbar.ts`
   - Rich-text bold toolbar behavior for note editing.
+- `src/scripts/canvas/share-invite-controls.ts`
+  - Share header invite-button/popover controller (open/close interactions, comma-separated recipient parsing, and submit event emission for future backend wiring).
 - `src/scripts/canvas/keyboard-shortcuts.ts`
   - Keyboard bindings and routing.
 - `src/styles/canvas/*.css`
@@ -143,6 +145,13 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Bottom-right zoom indicator displays current zoom percent.
 - Indicator is updated from camera transforms (single source of truth: camera state).
 - Clicking the zoom indicator opens a context-style menu with **Reset to 100%**.
+
+### Sharing UX (invite surface pre-backend)
+
+- A top-right share header now renders a circular **+ invite** button and reserved collaborator slot area for future avatar chips.
+- Clicking the invite button opens an anchored popover that prompts comma-separated invite recipients, with **Invite** and **Cancel** actions.
+- Invite input normalizes/filters comma-separated recipients client-side (trimmed, empty entries dropped, case-insensitive dedupe) and emits a canvas submit event for future API integration.
+- Share toolbar/popover interactions block canvas hit-through and close on outside click/Escape to match existing canvas overlay behavior.
 
 ### Persistence source HUD
 

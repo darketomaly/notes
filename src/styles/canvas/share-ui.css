@@ -1,0 +1,193 @@
+.share-toolbar {
+	position: absolute;
+	top: 1rem;
+	right: 1rem;
+	z-index: 8;
+	display: flex;
+	align-items: center;
+	gap: 0.35rem;
+	padding: 0.35rem;
+	border: 1px solid #2d2f34;
+	border-radius: 0.55rem;
+	background: rgba(9, 10, 13, 0.72);
+	backdrop-filter: blur(8px);
+}
+
+.share-collaborators {
+	display: flex;
+	align-items: center;
+	min-height: 2rem;
+}
+
+.share-invite-button {
+	appearance: none;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 2rem;
+	height: 2rem;
+	border: 1px solid #3b3d42;
+	border-radius: 999px;
+	background: rgba(255, 255, 255, 0.04);
+	color: #f3f6ff;
+	font: inherit;
+	cursor: pointer;
+	transition:
+		border-color 140ms ease,
+		background-color 140ms ease,
+		box-shadow 140ms ease,
+		color 140ms ease;
+}
+
+.share-invite-button-icon {
+	font-size: 1.15rem;
+	line-height: 1;
+	font-weight: 600;
+	transform: translateY(-0.02em);
+}
+
+.share-invite-button:hover,
+.share-invite-button:focus-visible,
+.share-invite-button[aria-expanded="true"] {
+	border-color: #4b4e56;
+	background: rgba(255, 255, 255, 0.08);
+	box-shadow: 0 0 0 1px var(--glow-soft), 0 0 14px var(--glow-strong);
+}
+
+.share-invite-button:focus-visible {
+	outline: none;
+}
+
+.share-invite-popover {
+	position: absolute;
+	top: calc(1rem + 2.7rem);
+	right: 1rem;
+	z-index: 22;
+	width: min(320px, calc(100vw - 2rem));
+	padding: 0.75rem;
+	border: 1px solid #3f3f3f;
+	border-radius: 0.62rem;
+	background: #232323;
+	box-shadow: 0 12px 26px rgba(0, 0, 0, 0.38);
+	animation: share-popover-fade 200ms cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+
+.share-invite-popover[hidden] {
+	display: none;
+}
+
+.share-invite-title {
+	margin: 0;
+	font-size: 1rem;
+	font-weight: 600;
+	letter-spacing: 0.02em;
+	color: #f3f6ff;
+}
+
+.share-invite-description {
+	margin: 0.25rem 0 0.62rem;
+	color: #b7becd;
+	font-size: 0.82rem;
+	letter-spacing: 0.01em;
+}
+
+.share-invite-label {
+	display: block;
+	margin: 0 0 0.3rem;
+	color: #d7dce7;
+	font-size: 0.78rem;
+	font-weight: 600;
+	letter-spacing: 0.02em;
+}
+
+.share-invite-input {
+	width: 100%;
+	border: 1px solid #3a3c42;
+	border-radius: 0.45rem;
+	padding: 0.43rem 0.55rem;
+	font: inherit;
+	font-size: 0.9rem;
+	color: #f3f6ff;
+	background: rgba(15, 17, 22, 0.75);
+	transition:
+		border-color 140ms ease,
+		box-shadow 140ms ease;
+}
+
+.share-invite-input::placeholder {
+	color: #8f96a5;
+}
+
+.share-invite-input:focus-visible {
+	outline: none;
+	border-color: #4b4f57;
+	box-shadow: 0 0 0 1px var(--glow-soft), 0 0 14px var(--glow-strong);
+}
+
+.share-invite-input.is-invalid {
+	border-color: #7d3e45;
+	box-shadow: inset 0 0 0 1px rgba(179, 71, 84, 0.36);
+}
+
+.share-invite-feedback {
+	min-height: 1.05rem;
+	margin: 0.28rem 0 0;
+	color: #b7becd;
+	font-size: 0.76rem;
+	letter-spacing: 0.01em;
+}
+
+.share-invite-feedback.is-error {
+	color: #e08b96;
+}
+
+.share-invite-actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 0.38rem;
+	margin-top: 0.52rem;
+}
+
+.share-invite-action {
+	border: 1px solid #3d3f45;
+	border-radius: 0.42rem;
+	padding: 0.34rem 0.62rem;
+	font: inherit;
+	font-size: 0.8rem;
+	font-weight: 600;
+	letter-spacing: 0.015em;
+	color: #e6ebf7;
+	background: rgba(255, 255, 255, 0.03);
+	cursor: pointer;
+	transition:
+		background-color 140ms ease,
+		border-color 140ms ease,
+		box-shadow 140ms ease;
+}
+
+.share-invite-action:hover,
+.share-invite-action:focus-visible {
+	border-color: #4c4f57;
+	background: rgba(255, 255, 255, 0.08);
+	box-shadow: 0 0 0 1px var(--glow-soft), 0 0 14px var(--glow-strong);
+}
+
+.share-invite-action.is-primary {
+	border-color: rgba(var(--glow-rgb), 0.6);
+	background: rgba(var(--glow-rgb), 0.24);
+}
+
+.share-invite-action:focus-visible {
+	outline: none;
+}
+
+@keyframes share-popover-fade {
+	0% {
+		opacity: 0;
+		transform: translateY(-6px) scale(0.98);
+	}
+	100% {
+		opacity: 1;
+		transform: translateY(0) scale(1);
+	}
+}

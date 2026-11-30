@@ -16,6 +16,8 @@ Visual note-making canvas app for `notes.darketomaly.com`, with local persistenc
 
 - Added a top-right share header with a circular **+** invite button and placeholder collaborator area.
 - Added an invite popover with comma-separated recipient input plus **Invite**/**Cancel** actions.
+- Invite input now provides username autocomplete suggestions from backend-proxied public GitHub user search while typing.
+- Pressing **Tab** accepts the latest (top) suggestion into the active comma-separated token.
 - Invite parsing is client-side only for now (trim + empty filtering + case-insensitive dedupe), and submit emits an internal canvas event for future invitation API wiring.
 - Invite submit outcomes reuse the existing top-right status pill: success shows a green-check message and failures show a red-cross message.
 

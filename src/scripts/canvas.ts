@@ -93,6 +93,7 @@ import { createCanvasTabSyncController } from "./canvas/tab-sync";
 import { createTextToolbarController } from "./canvas/text-toolbar";
 import { createShareInviteControls } from "./canvas/share-invite-controls";
 import { createCanvasStatusPillController } from "./canvas/status-pill";
+import { createNotesUserSuggestionsClient } from "./canvas/sharing/user-suggestions-client";
 
 interface ConnectionDraft {
 	fixedItemId: string;
@@ -139,6 +140,7 @@ interface DomRefs {
 	shareInviteButton: HTMLButtonElement;
 	shareInvitePopover: HTMLElement;
 	shareInviteInput: HTMLInputElement;
+	shareInviteSuggestions: HTMLElement;
 	shareInviteFeedback: HTMLElement;
 	shareInviteSubmitAction: HTMLButtonElement;
 	shareInviteCancelAction: HTMLButtonElement;
@@ -187,6 +189,7 @@ export function initCanvas(): void {
 	const shareInviteButton = document.getElementById("share-invite-button");
 	const shareInvitePopover = document.getElementById("share-invite-popover");
 	const shareInviteInput = document.getElementById("share-invite-input");
+	const shareInviteSuggestions = document.getElementById("share-invite-suggestions");
 	const shareInviteFeedback = document.getElementById("share-invite-feedback");
 	const shareInviteSubmitAction = document.getElementById("share-invite-submit-action");
 	const shareInviteCancelAction = document.getElementById("share-invite-cancel-action");
@@ -228,6 +231,7 @@ export function initCanvas(): void {
 		!(shareInviteButton instanceof HTMLButtonElement) ||
 		!(shareInvitePopover instanceof HTMLElement) ||
 		!(shareInviteInput instanceof HTMLInputElement) ||
+		!(shareInviteSuggestions instanceof HTMLElement) ||
 		!(shareInviteFeedback instanceof HTMLElement) ||
 		!(shareInviteSubmitAction instanceof HTMLButtonElement) ||
 		!(shareInviteCancelAction instanceof HTMLButtonElement) ||
@@ -277,6 +281,7 @@ export function initCanvas(): void {
 		shareInviteButton,
 		shareInvitePopover,
 		shareInviteInput,
+		shareInviteSuggestions,
 		shareInviteFeedback,
 		shareInviteSubmitAction,
 		shareInviteCancelAction,
@@ -430,14 +435,17 @@ export function initCanvas(): void {
 		element: dom.sourceStatus,
 		defaultHideAfterMs: STATUS_PILL_HIDE_DELAY_MS,
 	});
+	const userSuggestionsClient = createNotesUserSuggestionsClient();
 	const shareInviteControls = createShareInviteControls({
 		shareToolbar: dom.shareToolbar,
 		inviteButton: dom.shareInviteButton,
 		invitePopover: dom.shareInvitePopover,
 		inviteInput: dom.shareInviteInput,
+		inviteSuggestions: dom.shareInviteSuggestions,
 		inviteFeedback: dom.shareInviteFeedback,
 		inviteSubmitAction: dom.shareInviteSubmitAction,
 		inviteCancelAction: dom.shareInviteCancelAction,
+		userSuggestionsClient,
 		onInviteSubmit: async (invitees) => {
 			try {
 				dom.canvas.dispatchEvent(

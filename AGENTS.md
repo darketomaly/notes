@@ -42,6 +42,8 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
   - Canonical versioned canvas document model + serialization/parsing normalization helpers for persistence boundaries, including collaboration metadata envelope (`ownerId`, `workspaceId`, `updatedAt`, optional ACL/shared-with list).
 - `src/scripts/canvas/sharing/contracts.ts`
   - Pre-UX typed sharing contract/parsing module for hierarchical scope (`scopeRootBoardId` descendants), effective access payloads, invitation lifecycle payloads, and optimistic concurrency conflict envelopes.
+- `src/scripts/canvas/sharing/user-suggestions-client.ts`
+  - Invite username autocomplete client for `GET /v1/notes/share/user-suggestions`, including response parsing and authenticated cloud-request handling.
 - `src/scripts/canvas/realtime/*`
   - `contracts.ts`: typed realtime protocol session/event envelope parsers (`notes-realtime.v1`) for cursor/selection/caret/leave presence payload families.
   - `session-client.ts`: authenticated realtime session negotiation client for `GET /v1/notes/realtime/session` (foundation only; no live transport wiring yet).
@@ -66,7 +68,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - `src/scripts/canvas/text-toolbar.ts`
   - Rich-text bold toolbar behavior for note editing.
 - `src/scripts/canvas/share-invite-controls.ts`
-  - Share header invite-button/popover controller (open/close interactions, comma-separated recipient parsing, and submit event emission for future backend wiring).
+  - Share header invite-button/popover controller (open/close interactions, comma-separated recipient parsing, username autocomplete rendering, Tab-to-accept latest suggestion, and submit event emission for future backend wiring).
 - `src/scripts/canvas/status-pill.ts`
   - Reusable top-right status pill controller (show/hide lifecycle, timed fade-out, and tone/icon variants used by both persistence-source and share-invite outcomes).
 - `src/scripts/canvas/keyboard-shortcuts.ts`
@@ -153,6 +155,8 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - A top-right share header now renders a circular **+ invite** button and reserved collaborator slot area for future avatar chips.
 - Clicking the invite button opens an anchored popover that prompts comma-separated invite recipients, with **Invite** and **Cancel** actions.
 - Invite input normalizes/filters comma-separated recipients client-side (trimmed, empty entries dropped, case-insensitive dedupe) and emits a canvas submit event for future API integration.
+- While typing a username token in the invite input, the client now queries backend-proxied GitHub suggestions and displays autocomplete candidates in the popover.
+- Pressing **Tab** while suggestions are visible accepts the latest suggestion (top candidate) into the active comma-separated token.
 - Invite submit outcomes now reuse the top-right status pill: successful submits show a green-check success message, while failed submits show a red-cross failure message.
 - Share toolbar/popover interactions block canvas hit-through and close on outside click/Escape to match existing canvas overlay behavior.
 

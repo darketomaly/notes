@@ -35,6 +35,7 @@ export interface CreateAuthAwareCanvasDocumentPersistenceAdapterOptions {
 	sessionClient?: CanvasCloudSessionClient;
 	authCacheMs?: number;
 	onCloudSyncError?: (error: unknown) => void;
+	onRemoteDocument?: (document: CanvasDocumentV1) => void | Promise<void>;
 }
 
 interface CloudDocumentEnvelope {
@@ -210,6 +211,7 @@ export function createAuthAwareCanvasDocumentPersistenceAdapter({
 	sessionClient = createCanvasCloudSessionClient(),
 	authCacheMs = DEFAULT_AUTH_CACHE_MS,
 	onCloudSyncError,
+	onRemoteDocument,
 }: CreateAuthAwareCanvasDocumentPersistenceAdapterOptions = {}): CanvasDocumentPersistenceAdapter {
 	let cachedAuthenticated: boolean | null = null;
 	let cachedAuthTimestamp = 0;
@@ -273,22 +275,53 @@ export function createAuthAwareCanvasDocumentPersistenceAdapter({
 				return;
 			}
 
-			try {
-				await cloudAdapter.saveDocument(document);
-				await localAdapter.saveDocument(document);
-			} catch (error) {
-				if (error instanceof CanvasCloudAuthError) {
-					setUnauthenticated();
-					await localAdapter.saveDocument(document);
+			let pendingDocument: CanvasDocumentV1 = document;
+			for (let attempt = 0; attempt < 3; attempt += 1) {
+				try {
+					await cloudAdapter.saveDocument(pendingDocument);
+					await localAdapter.saveDocument(pendingDocument);
+					return;
+				} catch (error) {
+					if (error instanceof CanvasCloudAuthError) {
+						setUnauthenticated();
+						await localAdapter.saveDocument(pendingDocument);
+						return;
+					}
+
+					if (error instanceof CanvasCloudConflictError) {
+						const currentDocument = await resolveCloudConflictDocument(
+							error,
+							cloudAdapter,
+							onCloudSyncError,
+						);
+						if (!currentDocument) {
+							await localAdapter.saveDocument(pendingDocument);
+							throw error;
+						}
+
+						const conflictResolution = compareDocumentsFreshness(
+							pendingDocument,
+							currentDocument,
+						);
+						if (conflictResolution > 0) {
+							continue;
+						}
+
+						await localAdapter.saveDocument(currentDocument);
+						await onRemoteDocument?.(currentDocument);
+						return;
+					}
+
+					await localAdapter.saveDocument(pendingDocument);
+					onCloudSyncError?.(error);
 					return;
 				}
-
-				await localAdapter.saveDocument(document);
-				if (error instanceof CanvasCloudConflictError) {
-					throw error;
-				}
-				onCloudSyncError?.(error);
 			}
+
+			await localAdapter.saveDocument(pendingDocument);
+			onCloudSyncError?.(
+				new Error("Cloud conflict resolution exhausted retry budget."),
+			);
 		},
 	};
 }
@@ -382,4 +415,44 @@ function parseCloudConflictPayload(value: unknown): {
 		currentVersion: normalizedVersion,
 		currentDocument: currentDocument ?? null,
 	};
+}
+
+async function resolveCloudConflictDocument(
+	conflictError: CanvasCloudConflictError,
+	cloudAdapter: CanvasDocumentPersistenceAdapter,
+	onCloudSyncError: ((error: unknown) => void) | undefined,
+): Promise<CanvasDocumentV1 | null> {
+	if (conflictError.currentDocument) {
+		return conflictError.currentDocument;
+	}
+
+	try {
+		return await cloudAdapter.loadDocument();
+	} catch (error) {
+		onCloudSyncError?.(error);
+		return null;
+	}
+}
+
+function compareDocumentsFreshness(
+	localDocument: CanvasDocumentV1,
+	remoteDocument: CanvasDocumentV1,
+): number {
+	const localTimestamp = Date.parse(localDocument.metadata.updatedAt);
+	const remoteTimestamp = Date.parse(remoteDocument.metadata.updatedAt);
+	const localTimestampFinite = Number.isFinite(localTimestamp);
+	const remoteTimestampFinite = Number.isFinite(remoteTimestamp);
+	if (localTimestampFinite && remoteTimestampFinite && localTimestamp !== remoteTimestamp) {
+		return localTimestamp - remoteTimestamp;
+	}
+	if (localTimestampFinite !== remoteTimestampFinite) {
+		return localTimestampFinite ? 1 : -1;
+	}
+
+	const localSerialized = serializeCanvasDocument(localDocument);
+	const remoteSerialized = serializeCanvasDocument(remoteDocument);
+	if (localSerialized === remoteSerialized) {
+		return 0;
+	}
+	return localSerialized > remoteSerialized ? 1 : -1;
 }

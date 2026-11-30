@@ -183,6 +183,54 @@ describe("createAuthAwareCanvasDocumentPersistenceAdapter", () => {
 		expect(localSave).toHaveBeenCalledTimes(1);
 		expect(onCloudSyncError).toHaveBeenCalledTimes(1);
 	});
+
+	it("retries cloud save after conflict when local document is deterministically newer", async () => {
+		const localDocument = createDocument("Local newer", "2026-01-01T00:00:10.000Z");
+		const remoteOlderDocument = createDocument("Remote older", "2026-01-01T00:00:05.000Z");
+		const localSave = vi.fn(async () => {});
+		const cloudSave = vi
+			.fn(async () => {})
+			.mockRejectedValueOnce(new CanvasCloudConflictError(2, remoteOlderDocument))
+			.mockResolvedValueOnce(undefined);
+		const onRemoteDocument = vi.fn();
+		const adapter = createAuthAwareCanvasDocumentPersistenceAdapter({
+			localAdapter: { loadDocument: async () => null, saveDocument: localSave },
+			cloudAdapter: { loadDocument: async () => remoteOlderDocument, saveDocument: cloudSave },
+			sessionClient: createSessionClient(true),
+			onRemoteDocument,
+		});
+
+		await adapter.saveDocument(localDocument);
+
+		expect(cloudSave).toHaveBeenCalledTimes(2);
+		expect(localSave).toHaveBeenCalledTimes(1);
+		expect(localSave).toHaveBeenCalledWith(localDocument);
+		expect(onRemoteDocument).toHaveBeenCalledTimes(0);
+	});
+
+	it("applies remote conflict snapshot when remote document is newer", async () => {
+		const localDocument = createDocument("Local older", "2026-01-01T00:00:01.000Z");
+		const remoteNewerDocument = createDocument("Remote newer", "2026-01-01T00:00:08.000Z");
+		const localSave = vi.fn(async () => {});
+		const cloudSave = vi.fn(async () => {
+			throw new CanvasCloudConflictError(3, remoteNewerDocument);
+		});
+		const onRemoteDocument = vi.fn(async () => {});
+		const adapter = createAuthAwareCanvasDocumentPersistenceAdapter({
+			localAdapter: { loadDocument: async () => null, saveDocument: localSave },
+			cloudAdapter: { loadDocument: async () => remoteNewerDocument, saveDocument: cloudSave },
+			sessionClient: createSessionClient(true),
+			onRemoteDocument,
+		});
+
+		await adapter.saveDocument(localDocument);
+
+		expect(cloudSave).toHaveBeenCalledTimes(1);
+		expect(localSave).toHaveBeenCalledTimes(1);
+		expect(localSave).toHaveBeenCalledWith(remoteNewerDocument);
+		expect(onRemoteDocument).toHaveBeenCalledTimes(1);
+		expect(onRemoteDocument).toHaveBeenCalledWith(remoteNewerDocument);
+	});
 });
 
 function createDocument(title: string, updatedAt: string): CanvasDocumentV1 {

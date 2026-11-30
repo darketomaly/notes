@@ -73,6 +73,7 @@ import {
 	type EditableRenameTarget,
 } from "./canvas/keyboard-shortcuts";
 import { createCanvasAutosaveController } from "./canvas/autosave";
+import { createCanvasCloudConflictApplyController } from "./canvas/cloud-conflict-apply";
 import { createAuthAwareCanvasDocumentPersistenceAdapter } from "./canvas/cloud-persistence";
 import { createItemActions } from "./canvas/item-actions";
 import { createCanvasStateController } from "./canvas/state";
@@ -277,18 +278,8 @@ export function initCanvas(): void {
 			refreshOrganizerInsertGuide();
 		},
 	});
-	const persistenceAdapter = createAuthAwareCanvasDocumentPersistenceAdapter({
-		onCloudSyncError: (error) => {
-			console.error("Failed to sync canvas document with cloud persistence.", error);
-		},
-	});
-	const autosaveController = createCanvasAutosaveController({
-		persistenceAdapter,
-		onSaveError: (error) => {
-			console.error("Failed to save canvas document snapshot.", error);
-		},
-	});
 	let isApplyingRemoteDocument = false;
+	let autosaveController: ReturnType<typeof createCanvasAutosaveController> | null = null;
 	let tabSyncController: ReturnType<typeof createCanvasTabSyncController> | null = null;
 	const canvasState = createCanvasStateController({
 		selectedItemIds,
@@ -300,20 +291,43 @@ export function initCanvas(): void {
 			if (change.reason === "document-apply" || isApplyingRemoteDocument) {
 				return;
 			}
-			autosaveController.enqueueChange(change);
+			autosaveController?.enqueueChange(change);
 			tabSyncController?.publishChange(change);
+		},
+	});
+	const applyRemoteDocument = (document: Parameters<typeof canvasState.applyDocumentSnapshot>[0]): void => {
+		isApplyingRemoteDocument = true;
+		try {
+			canvasState.applyDocumentSnapshot(document);
+		} finally {
+			isApplyingRemoteDocument = false;
+		}
+		renderBoard();
+	};
+	const cloudConflictApplyController = createCanvasCloudConflictApplyController({
+		shouldDeferApply: () => hasActiveInlineEditor(),
+		applyDocument: (document) => {
+			applyRemoteDocument(document);
+		},
+	});
+	const persistenceAdapter = createAuthAwareCanvasDocumentPersistenceAdapter({
+		onCloudSyncError: (error) => {
+			console.error("Failed to sync canvas document with cloud persistence.", error);
+		},
+		onRemoteDocument: async (document) => {
+			cloudConflictApplyController.queueRemoteDocument(document);
+		},
+	});
+	autosaveController = createCanvasAutosaveController({
+		persistenceAdapter,
+		onSaveError: (error) => {
+			console.error("Failed to save canvas document snapshot.", error);
 		},
 	});
 	tabSyncController = createCanvasTabSyncController({
 		shouldDeferRemoteDocumentApply: () => hasActiveInlineEditor(),
 		onRemoteDocument: (document) => {
-			isApplyingRemoteDocument = true;
-			try {
-				canvasState.applyDocumentSnapshot(document);
-			} finally {
-				isApplyingRemoteDocument = false;
-			}
-			renderBoard();
+			applyRemoteDocument(document);
 		},
 		onSyncError: (error) => {
 			console.error("Failed to sync canvas document across tabs.", error);
@@ -405,15 +419,16 @@ export function initCanvas(): void {
 	}
 
 	function flushDeferredRemoteDocumentIfIdle(): void {
-		if (!tabSyncController || !tabSyncController.hasDeferredRemoteDocument()) {
-			return;
-		}
 		if (hasActiveInlineEditor()) {
 			return;
 		}
-		const applied = tabSyncController.flushDeferredRemoteDocument();
-		if (applied) {
-			renderBoard();
+
+		if (tabSyncController?.hasDeferredRemoteDocument()) {
+			tabSyncController.flushDeferredRemoteDocument();
+		}
+
+		if (cloudConflictApplyController.hasDeferredRemoteDocument()) {
+			cloudConflictApplyController.flushDeferredRemoteDocumentIfIdle();
 		}
 	}
 

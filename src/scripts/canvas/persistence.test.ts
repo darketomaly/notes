@@ -186,4 +186,43 @@ describe("createLocalCanvasDocumentPersistenceAdapter", () => {
 
 		await expect(persistenceAdapter.loadDocument()).resolves.toBeNull();
 	});
+
+	it("falls back to in-memory storage when localStorage access is blocked", async () => {
+		const originalLocalStorageDescriptor = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+		Object.defineProperty(globalThis, "localStorage", {
+			configurable: true,
+			get: () => {
+				throw new Error("localStorage unavailable");
+			},
+		});
+
+		try {
+			const persistenceAdapter = createLocalCanvasDocumentPersistenceAdapter();
+			const documentToPersist = {
+				version: CANVAS_DOCUMENT_VERSION,
+				rootBoard: {
+					id: "root",
+					title: "Home",
+					items: [],
+					connections: [],
+				},
+				boardPathIds: ["root"],
+				selectedItemIds: [],
+				metadata: {
+					ownerId: null,
+					workspaceId: null,
+					updatedAt: "2026-01-01T00:00:00.000Z",
+				},
+			};
+
+			await persistenceAdapter.saveDocument(documentToPersist);
+			await expect(persistenceAdapter.loadDocument()).resolves.toEqual(documentToPersist);
+		} finally {
+			if (originalLocalStorageDescriptor) {
+				Object.defineProperty(globalThis, "localStorage", originalLocalStorageDescriptor);
+			} else {
+				delete (globalThis as { localStorage?: unknown }).localStorage;
+			}
+		}
+	});
 });

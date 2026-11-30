@@ -7,8 +7,10 @@ Visual note-making canvas app for `notes.darketomaly.com`, with local persistenc
 - **Auth issuer:** `framework-site` (`darketomaly.com`) creates the shared session cookie.
 - **Cloud storage API:** `framework-backend` (`api.darketomaly.com`) stores and versions per-user note documents.
 - **Client behavior (`notes`):**
-  - logged out: local-only persistence
-  - logged in: cloud as source of truth, local snapshot as fallback cache
+  - logged out: guest-local persistence (`localStorage`) only
+  - logged in: cloud as source of truth, per-account local mirror as fallback cache
+  - auth switching: guest-local notes remain isolated from account cloud/mirror notes
+  - restricted embeds: if `localStorage` access is blocked, client falls back to in-memory cache for the page session
   - tab sync: same-origin BroadcastChannel/storage-event replication
 
 ## Commands
@@ -48,7 +50,7 @@ Visual note-making canvas app for `notes.darketomaly.com`, with local persistenc
 2. **Login switch to cloud document:** log in, confirm cloud document loads (or first local bootstrap uploads).
 3. **Two-tab live sync:** edit in tab A, verify tab B updates without reload.
 4. **Second device consistency:** log in on another device/browser, verify same notes load.
-5. **Logout behavior:** log out and confirm app returns to local-only behavior.
+5. **Logout behavior:** log out and confirm guest-local notes dataset is restored (not overwritten by account cloud cache).
 
 ### 4) Observability checklist
 

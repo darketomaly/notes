@@ -20,6 +20,7 @@ export interface CreateLocalCanvasDocumentPersistenceAdapterOptions {
 }
 
 export const DEFAULT_LOCAL_CANVAS_DOCUMENT_STORAGE_KEY = "notes.canvas.document";
+const inMemoryFallbackStorage = createInMemoryCanvasDocumentStorage();
 
 export function createLocalCanvasDocumentPersistenceAdapter({
 	storage,
@@ -48,14 +49,16 @@ function resolveCanvasDocumentStorage(
 		return storage;
 	}
 
-	const globalStorageCandidate = (globalThis as { localStorage?: unknown }).localStorage;
-	if (!isCanvasDocumentStorage(globalStorageCandidate)) {
-		throw new Error(
-			"Canvas local persistence requires a Storage-compatible localStorage implementation.",
-		);
+	try {
+		const globalStorageCandidate = (globalThis as { localStorage?: unknown }).localStorage;
+		if (isCanvasDocumentStorage(globalStorageCandidate)) {
+			return globalStorageCandidate;
+		}
+	} catch {
+		// Some browsers can deny localStorage access in embedded/privacy contexts.
 	}
 
-	return globalStorageCandidate;
+	return inMemoryFallbackStorage;
 }
 
 function isCanvasDocumentStorage(value: unknown): value is CanvasDocumentStorage {
@@ -67,4 +70,14 @@ function isCanvasDocumentStorage(value: unknown): value is CanvasDocumentStorage
 		typeof (value as { getItem?: unknown }).getItem === "function" &&
 		typeof (value as { setItem?: unknown }).setItem === "function"
 	);
+}
+
+function createInMemoryCanvasDocumentStorage(): CanvasDocumentStorage {
+	const values = new Map<string, string>();
+	return {
+		getItem: (key) => values.get(key) ?? null,
+		setItem: (key, value) => {
+			values.set(key, value);
+		},
+	};
 }

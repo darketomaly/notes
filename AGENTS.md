@@ -43,7 +43,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - `src/scripts/canvas/autosave.ts`
   - Debounced autosave coordinator that consumes state-boundary change events and persists the newest snapshot with revision/timestamp race guards.
 - `src/scripts/canvas/persistence.ts`
-  - Persistence adapter contract (`loadDocument`/`saveDocument`) plus localStorage implementation that always round-trips through document parse/migration/normalization helpers.
+  - Persistence adapter contract (`loadDocument`/`saveDocument`) plus localStorage implementation that always round-trips through document parse/migration/normalization helpers, with in-memory fallback when localStorage access is blocked.
 - `src/scripts/canvas/cloud-persistence.ts`
   - Cloud session probe + cloud document persistence adapter (`api.darketomaly.com`) and auth-aware composite adapter that routes between cloud and local cache.
 - `src/scripts/canvas/cloud-conflict-apply.ts`
@@ -138,7 +138,9 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 ### Persistence
 
 - Canvas local state is autosaved through the state boundary using a debounced queue, so frequent edits coalesce into fewer writes.
+- If browser/embed privacy restrictions block localStorage access, persistence gracefully falls back to in-memory storage for the active page session (no crash, but no durable local writes).
 - On startup, persistence now resolves auth state via backend session endpoint and hydrates from cloud when authenticated; otherwise it hydrates from local cache.
+- Guest-local notes are now stored in a dedicated local bucket that is isolated from authenticated cloud-cache mirrors, so logging in/out no longer overwrites the guest-local dataset.
 - When authenticated and cloud workspace is empty, startup now seeds cloud once from existing local cache so previously local-only notes are promoted to account storage without requiring a manual edit.
 - Cloud persistence failures fall back to local cached snapshots, so temporary network/backend issues do not block editing.
 - Cloud save conflicts (`409 version_conflict`) now resolve deterministically by comparing document freshness (`metadata.updatedAt`, then stable serialized tie-break); local-winner conflicts retry bounded cloud saves, server-winner conflicts queue/apply the server snapshot.
@@ -154,6 +156,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - The local adapter persists serialized documents and always loads through `parseCanvasDocument(...)`, so migration + normalization rules are consistently applied to stored payloads.
 - Cloud persistence uses `GET/PUT https://api.darketomaly.com/v1/notes/document` with optimistic base-version writes and `GET https://api.darketomaly.com/v1/auth/session` for credentialed auth-state routing.
 - Auth-aware persistence uses local storage as a cache/fallback layer while treating cloud snapshots as canonical when authenticated.
+- Auth-aware persistence now uses separate local buckets for guest-local notes vs authenticated per-account cloud cache mirrors.
 - Empty-cloud bootstrap uses local cache as the initial source of truth once per workspace, then continues with canonical cloud routing for authenticated sessions.
 - Cloud conflict server snapshots are routed through the same `applyDocumentSnapshot(...)` remote path and deferred while inline editors are active, then flushed once editing idles.
 - Canvas startup now attempts document hydration via the auth-aware persistence adapter and applies loaded documents through `canvasState.applyDocumentSnapshot(...)`.

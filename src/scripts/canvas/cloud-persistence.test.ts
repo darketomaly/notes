@@ -253,6 +253,43 @@ describe("createAuthAwareCanvasDocumentPersistenceAdapter", () => {
 		expect(onRemoteDocument).toHaveBeenCalledTimes(1);
 		expect(onRemoteDocument).toHaveBeenCalledWith(remoteNewerDocument);
 	});
+
+	it("keeps guest-local notes isolated from authenticated cloud cache across logout", async () => {
+		const guestDocument = createDocument("Guest local", "2026-01-01T00:00:00.000Z");
+		const cloudDocument = createDocument("Account cloud", "2026-01-01T00:00:05.000Z");
+		let isAuthenticated = true;
+
+		const guestLoad = vi.fn(async () => guestDocument);
+		const guestSave = vi.fn(async () => {});
+		const cloudCacheLoad = vi.fn(async () => null);
+		const cloudCacheSave = vi.fn(async () => {});
+		const cloudLoad = vi.fn(async () => cloudDocument);
+		const cloudSave = vi.fn(async () => {});
+		const adapter = createAuthAwareCanvasDocumentPersistenceAdapter({
+			guestLocalAdapter: { loadDocument: guestLoad, saveDocument: guestSave },
+			cloudCacheAdapter: {
+				loadDocument: cloudCacheLoad,
+				saveDocument: cloudCacheSave,
+			},
+			cloudAdapter: { loadDocument: cloudLoad, saveDocument: cloudSave },
+			sessionClient: {
+				getSession: async () => ({ authenticated: isAuthenticated, userId: "49377081" }),
+			},
+			authCacheMs: 0,
+		});
+
+		const loadedCloud = await adapter.loadDocument();
+		await adapter.saveDocument(createDocument("Account edit", "2026-01-01T00:00:06.000Z"));
+
+		isAuthenticated = false;
+		const loadedGuest = await adapter.loadDocument();
+
+		expect(loadedCloud).toEqual(cloudDocument);
+		expect(loadedGuest).toEqual(guestDocument);
+		expect(guestSave).toHaveBeenCalledTimes(0);
+		expect(cloudCacheLoad).toHaveBeenCalledTimes(0);
+		expect(cloudCacheSave).toHaveBeenCalledTimes(2);
+	});
 });
 
 function createDocument(title: string, updatedAt: string): CanvasDocumentV1 {

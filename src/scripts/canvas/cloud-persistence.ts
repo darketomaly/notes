@@ -5,11 +5,13 @@ import {
 } from "./document";
 import {
 	createLocalCanvasDocumentPersistenceAdapter,
+	DEFAULT_LOCAL_CANVAS_DOCUMENT_STORAGE_KEY,
 	type CanvasDocumentPersistenceAdapter,
 } from "./persistence";
 
 export interface CanvasCloudSession {
 	authenticated: boolean;
+	userId?: string | number | null;
 }
 
 export interface CanvasCloudSessionClient {
@@ -31,6 +33,8 @@ export interface CreateCanvasCloudDocumentPersistenceAdapterOptions {
 
 export interface CreateAuthAwareCanvasDocumentPersistenceAdapterOptions {
 	localAdapter?: CanvasDocumentPersistenceAdapter;
+	guestLocalAdapter?: CanvasDocumentPersistenceAdapter;
+	cloudCacheAdapter?: CanvasDocumentPersistenceAdapter;
 	cloudAdapter?: CanvasDocumentPersistenceAdapter;
 	sessionClient?: CanvasCloudSessionClient;
 	authCacheMs?: number;
@@ -53,6 +57,13 @@ const DEFAULT_SESSION_ENDPOINT_PATH = "/v1/auth/session";
 const DEFAULT_DOCUMENT_ENDPOINT_PATH = "/v1/notes/document";
 const DEFAULT_WORKSPACE_ID = "default";
 const DEFAULT_AUTH_CACHE_MS = 15_000;
+const DEFAULT_GUEST_LOCAL_STORAGE_KEY = "notes.canvas.document.guest";
+const DEFAULT_CLOUD_CACHE_STORAGE_KEY_PREFIX = "notes.canvas.document.account";
+
+interface ResolvedCloudSession {
+	authenticated: boolean;
+	userStorageKey: string | null;
+}
 
 export class CanvasCloudAuthError extends Error {
 	constructor(message = "Cloud session is not authenticated.") {
@@ -206,67 +217,95 @@ export function createCanvasCloudDocumentPersistenceAdapter({
 }
 
 export function createAuthAwareCanvasDocumentPersistenceAdapter({
-	localAdapter = createLocalCanvasDocumentPersistenceAdapter(),
+	localAdapter,
+	guestLocalAdapter,
+	cloudCacheAdapter,
 	cloudAdapter = createCanvasCloudDocumentPersistenceAdapter(),
 	sessionClient = createCanvasCloudSessionClient(),
 	authCacheMs = DEFAULT_AUTH_CACHE_MS,
 	onCloudSyncError,
 	onRemoteDocument,
 }: CreateAuthAwareCanvasDocumentPersistenceAdapterOptions = {}): CanvasDocumentPersistenceAdapter {
-	let cachedAuthenticated: boolean | null = null;
-	let cachedAuthTimestamp = 0;
+	const resolvedGuestLocalAdapter = resolveGuestLocalAdapter(
+		localAdapter,
+		guestLocalAdapter,
+	);
+	const resolveCloudCacheAdapter = createCloudCacheAdapterResolver(
+		localAdapter,
+		cloudCacheAdapter,
+	);
+	let cachedSession: ResolvedCloudSession | null = null;
+	let cachedSessionTimestamp = 0;
 
-	const resolveAuthenticatedState = async (): Promise<boolean> => {
+	const resolveSessionState = async (): Promise<ResolvedCloudSession> => {
 		const now = Date.now();
-		if (
-			cachedAuthenticated !== null &&
-			now - cachedAuthTimestamp < authCacheMs
-		) {
-			return cachedAuthenticated;
+		if (cachedSession && now - cachedSessionTimestamp < authCacheMs) {
+			return cachedSession;
 		}
 
 		try {
-			const session = await sessionClient.getSession();
-			cachedAuthenticated = session.authenticated;
-			cachedAuthTimestamp = now;
-			return cachedAuthenticated;
+			cachedSession = normalizeResolvedSession(await sessionClient.getSession());
+			cachedSessionTimestamp = now;
+			return cachedSession;
 		} catch (error) {
 			onCloudSyncError?.(error);
-			if (cachedAuthenticated !== null) {
-				return cachedAuthenticated;
+			if (cachedSession) {
+				return cachedSession;
 			}
-			cachedAuthenticated = false;
-			cachedAuthTimestamp = now;
-			return false;
+			cachedSession = {
+				authenticated: false,
+				userStorageKey: null,
+			};
+			cachedSessionTimestamp = now;
+			return cachedSession;
 		}
 	};
 
 	const setUnauthenticated = (): void => {
-		cachedAuthenticated = false;
-		cachedAuthTimestamp = Date.now();
+		cachedSession = {
+			authenticated: false,
+			userStorageKey: null,
+		};
+		cachedSessionTimestamp = Date.now();
 	};
 
 	return {
 		loadDocument: async () => {
-			const isAuthenticated = await resolveAuthenticatedState();
-			if (!isAuthenticated) {
-				return localAdapter.loadDocument();
+			const sessionState = await resolveSessionState();
+			if (!sessionState.authenticated) {
+				return resolvedGuestLocalAdapter.loadDocument();
 			}
+			const resolvedCloudCacheAdapter = resolveCloudCacheAdapter(sessionState);
 
 			try {
 				const cloudDocument = await cloudAdapter.loadDocument();
 				if (cloudDocument) {
-					await localAdapter.saveDocument(cloudDocument);
+					await resolvedCloudCacheAdapter.saveDocument(cloudDocument);
 					return cloudDocument;
 				}
 
-				const localDocument = await localAdapter.loadDocument();
-				if (!localDocument) {
+				const cloudCachedDocument = await resolvedCloudCacheAdapter.loadDocument();
+				if (cloudCachedDocument) {
+					try {
+						await cloudAdapter.saveDocument(cloudCachedDocument);
+					} catch (error) {
+						if (error instanceof CanvasCloudAuthError) {
+							setUnauthenticated();
+						} else {
+							onCloudSyncError?.(error);
+						}
+					}
+					return cloudCachedDocument;
+				}
+
+				const guestDocument = await resolvedGuestLocalAdapter.loadDocument();
+				if (!guestDocument) {
 					return null;
 				}
 
 				try {
-					await cloudAdapter.saveDocument(localDocument);
+					await cloudAdapter.saveDocument(guestDocument);
+					await resolvedCloudCacheAdapter.saveDocument(guestDocument);
 				} catch (error) {
 					if (error instanceof CanvasCloudAuthError) {
 						setUnauthenticated();
@@ -274,33 +313,38 @@ export function createAuthAwareCanvasDocumentPersistenceAdapter({
 						onCloudSyncError?.(error);
 					}
 				}
-				return localDocument;
+				return guestDocument;
 			} catch (error) {
 				if (error instanceof CanvasCloudAuthError) {
 					setUnauthenticated();
-					return localAdapter.loadDocument();
+					return resolvedGuestLocalAdapter.loadDocument();
 				}
 				onCloudSyncError?.(error);
-				return localAdapter.loadDocument();
+				const cloudCachedDocument = await resolvedCloudCacheAdapter.loadDocument();
+				if (cloudCachedDocument) {
+					return cloudCachedDocument;
+				}
+				return resolvedGuestLocalAdapter.loadDocument();
 			}
 		},
 		saveDocument: async (document) => {
-			const isAuthenticated = await resolveAuthenticatedState();
-			if (!isAuthenticated) {
-				await localAdapter.saveDocument(document);
+			const sessionState = await resolveSessionState();
+			if (!sessionState.authenticated) {
+				await resolvedGuestLocalAdapter.saveDocument(document);
 				return;
 			}
+			const resolvedCloudCacheAdapter = resolveCloudCacheAdapter(sessionState);
 
 			let pendingDocument: CanvasDocumentV1 = document;
 			for (let attempt = 0; attempt < 3; attempt += 1) {
 				try {
 					await cloudAdapter.saveDocument(pendingDocument);
-					await localAdapter.saveDocument(pendingDocument);
+					await resolvedCloudCacheAdapter.saveDocument(pendingDocument);
 					return;
 				} catch (error) {
 					if (error instanceof CanvasCloudAuthError) {
 						setUnauthenticated();
-						await localAdapter.saveDocument(pendingDocument);
+						await resolvedGuestLocalAdapter.saveDocument(pendingDocument);
 						return;
 					}
 
@@ -311,7 +355,7 @@ export function createAuthAwareCanvasDocumentPersistenceAdapter({
 							onCloudSyncError,
 						);
 						if (!currentDocument) {
-							await localAdapter.saveDocument(pendingDocument);
+							await resolvedCloudCacheAdapter.saveDocument(pendingDocument);
 							throw error;
 						}
 
@@ -323,23 +367,121 @@ export function createAuthAwareCanvasDocumentPersistenceAdapter({
 							continue;
 						}
 
-						await localAdapter.saveDocument(currentDocument);
+						await resolvedCloudCacheAdapter.saveDocument(currentDocument);
 						await onRemoteDocument?.(currentDocument);
 						return;
 					}
 
-					await localAdapter.saveDocument(pendingDocument);
+					await resolvedCloudCacheAdapter.saveDocument(pendingDocument);
 					onCloudSyncError?.(error);
 					return;
 				}
 			}
 
-			await localAdapter.saveDocument(pendingDocument);
+			await resolvedCloudCacheAdapter.saveDocument(pendingDocument);
 			onCloudSyncError?.(
 				new Error("Cloud conflict resolution exhausted retry budget."),
 			);
 		},
 	};
+}
+
+function resolveGuestLocalAdapter(
+	localAdapter: CanvasDocumentPersistenceAdapter | undefined,
+	guestLocalAdapter: CanvasDocumentPersistenceAdapter | undefined,
+): CanvasDocumentPersistenceAdapter {
+	if (guestLocalAdapter) {
+		return guestLocalAdapter;
+	}
+
+	if (localAdapter) {
+		return localAdapter;
+	}
+
+	const guestPrimaryAdapter = createLocalCanvasDocumentPersistenceAdapter({
+		storageKey: DEFAULT_GUEST_LOCAL_STORAGE_KEY,
+	});
+	const legacyGuestAdapter = createLocalCanvasDocumentPersistenceAdapter({
+		storageKey: DEFAULT_LOCAL_CANVAS_DOCUMENT_STORAGE_KEY,
+	});
+
+	return {
+		loadDocument: async () => {
+			const guestDocument = await guestPrimaryAdapter.loadDocument();
+			if (guestDocument) {
+				return guestDocument;
+			}
+
+			const legacyGuestDocument = await legacyGuestAdapter.loadDocument();
+			if (!legacyGuestDocument) {
+				return null;
+			}
+
+			await guestPrimaryAdapter.saveDocument(legacyGuestDocument);
+			return legacyGuestDocument;
+		},
+		saveDocument: async (document) => {
+			await guestPrimaryAdapter.saveDocument(document);
+		},
+	};
+}
+
+function createCloudCacheAdapterResolver(
+	localAdapter: CanvasDocumentPersistenceAdapter | undefined,
+	cloudCacheAdapter: CanvasDocumentPersistenceAdapter | undefined,
+): (session: ResolvedCloudSession) => CanvasDocumentPersistenceAdapter {
+	if (cloudCacheAdapter) {
+		return () => cloudCacheAdapter;
+	}
+	if (localAdapter) {
+		return () => localAdapter;
+	}
+
+	const cacheByUserStorageKey = new Map<string, CanvasDocumentPersistenceAdapter>();
+	return (session) => {
+		const userStorageKey = sanitizeStorageKeySegment(
+			session.userStorageKey ?? "anonymous",
+		);
+		const existingAdapter = cacheByUserStorageKey.get(userStorageKey);
+		if (existingAdapter) {
+			return existingAdapter;
+		}
+
+		const adapter = createLocalCanvasDocumentPersistenceAdapter({
+			storageKey: `${DEFAULT_CLOUD_CACHE_STORAGE_KEY_PREFIX}.${userStorageKey}`,
+		});
+		cacheByUserStorageKey.set(userStorageKey, adapter);
+		return adapter;
+	};
+}
+
+function normalizeResolvedSession(session: CanvasCloudSession): ResolvedCloudSession {
+	const authenticated = session.authenticated === true;
+	if (!authenticated) {
+		return { authenticated: false, userStorageKey: null };
+	}
+
+	const normalizedUserId = normalizeUserStorageKey(session.userId);
+	return {
+		authenticated: true,
+		userStorageKey: normalizedUserId,
+	};
+}
+
+function normalizeUserStorageKey(value: string | number | null | undefined): string | null {
+	if (typeof value === "number" && Number.isFinite(value)) {
+		return String(value);
+	}
+	if (typeof value !== "string") {
+		return null;
+	}
+
+	const trimmed = value.trim();
+	return trimmed.length > 0 ? trimmed : null;
+}
+
+function sanitizeStorageKeySegment(value: string): string {
+	return value.replace(/[^A-Za-z0-9._-]/g, "_");
 }
 
 function resolveCanvasFetch(fetchImpl: CanvasFetch | undefined): CanvasFetch {
@@ -373,8 +515,17 @@ function parseCloudSessionPayload(value: unknown): CanvasCloudSession {
 	}
 
 	const authenticated = (value as { authenticated?: unknown }).authenticated;
+	const rawUser = (value as { user?: unknown }).user;
+	let userId: string | number | null = null;
+	if (typeof rawUser === "object" && rawUser !== null) {
+		const rawUserId = (rawUser as { id?: unknown }).id;
+		if (typeof rawUserId === "string" || typeof rawUserId === "number") {
+			userId = rawUserId;
+		}
+	}
 	return {
 		authenticated: authenticated === true,
+		userId,
 	};
 }
 

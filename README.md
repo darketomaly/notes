@@ -10,6 +10,7 @@ Visual note-making canvas app for `notes.darketomaly.com`, with local persistenc
   - logged out: guest-local persistence (`localStorage`) only
   - logged in: cloud as source of truth, per-account local mirror as fallback cache
   - auth switching: guest-local notes remain isolated from account cloud/mirror notes
+  - runtime auth refresh: focus/visibility and periodic checks rehydrate the active canvas so login/logout changes apply without manual reload
   - restricted embeds: if `localStorage` access is blocked, client falls back to in-memory cache for the page session
   - tab sync: same-origin BroadcastChannel/storage-event replication
 
@@ -47,10 +48,10 @@ Visual note-making canvas app for `notes.darketomaly.com`, with local persistenc
 ### 3) Smoke test script
 
 1. **Logged-out local persistence:** create notes while logged out, refresh, confirm local restore.
-2. **Login switch to cloud document:** log in, confirm cloud document loads (or first local bootstrap uploads).
+2. **Login switch to cloud document:** log in, confirm cloud document loads (or first local bootstrap uploads) without requiring a manual page refresh.
 3. **Two-tab live sync:** edit in tab A, verify tab B updates without reload.
 4. **Second device consistency:** log in on another device/browser, verify same notes load.
-5. **Logout behavior:** log out and confirm guest-local notes dataset is restored (not overwritten by account cloud cache).
+5. **Logout behavior:** log out and confirm guest-local notes dataset is restored (not overwritten by account cloud cache), including when auth changes happened in another tab.
 
 ### 4) Observability checklist
 

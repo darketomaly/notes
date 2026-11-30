@@ -75,6 +75,7 @@ import {
 import { createCanvasAutosaveController } from "./canvas/autosave";
 import { createCanvasCloudConflictApplyController } from "./canvas/cloud-conflict-apply";
 import { createAuthAwareCanvasDocumentPersistenceAdapter } from "./canvas/cloud-persistence";
+import { serializeCanvasDocument } from "./canvas/document";
 import { createItemActions } from "./canvas/item-actions";
 import { createCanvasStateController } from "./canvas/state";
 import { createCanvasTabSyncController } from "./canvas/tab-sync";
@@ -129,6 +130,7 @@ interface DomRefs {
 
 const GROUP_FEED_ANIMATION_MS = 230;
 const GROUP_FEED_PUNCH_MS = 280;
+const AUTH_STATE_REFRESH_INTERVAL_MS = 5_000;
 
 export function initCanvas(): void {
 	const canvas = document.getElementById("canvas");
@@ -295,6 +297,7 @@ export function initCanvas(): void {
 			tabSyncController?.publishChange(change);
 		},
 	});
+	const initialDocumentSnapshot = canvasState.createDocumentSnapshot();
 	const applyRemoteDocument = (document: Parameters<typeof canvasState.applyDocumentSnapshot>[0]): void => {
 		isApplyingRemoteDocument = true;
 		try {
@@ -333,6 +336,9 @@ export function initCanvas(): void {
 			console.error("Failed to sync canvas document across tabs.", error);
 		},
 	});
+	let isHydratingPersistenceDocument = false;
+	let queuedPersistenceHydration = false;
+	let authStateRefreshIntervalHandle: ReturnType<typeof setInterval> | null = null;
 
 	const scrollbarsControls = createCanvasScrollbarsControls({
 		canvas: dom.canvas,
@@ -2856,22 +2862,77 @@ export function initCanvas(): void {
 	});
 	dom.canvas.addEventListener("focusout", () => {
 		scheduleDeferredRemoteFlushIfIdle();
+		schedulePersistenceHydration();
 	});
 	dom.canvas.addEventListener("pointerup", () => {
 		scheduleDeferredRemoteFlushIfIdle();
+		schedulePersistenceHydration();
+	});
+	window.addEventListener("focus", () => {
+		schedulePersistenceHydration();
+	});
+	window.addEventListener("pageshow", () => {
+		schedulePersistenceHydration();
+	});
+	document.addEventListener("visibilitychange", () => {
+		if (document.visibilityState !== "visible") {
+			return;
+		}
+		schedulePersistenceHydration();
+	});
+	authStateRefreshIntervalHandle = setInterval(() => {
+		if (document.visibilityState !== "visible") {
+			return;
+		}
+		schedulePersistenceHydration();
+	}, AUTH_STATE_REFRESH_INTERVAL_MS);
+	window.addEventListener("beforeunload", () => {
+		if (authStateRefreshIntervalHandle !== null) {
+			clearInterval(authStateRefreshIntervalHandle);
+			authStateRefreshIntervalHandle = null;
+		}
 	});
 
 	renderBoard();
-	void hydrateCanvasFromLocalPersistence().catch((error: unknown) => {
-		console.error("Failed to hydrate canvas document from local persistence.", error);
+	void hydrateCanvasFromPersistence().catch((error: unknown) => {
+		console.error("Failed to hydrate canvas document from persistence.", error);
 	});
 
-	async function hydrateCanvasFromLocalPersistence(): Promise<void> {
-		const persistedDocument = await persistenceAdapter.loadDocument();
-		if (!persistedDocument) {
+	function schedulePersistenceHydration(): void {
+		queueMicrotask(() => {
+			void hydrateCanvasFromPersistence().catch((error: unknown) => {
+				console.error("Failed to refresh canvas document from persistence.", error);
+			});
+		});
+	}
+
+	async function hydrateCanvasFromPersistence(): Promise<void> {
+		if (isHydratingPersistenceDocument) {
+			queuedPersistenceHydration = true;
 			return;
 		}
-		canvasState.applyDocumentSnapshot(persistedDocument);
-		renderBoard();
+
+		if (hasActiveInlineEditor()) {
+			return;
+		}
+
+		isHydratingPersistenceDocument = true;
+		try {
+			const persistedDocument = await persistenceAdapter.loadDocument();
+			const targetDocument = persistedDocument ?? initialDocumentSnapshot;
+			const currentDocument = canvasState.createDocumentSnapshot();
+			if (
+				serializeCanvasDocument(targetDocument) !==
+				serializeCanvasDocument(currentDocument)
+			) {
+				applyRemoteDocument(targetDocument);
+			}
+		} finally {
+			isHydratingPersistenceDocument = false;
+			if (queuedPersistenceHydration) {
+				queuedPersistenceHydration = false;
+				schedulePersistenceHydration();
+			}
+		}
 	}
 }

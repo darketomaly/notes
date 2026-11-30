@@ -139,6 +139,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 
 - Canvas local state is autosaved through the state boundary using a debounced queue, so frequent edits coalesce into fewer writes.
 - On startup, persistence now resolves auth state via backend session endpoint and hydrates from cloud when authenticated; otherwise it hydrates from local cache.
+- When authenticated and cloud workspace is empty, startup now seeds cloud once from existing local cache so previously local-only notes are promoted to account storage without requiring a manual edit.
 - Cloud persistence failures fall back to local cached snapshots, so temporary network/backend issues do not block editing.
 - Cloud save conflicts (`409 version_conflict`) now resolve deterministically by comparing document freshness (`metadata.updatedAt`, then stable serialized tie-break); local-winner conflicts retry bounded cloud saves, server-winner conflicts queue/apply the server snapshot.
 - Invalid persisted payloads fail closed (ignored load) while parseable-but-messy payloads are normalized through migration/normalization helpers before apply.
@@ -153,6 +154,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - The local adapter persists serialized documents and always loads through `parseCanvasDocument(...)`, so migration + normalization rules are consistently applied to stored payloads.
 - Cloud persistence uses `GET/PUT https://api.darketomaly.com/v1/notes/document` with optimistic base-version writes and `GET https://api.darketomaly.com/v1/auth/session` for credentialed auth-state routing.
 - Auth-aware persistence uses local storage as a cache/fallback layer while treating cloud snapshots as canonical when authenticated.
+- Empty-cloud bootstrap uses local cache as the initial source of truth once per workspace, then continues with canonical cloud routing for authenticated sessions.
 - Cloud conflict server snapshots are routed through the same `applyDocumentSnapshot(...)` remote path and deferred while inline editors are active, then flushed once editing idles.
 - Canvas startup now attempts document hydration via the auth-aware persistence adapter and applies loaded documents through `canvasState.applyDocumentSnapshot(...)`.
 - Hydration restores board path, current selection, metadata, and camera transform via the state boundary/camera controls (single canonical apply path).

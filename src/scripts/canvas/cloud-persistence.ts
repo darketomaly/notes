@@ -257,8 +257,24 @@ export function createAuthAwareCanvasDocumentPersistenceAdapter({
 				const cloudDocument = await cloudAdapter.loadDocument();
 				if (cloudDocument) {
 					await localAdapter.saveDocument(cloudDocument);
+					return cloudDocument;
 				}
-				return cloudDocument;
+
+				const localDocument = await localAdapter.loadDocument();
+				if (!localDocument) {
+					return null;
+				}
+
+				try {
+					await cloudAdapter.saveDocument(localDocument);
+				} catch (error) {
+					if (error instanceof CanvasCloudAuthError) {
+						setUnauthenticated();
+					} else {
+						onCloudSyncError?.(error);
+					}
+				}
+				return localDocument;
 			} catch (error) {
 				if (error instanceof CanvasCloudAuthError) {
 					setUnauthenticated();

@@ -162,6 +162,28 @@ describe("createAuthAwareCanvasDocumentPersistenceAdapter", () => {
 		expect(localSave).toHaveBeenCalledTimes(2);
 	});
 
+	it("bootstraps empty cloud from local cache when authenticated", async () => {
+		const localDocument = createDocument("Local cached", "2026-01-01T00:00:00.000Z");
+		const localLoad = vi.fn(async () => localDocument);
+		const localSave = vi.fn(async () => {});
+		const cloudLoad = vi.fn(async () => null);
+		const cloudSave = vi.fn(async () => {});
+		const adapter = createAuthAwareCanvasDocumentPersistenceAdapter({
+			localAdapter: { loadDocument: localLoad, saveDocument: localSave },
+			cloudAdapter: { loadDocument: cloudLoad, saveDocument: cloudSave },
+			sessionClient: createSessionClient(true),
+		});
+
+		const loaded = await adapter.loadDocument();
+
+		expect(loaded).toEqual(localDocument);
+		expect(cloudLoad).toHaveBeenCalledTimes(1);
+		expect(localLoad).toHaveBeenCalledTimes(1);
+		expect(cloudSave).toHaveBeenCalledTimes(1);
+		expect(cloudSave).toHaveBeenCalledWith(localDocument);
+		expect(localSave).toHaveBeenCalledTimes(0);
+	});
+
 	it("falls back to local cache save when cloud save fails temporarily", async () => {
 		const localSave = vi.fn(async () => {});
 		const cloudSave = vi.fn(async () => {

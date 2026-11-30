@@ -74,7 +74,11 @@ import {
 } from "./canvas/keyboard-shortcuts";
 import { createCanvasAutosaveController } from "./canvas/autosave";
 import { createCanvasCloudConflictApplyController } from "./canvas/cloud-conflict-apply";
-import { createAuthAwareCanvasDocumentPersistenceAdapter } from "./canvas/cloud-persistence";
+import {
+	createAuthAwareCanvasDocumentPersistenceAdapter,
+	createCanvasCloudSessionClient,
+	type CanvasCloudSession,
+} from "./canvas/cloud-persistence";
 import { serializeCanvasDocument } from "./canvas/document";
 import { createItemActions } from "./canvas/item-actions";
 import { createCanvasStateController } from "./canvas/state";
@@ -283,6 +287,7 @@ export function initCanvas(): void {
 	let isApplyingRemoteDocument = false;
 	let autosaveController: ReturnType<typeof createCanvasAutosaveController> | null = null;
 	let tabSyncController: ReturnType<typeof createCanvasTabSyncController> | null = null;
+	const sessionClient = createCanvasCloudSessionClient();
 	const canvasState = createCanvasStateController({
 		selectedItemIds,
 		getCameraState: () => cameraControls.getState(),
@@ -297,7 +302,6 @@ export function initCanvas(): void {
 			tabSyncController?.publishChange(change);
 		},
 	});
-	const initialDocumentSnapshot = canvasState.createDocumentSnapshot();
 	const applyRemoteDocument = (document: Parameters<typeof canvasState.applyDocumentSnapshot>[0]): void => {
 		isApplyingRemoteDocument = true;
 		try {
@@ -338,6 +342,9 @@ export function initCanvas(): void {
 	});
 	let isHydratingPersistenceDocument = false;
 	let queuedPersistenceHydration = false;
+	let isRefreshingAuthContext = false;
+	let queuedAuthContextRefresh = false;
+	let lastHydratedAuthContextKey: string | null = null;
 	let authStateRefreshIntervalHandle: ReturnType<typeof setInterval> | null = null;
 
 	const scrollbarsControls = createCanvasScrollbarsControls({
@@ -2862,29 +2869,27 @@ export function initCanvas(): void {
 	});
 	dom.canvas.addEventListener("focusout", () => {
 		scheduleDeferredRemoteFlushIfIdle();
-		schedulePersistenceHydration();
 	});
 	dom.canvas.addEventListener("pointerup", () => {
 		scheduleDeferredRemoteFlushIfIdle();
-		schedulePersistenceHydration();
 	});
 	window.addEventListener("focus", () => {
-		schedulePersistenceHydration();
+		scheduleAuthContextRefresh();
 	});
 	window.addEventListener("pageshow", () => {
-		schedulePersistenceHydration();
+		scheduleAuthContextRefresh();
 	});
 	document.addEventListener("visibilitychange", () => {
 		if (document.visibilityState !== "visible") {
 			return;
 		}
-		schedulePersistenceHydration();
+		scheduleAuthContextRefresh();
 	});
 	authStateRefreshIntervalHandle = setInterval(() => {
 		if (document.visibilityState !== "visible") {
 			return;
 		}
-		schedulePersistenceHydration();
+		scheduleAuthContextRefresh();
 	}, AUTH_STATE_REFRESH_INTERVAL_MS);
 	window.addEventListener("beforeunload", () => {
 		if (authStateRefreshIntervalHandle !== null) {
@@ -2894,16 +2899,51 @@ export function initCanvas(): void {
 	});
 
 	renderBoard();
-	void hydrateCanvasFromPersistence().catch((error: unknown) => {
+	void refreshAuthContextAndHydrate({ forceHydrate: true }).catch((error: unknown) => {
 		console.error("Failed to hydrate canvas document from persistence.", error);
 	});
 
-	function schedulePersistenceHydration(): void {
+	function scheduleAuthContextRefresh(): void {
 		queueMicrotask(() => {
-			void hydrateCanvasFromPersistence().catch((error: unknown) => {
-				console.error("Failed to refresh canvas document from persistence.", error);
-			});
+			void refreshAuthContextAndHydrate({ forceHydrate: false });
 		});
+	}
+
+	async function refreshAuthContextAndHydrate({
+		forceHydrate,
+	}: {
+		forceHydrate: boolean;
+	}): Promise<void> {
+		if (isRefreshingAuthContext) {
+			queuedAuthContextRefresh = true;
+			return;
+		}
+
+		isRefreshingAuthContext = true;
+		try {
+			const session = await sessionClient.getSession();
+			const nextAuthContextKey = getAuthContextKey(session);
+			const shouldHydrate =
+				forceHydrate ||
+				lastHydratedAuthContextKey === null ||
+				nextAuthContextKey !== lastHydratedAuthContextKey;
+
+			lastHydratedAuthContextKey = nextAuthContextKey;
+			if (shouldHydrate) {
+				await hydrateCanvasFromPersistence();
+			}
+		} catch (error) {
+			if (forceHydrate) {
+				await hydrateCanvasFromPersistence();
+			}
+			console.error("Failed to refresh notes auth context.", error);
+		} finally {
+			isRefreshingAuthContext = false;
+			if (queuedAuthContextRefresh) {
+				queuedAuthContextRefresh = false;
+				scheduleAuthContextRefresh();
+			}
+		}
 	}
 
 	async function hydrateCanvasFromPersistence(): Promise<void> {
@@ -2919,13 +2959,15 @@ export function initCanvas(): void {
 		isHydratingPersistenceDocument = true;
 		try {
 			const persistedDocument = await persistenceAdapter.loadDocument();
-			const targetDocument = persistedDocument ?? initialDocumentSnapshot;
+			if (!persistedDocument) {
+				return;
+			}
 			const currentDocument = canvasState.createDocumentSnapshot();
 			if (
-				serializeCanvasDocument(targetDocument) !==
+				serializeCanvasDocument(persistedDocument) !==
 				serializeCanvasDocument(currentDocument)
 			) {
-				applyRemoteDocument(targetDocument);
+				applyRemoteDocument(persistedDocument);
 			}
 		} finally {
 			isHydratingPersistenceDocument = false;
@@ -2934,5 +2976,24 @@ export function initCanvas(): void {
 				schedulePersistenceHydration();
 			}
 		}
+	}
+
+	function getAuthContextKey(session: CanvasCloudSession): string {
+		if (!session.authenticated) {
+			return "guest";
+		}
+
+		const userId = session.userId;
+		if (typeof userId === "number" && Number.isFinite(userId)) {
+			return `user:${String(userId)}`;
+		}
+		if (typeof userId === "string") {
+			const normalizedUserId = userId.trim();
+			if (normalizedUserId.length > 0) {
+				return `user:${normalizedUserId}`;
+			}
+		}
+
+		return "authenticated";
 	}
 }

@@ -10,7 +10,7 @@ Visual note-making canvas app for `notes.darketomaly.com`, with local persistenc
   - logged out: guest-local persistence (`localStorage`) only
   - logged in: cloud as source of truth, per-account local mirror as fallback cache
   - auth switching: guest-local notes remain isolated from account cloud/mirror notes
-  - runtime auth refresh: focus/visibility and periodic checks rehydrate the active canvas so login/logout changes apply without manual reload
+  - runtime auth refresh: focus/visibility and periodic checks detect auth-context changes and rehydrate only on context switch, so login/logout updates apply without manual reload or camera snapback
   - restricted embeds: if `localStorage` access is blocked, client falls back to in-memory cache for the page session
   - tab sync: same-origin BroadcastChannel/storage-event replication
 

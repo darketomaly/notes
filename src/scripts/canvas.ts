@@ -73,8 +73,8 @@ import {
 	type EditableRenameTarget,
 } from "./canvas/keyboard-shortcuts";
 import { createCanvasAutosaveController } from "./canvas/autosave";
+import { createAuthAwareCanvasDocumentPersistenceAdapter } from "./canvas/cloud-persistence";
 import { createItemActions } from "./canvas/item-actions";
-import { createLocalCanvasDocumentPersistenceAdapter } from "./canvas/persistence";
 import { createCanvasStateController } from "./canvas/state";
 import { createCanvasTabSyncController } from "./canvas/tab-sync";
 import { createTextToolbarController } from "./canvas/text-toolbar";
@@ -277,11 +277,15 @@ export function initCanvas(): void {
 			refreshOrganizerInsertGuide();
 		},
 	});
-	const persistenceAdapter = createLocalCanvasDocumentPersistenceAdapter();
+	const persistenceAdapter = createAuthAwareCanvasDocumentPersistenceAdapter({
+		onCloudSyncError: (error) => {
+			console.error("Failed to sync canvas document with cloud persistence.", error);
+		},
+	});
 	const autosaveController = createCanvasAutosaveController({
 		persistenceAdapter,
 		onSaveError: (error) => {
-			console.error("Failed to save canvas document to local persistence.", error);
+			console.error("Failed to save canvas document snapshot.", error);
 		},
 	});
 	let isApplyingRemoteDocument = false;

@@ -21,7 +21,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - `src/components/Canvas.astro`
   - Canvas shell and static UI elements (layers, toolbars, context menu, scrollbars).
 - `src/scripts/canvas.ts`
-  - Composition root: wires modules, board state, item rendering, top-level event plumbing, and startup local-document hydration.
+  - Composition root: wires modules, board state, item rendering, top-level event plumbing, and startup auth-aware document hydration.
 - `src/scripts/canvas/model.ts`
   - Shared types, constants, and core helpers.
 - `src/scripts/canvas/interactions/*`
@@ -44,6 +44,8 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
   - Debounced autosave coordinator that consumes state-boundary change events and persists the newest snapshot with revision/timestamp race guards.
 - `src/scripts/canvas/persistence.ts`
   - Persistence adapter contract (`loadDocument`/`saveDocument`) plus localStorage implementation that always round-trips through document parse/migration/normalization helpers.
+- `src/scripts/canvas/cloud-persistence.ts`
+  - Cloud session probe + cloud document persistence adapter (`api.darketomaly.com`) and auth-aware composite adapter that routes between cloud and local cache.
 - `src/scripts/canvas/tab-sync.ts`
   - Multi-tab sync coordinator (BroadcastChannel + storage-event fallback) that propagates local document snapshots and applies fresher remote snapshots with self/duplicate guards.
 - `src/scripts/canvas/state.ts`
@@ -134,7 +136,8 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 ### Persistence
 
 - Canvas local state is autosaved through the state boundary using a debounced queue, so frequent edits coalesce into fewer writes.
-- On startup, canvas attempts local hydration and applies loaded snapshots via `applyDocumentSnapshot`, restoring board path/selection/metadata/camera consistently.
+- On startup, persistence now resolves auth state via backend session endpoint and hydrates from cloud when authenticated; otherwise it hydrates from local cache.
+- Cloud persistence failures fall back to local cached snapshots, so temporary network/backend issues do not block editing.
 - Invalid persisted payloads fail closed (ignored load) while parseable-but-messy payloads are normalized through migration/normalization helpers before apply.
 - Open tabs now sync snapshots peer-to-peer (same-origin) so edits in one tab apply live in other tabs.
 
@@ -145,7 +148,9 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Document parsing now routes through explicit migration hooks before normalization, so future schema upgrades can add version-step migrations without touching UI modules.
 - Local persistence now has an async adapter boundary (`loadDocument`/`saveDocument`) with a localStorage-backed implementation in `src/scripts/canvas/persistence.ts`.
 - The local adapter persists serialized documents and always loads through `parseCanvasDocument(...)`, so migration + normalization rules are consistently applied to stored payloads.
-- Canvas startup now attempts local document hydration via the persistence adapter and applies loaded documents through `canvasState.applyDocumentSnapshot(...)`.
+- Cloud persistence uses `GET/PUT https://api.darketomaly.com/v1/notes/document` with optimistic base-version writes and `GET https://api.darketomaly.com/v1/auth/session` for credentialed auth-state routing.
+- Auth-aware persistence uses local storage as a cache/fallback layer while treating cloud snapshots as canonical when authenticated.
+- Canvas startup now attempts document hydration via the auth-aware persistence adapter and applies loaded documents through `canvasState.applyDocumentSnapshot(...)`.
 - Hydration restores board path, current selection, metadata, and camera transform via the state boundary/camera controls (single canonical apply path).
 - Autosave now subscribes to `createCanvasStateController` change events (`onDidChange`) and writes through a debounced persistence queue.
 - Autosave race handling keeps only the newest pending change and compares revision first, then `metadata.updatedAt`, so stale queued/in-flight writes do not win over newer snapshots.

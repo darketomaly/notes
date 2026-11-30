@@ -1,0 +1,211 @@
+import { describe, expect, it, vi } from "vitest";
+import { CANVAS_DOCUMENT_VERSION, type CanvasDocumentV1 } from "./document";
+import {
+	CanvasCloudConflictError,
+	createAuthAwareCanvasDocumentPersistenceAdapter,
+	createCanvasCloudDocumentPersistenceAdapter,
+	createCanvasCloudSessionClient,
+	type CanvasCloudSessionClient,
+} from "./cloud-persistence";
+
+describe("createCanvasCloudSessionClient", () => {
+	it("reads authenticated session payload from backend endpoint", async () => {
+		const fetchImpl = vi.fn(async () =>
+			new Response(JSON.stringify({ authenticated: true }), { status: 200 }),
+		);
+		const sessionClient = createCanvasCloudSessionClient({
+			apiBaseUrl: "https://api.test",
+			fetchImpl,
+		});
+
+		const session = await sessionClient.getSession();
+
+		expect(session.authenticated).toBe(true);
+		expect(fetchImpl).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe("createCanvasCloudDocumentPersistenceAdapter", () => {
+	it("loads cloud document and saves with returned version as baseVersion", async () => {
+		const document = createDocument("Cloud v1", "2026-01-01T00:00:00.000Z");
+		const requests: Array<{ url: string; method: string; body?: unknown }> = [];
+		const fetchImpl = vi.fn(
+			async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+				const requestUrl = String(input);
+				const requestMethod = init?.method ?? "GET";
+				let requestBody: unknown;
+				if (typeof init?.body === "string") {
+					requestBody = JSON.parse(init.body);
+				}
+				requests.push({ url: requestUrl, method: requestMethod, body: requestBody });
+
+				if (requestMethod === "GET") {
+					return new Response(
+						JSON.stringify({
+							workspaceId: "default",
+							version: 4,
+							updatedAt: "2026-01-01T00:00:00.000Z",
+							document,
+						}),
+						{ status: 200 },
+					);
+				}
+
+				return new Response(
+					JSON.stringify({
+						workspaceId: "default",
+						version: 5,
+						updatedAt: "2026-01-01T00:00:01.000Z",
+						document,
+					}),
+					{ status: 200 },
+				);
+			},
+		);
+		const cloudAdapter = createCanvasCloudDocumentPersistenceAdapter({
+			apiBaseUrl: "https://api.test",
+			fetchImpl,
+		});
+
+		const loadedDocument = await cloudAdapter.loadDocument();
+		await cloudAdapter.saveDocument(document);
+
+		expect(loadedDocument).toEqual(document);
+		expect(requests).toHaveLength(2);
+		expect(requests[0].url).toBe("https://api.test/v1/notes/document?workspaceId=default");
+		expect(requests[1].method).toBe("PUT");
+		expect((requests[1].body as { baseVersion: number }).baseVersion).toBe(4);
+	});
+
+	it("throws a conflict error with latest snapshot details on stale save", async () => {
+		const document = createDocument("Local", "2026-01-01T00:00:00.000Z");
+		const currentDocument = createDocument("Server", "2026-01-01T00:00:01.000Z");
+		const fetchImpl = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+			if ((init?.method ?? "GET") === "GET") {
+				return new Response(
+					JSON.stringify({
+						workspaceId: "default",
+						version: 1,
+						updatedAt: "2026-01-01T00:00:00.000Z",
+						document,
+					}),
+					{ status: 200 },
+				);
+			}
+
+			return new Response(
+				JSON.stringify({
+					error: "version_conflict",
+					current: {
+						workspaceId: "default",
+						version: 2,
+						updatedAt: "2026-01-01T00:00:01.000Z",
+						document: currentDocument,
+					},
+				}),
+				{ status: 409 },
+			);
+		});
+		const cloudAdapter = createCanvasCloudDocumentPersistenceAdapter({
+			apiBaseUrl: "https://api.test",
+			fetchImpl,
+		});
+
+		await cloudAdapter.loadDocument();
+
+		await expect(cloudAdapter.saveDocument(document)).rejects.toMatchObject({
+			name: "CanvasCloudConflictError",
+			currentVersion: 2,
+			currentDocument,
+		} satisfies Partial<CanvasCloudConflictError>);
+	});
+});
+
+describe("createAuthAwareCanvasDocumentPersistenceAdapter", () => {
+	it("routes load/save to local adapter when not authenticated", async () => {
+		const localLoad = vi.fn(async () => createDocument("Local", "2026-01-01T00:00:00.000Z"));
+		const localSave = vi.fn(async () => {});
+		const cloudLoad = vi.fn(async () => createDocument("Cloud", "2026-01-01T00:00:00.000Z"));
+		const cloudSave = vi.fn(async () => {});
+		const adapter = createAuthAwareCanvasDocumentPersistenceAdapter({
+			localAdapter: { loadDocument: localLoad, saveDocument: localSave },
+			cloudAdapter: { loadDocument: cloudLoad, saveDocument: cloudSave },
+			sessionClient: createSessionClient(false),
+		});
+
+		await adapter.loadDocument();
+		await adapter.saveDocument(createDocument("Write", "2026-01-01T00:00:00.000Z"));
+
+		expect(localLoad).toHaveBeenCalledTimes(1);
+		expect(localSave).toHaveBeenCalledTimes(1);
+		expect(cloudLoad).toHaveBeenCalledTimes(0);
+		expect(cloudSave).toHaveBeenCalledTimes(0);
+	});
+
+	it("routes to cloud when authenticated and refreshes local cache", async () => {
+		const cloudDocument = createDocument("Cloud", "2026-01-01T00:00:00.000Z");
+		const localSave = vi.fn(async () => {});
+		const cloudLoad = vi.fn(async () => cloudDocument);
+		const cloudSave = vi.fn(async () => {});
+		const adapter = createAuthAwareCanvasDocumentPersistenceAdapter({
+			localAdapter: { loadDocument: async () => null, saveDocument: localSave },
+			cloudAdapter: { loadDocument: cloudLoad, saveDocument: cloudSave },
+			sessionClient: createSessionClient(true),
+		});
+
+		const loaded = await adapter.loadDocument();
+		await adapter.saveDocument(createDocument("Write", "2026-01-01T00:00:02.000Z"));
+
+		expect(loaded).toEqual(cloudDocument);
+		expect(cloudLoad).toHaveBeenCalledTimes(1);
+		expect(cloudSave).toHaveBeenCalledTimes(1);
+		expect(localSave).toHaveBeenCalledTimes(2);
+	});
+
+	it("falls back to local cache save when cloud save fails temporarily", async () => {
+		const localSave = vi.fn(async () => {});
+		const cloudSave = vi.fn(async () => {
+			throw new Error("network timeout");
+		});
+		const onCloudSyncError = vi.fn();
+		const adapter = createAuthAwareCanvasDocumentPersistenceAdapter({
+			localAdapter: { loadDocument: async () => null, saveDocument: localSave },
+			cloudAdapter: { loadDocument: async () => null, saveDocument: cloudSave },
+			sessionClient: createSessionClient(true),
+			onCloudSyncError,
+		});
+
+		await expect(
+			adapter.saveDocument(createDocument("Write", "2026-01-01T00:00:03.000Z")),
+		).resolves.toBeUndefined();
+
+		expect(cloudSave).toHaveBeenCalledTimes(1);
+		expect(localSave).toHaveBeenCalledTimes(1);
+		expect(onCloudSyncError).toHaveBeenCalledTimes(1);
+	});
+});
+
+function createDocument(title: string, updatedAt: string): CanvasDocumentV1 {
+	return {
+		version: CANVAS_DOCUMENT_VERSION,
+		rootBoard: {
+			id: "root",
+			title,
+			items: [],
+			connections: [],
+		},
+		boardPathIds: ["root"],
+		selectedItemIds: [],
+		metadata: {
+			ownerId: null,
+			workspaceId: null,
+			updatedAt,
+		},
+	};
+}
+
+function createSessionClient(authenticated: boolean): CanvasCloudSessionClient {
+	return {
+		getSession: async () => ({ authenticated }),
+	};
+}

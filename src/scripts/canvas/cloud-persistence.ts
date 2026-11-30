@@ -40,6 +40,7 @@ export interface CreateAuthAwareCanvasDocumentPersistenceAdapterOptions {
 	authCacheMs?: number;
 	onCloudSyncError?: (error: unknown) => void;
 	onRemoteDocument?: (document: CanvasDocumentV1) => void | Promise<void>;
+	onDocumentLoaded?: (source: CanvasDocumentLoadSource) => void;
 }
 
 interface CloudDocumentEnvelope {
@@ -64,6 +65,8 @@ interface ResolvedCloudSession {
 	authenticated: boolean;
 	userStorageKey: string | null;
 }
+
+export type CanvasDocumentLoadSource = "local" | "cloud";
 
 export class CanvasCloudAuthError extends Error {
 	constructor(message = "Cloud session is not authenticated.") {
@@ -225,6 +228,7 @@ export function createAuthAwareCanvasDocumentPersistenceAdapter({
 	authCacheMs = DEFAULT_AUTH_CACHE_MS,
 	onCloudSyncError,
 	onRemoteDocument,
+	onDocumentLoaded,
 }: CreateAuthAwareCanvasDocumentPersistenceAdapterOptions = {}): CanvasDocumentPersistenceAdapter {
 	const resolvedGuestLocalAdapter = resolveGuestLocalAdapter(
 		localAdapter,
@@ -236,6 +240,11 @@ export function createAuthAwareCanvasDocumentPersistenceAdapter({
 	);
 	let cachedSession: ResolvedCloudSession | null = null;
 	let cachedSessionTimestamp = 0;
+	const knownEmptyCloudSessionKeys = new Set<string>();
+
+	const notifyDocumentLoaded = (source: CanvasDocumentLoadSource): void => {
+		onDocumentLoaded?.(source);
+	};
 
 	const resolveSessionState = async (): Promise<ResolvedCloudSession> => {
 		const now = Date.now();
@@ -273,58 +282,43 @@ export function createAuthAwareCanvasDocumentPersistenceAdapter({
 		loadDocument: async () => {
 			const sessionState = await resolveSessionState();
 			if (!sessionState.authenticated) {
-				return resolvedGuestLocalAdapter.loadDocument();
+				const guestDocument = await resolvedGuestLocalAdapter.loadDocument();
+				notifyDocumentLoaded("local");
+				return guestDocument;
 			}
 			const resolvedCloudCacheAdapter = resolveCloudCacheAdapter(sessionState);
+			const sessionStorageKey = resolveSessionStorageKey(sessionState);
 
 			try {
 				const cloudDocument = await cloudAdapter.loadDocument();
 				if (cloudDocument) {
+					knownEmptyCloudSessionKeys.delete(sessionStorageKey);
 					await resolvedCloudCacheAdapter.saveDocument(cloudDocument);
+					notifyDocumentLoaded("cloud");
 					return cloudDocument;
 				}
-
-				const cloudCachedDocument = await resolvedCloudCacheAdapter.loadDocument();
-				if (cloudCachedDocument) {
-					try {
-						await cloudAdapter.saveDocument(cloudCachedDocument);
-					} catch (error) {
-						if (error instanceof CanvasCloudAuthError) {
-							setUnauthenticated();
-						} else {
-							onCloudSyncError?.(error);
-						}
-					}
-					return cloudCachedDocument;
-				}
-
-				const guestDocument = await resolvedGuestLocalAdapter.loadDocument();
-				if (!guestDocument) {
-					return null;
-				}
-
-				try {
-					await cloudAdapter.saveDocument(guestDocument);
-					await resolvedCloudCacheAdapter.saveDocument(guestDocument);
-				} catch (error) {
-					if (error instanceof CanvasCloudAuthError) {
-						setUnauthenticated();
-					} else {
-						onCloudSyncError?.(error);
-					}
-				}
-				return guestDocument;
+				knownEmptyCloudSessionKeys.add(sessionStorageKey);
+				notifyDocumentLoaded("cloud");
+				return null;
 			} catch (error) {
 				if (error instanceof CanvasCloudAuthError) {
 					setUnauthenticated();
-					return resolvedGuestLocalAdapter.loadDocument();
+					const guestDocument = await resolvedGuestLocalAdapter.loadDocument();
+					notifyDocumentLoaded("local");
+					return guestDocument;
 				}
+
 				onCloudSyncError?.(error);
-				const cloudCachedDocument = await resolvedCloudCacheAdapter.loadDocument();
-				if (cloudCachedDocument) {
-					return cloudCachedDocument;
+				if (!knownEmptyCloudSessionKeys.has(sessionStorageKey)) {
+					const cloudCachedDocument = await resolvedCloudCacheAdapter.loadDocument();
+					if (cloudCachedDocument) {
+						notifyDocumentLoaded("local");
+						return cloudCachedDocument;
+					}
 				}
-				return resolvedGuestLocalAdapter.loadDocument();
+				const guestDocument = await resolvedGuestLocalAdapter.loadDocument();
+				notifyDocumentLoaded("local");
+				return guestDocument;
 			}
 		},
 		saveDocument: async (document) => {
@@ -334,11 +328,13 @@ export function createAuthAwareCanvasDocumentPersistenceAdapter({
 				return;
 			}
 			const resolvedCloudCacheAdapter = resolveCloudCacheAdapter(sessionState);
+			const sessionStorageKey = resolveSessionStorageKey(sessionState);
 
 			let pendingDocument: CanvasDocumentV1 = document;
 			for (let attempt = 0; attempt < 3; attempt += 1) {
 				try {
 					await cloudAdapter.saveDocument(pendingDocument);
+					knownEmptyCloudSessionKeys.delete(sessionStorageKey);
 					await resolvedCloudCacheAdapter.saveDocument(pendingDocument);
 					return;
 				} catch (error) {
@@ -453,6 +449,10 @@ function createCloudCacheAdapterResolver(
 		cacheByUserStorageKey.set(userStorageKey, adapter);
 		return adapter;
 	};
+}
+
+function resolveSessionStorageKey(session: ResolvedCloudSession): string {
+	return sanitizeStorageKeySegment(session.userStorageKey ?? "anonymous");
 }
 
 function normalizeResolvedSession(session: CanvasCloudSession): ResolvedCloudSession {

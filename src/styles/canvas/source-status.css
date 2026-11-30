@@ -1,0 +1,28 @@
+.canvas-source-status {
+	position: absolute;
+	top: 1rem;
+	right: 1rem;
+	z-index: 7;
+	padding: 0.38rem 0.62rem;
+	border: 1px solid #2d2f34;
+	border-radius: 0.52rem;
+	background: rgba(9, 10, 13, 0.72);
+	backdrop-filter: blur(8px);
+	color: #f3f6ff;
+	font-size: 0.8rem;
+	font-weight: 600;
+	line-height: 1.2;
+	letter-spacing: 0.015em;
+	opacity: 0;
+	transform: translateY(-6px);
+	transition:
+		opacity 220ms ease,
+		transform 220ms ease;
+	pointer-events: none;
+	user-select: none;
+}
+
+.canvas-source-status.is-visible {
+	opacity: 1;
+	transform: translateY(0);
+}

@@ -19,7 +19,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 ## Current architecture map
 
 - `src/components/Canvas.astro`
-  - Canvas shell and static UI elements (layers, toolbars, context menu, scrollbars).
+  - Canvas shell and static UI elements (layers, toolbars, context menu, scrollbars, persistence-source status HUD).
 - `src/scripts/canvas.ts`
   - Composition root: wires modules, board state, item rendering, top-level event plumbing, and startup auth-aware document hydration.
 - `src/scripts/canvas/model.ts`
@@ -45,7 +45,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - `src/scripts/canvas/persistence.ts`
   - Persistence adapter contract (`loadDocument`/`saveDocument`) plus localStorage implementation that always round-trips through document parse/migration/normalization helpers, with in-memory fallback when localStorage access is blocked.
 - `src/scripts/canvas/cloud-persistence.ts`
-  - Cloud session probe + cloud document persistence adapter (`api.darketomaly.com`) and auth-aware composite adapter that routes between cloud and local cache.
+  - Cloud session probe + cloud document persistence adapter (`api.darketomaly.com`) and auth-aware composite adapter with strict cloud authority when authenticated plus local fallback on auth/network failures.
 - `src/scripts/canvas/cloud-conflict-apply.ts`
   - Deferred remote-apply controller for cloud conflict snapshots so server-winner documents can be queued during active inline editing and flushed when idle.
 - `src/scripts/canvas/tab-sync.ts`
@@ -135,13 +135,17 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Indicator is updated from camera transforms (single source of truth: camera state).
 - Clicking the zoom indicator opens a context-style menu with **Reset to 100%**.
 
+### Persistence source HUD
+
+- Top-right source status pill briefly fades in/out to report current hydration source: **Loaded cloud notes** or **Loaded local notes**.
+
 ### Persistence
 
 - Canvas local state is autosaved through the state boundary using a debounced queue, so frequent edits coalesce into fewer writes.
 - If browser/embed privacy restrictions block localStorage access, persistence gracefully falls back to in-memory storage for the active page session (no crash, but no durable local writes).
 - On startup, persistence now resolves auth state via backend session endpoint and hydrates from cloud when authenticated; otherwise it hydrates from local cache.
 - Guest-local notes are now stored in a dedicated local bucket that is isolated from authenticated cloud-cache mirrors, so logging in/out no longer overwrites the guest-local dataset.
-- When authenticated and cloud workspace is empty, startup now seeds cloud once from existing local cache so previously local-only notes are promoted to account storage without requiring a manual edit.
+- Authenticated mode now treats cloud as strict source-of-truth; if cloud workspace is empty, the canvas starts empty rather than auto-bootstrapping from local cache.
 - Runtime auth/session changes (for example login/logout in another tab while notes stays open, including embedded iframe usage) now trigger periodic + focus/visibility auth-context checks; canvas re-hydration runs only when auth context actually changes, so camera pan/scroll state is not repeatedly reset.
 - Cloud persistence failures fall back to local cached snapshots, so temporary network/backend issues do not block editing.
 - Cloud save conflicts (`409 version_conflict`) now resolve deterministically by comparing document freshness (`metadata.updatedAt`, then stable serialized tie-break); local-winner conflicts retry bounded cloud saves, server-winner conflicts queue/apply the server snapshot.
@@ -156,9 +160,9 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Local persistence now has an async adapter boundary (`loadDocument`/`saveDocument`) with a localStorage-backed implementation in `src/scripts/canvas/persistence.ts`.
 - The local adapter persists serialized documents and always loads through `parseCanvasDocument(...)`, so migration + normalization rules are consistently applied to stored payloads.
 - Cloud persistence uses `GET/PUT https://api.darketomaly.com/v1/notes/document` with optimistic base-version writes and `GET https://api.darketomaly.com/v1/auth/session` for credentialed auth-state routing.
-- Auth-aware persistence uses local storage as a cache/fallback layer while treating cloud snapshots as canonical when authenticated.
+- Auth-aware persistence uses local storage as a fallback layer while treating cloud snapshots as canonical when authenticated.
 - Auth-aware persistence now uses separate local buckets for guest-local notes vs authenticated per-account cloud cache mirrors.
-- Empty-cloud bootstrap uses local cache as the initial source of truth once per workspace, then continues with canonical cloud routing for authenticated sessions.
+- Empty-cloud responses are preserved as empty in authenticated mode; local fallback is only used for auth/session/network failure paths.
 - Cloud conflict server snapshots are routed through the same `applyDocumentSnapshot(...)` remote path and deferred while inline editors are active, then flushed once editing idles.
 - Canvas startup now attempts document hydration via the auth-aware persistence adapter and applies loaded documents through `canvasState.applyDocumentSnapshot(...)`.
 - Hydration restores board path, current selection, metadata, and camera transform via the state boundary/camera controls (single canonical apply path).

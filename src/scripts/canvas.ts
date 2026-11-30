@@ -77,6 +77,7 @@ import { createCanvasCloudConflictApplyController } from "./canvas/cloud-conflic
 import {
 	createAuthAwareCanvasDocumentPersistenceAdapter,
 	createCanvasCloudSessionClient,
+	type CanvasDocumentLoadSource,
 	type CanvasCloudSession,
 } from "./canvas/cloud-persistence";
 import { serializeCanvasDocument } from "./canvas/document";
@@ -106,6 +107,7 @@ interface DomRefs {
 	horizontalScrollbar: HTMLElement;
 	horizontalScrollbarThumb: HTMLElement;
 	zoomIndicator: HTMLElement;
+	sourceStatus: HTMLElement;
 	zoomMenu: HTMLElement;
 	zoomResetAction: HTMLButtonElement;
 	contextMenu: HTMLElement;
@@ -135,6 +137,8 @@ interface DomRefs {
 const GROUP_FEED_ANIMATION_MS = 230;
 const GROUP_FEED_PUNCH_MS = 280;
 const AUTH_STATE_REFRESH_INTERVAL_MS = 5_000;
+const SESSION_UNAVAILABLE_CONTEXT_KEY = "session-unavailable";
+const SOURCE_STATUS_HIDE_DELAY_MS = 2_000;
 
 export function initCanvas(): void {
 	const canvas = document.getElementById("canvas");
@@ -144,6 +148,7 @@ export function initCanvas(): void {
 	const horizontalScrollbar = document.getElementById("canvas-horizontal-scrollbar");
 	const horizontalScrollbarThumb = document.getElementById("canvas-horizontal-scrollbar-thumb");
 	const zoomIndicator = document.getElementById("zoom-indicator");
+	const sourceStatus = document.getElementById("canvas-source-status");
 	const zoomMenu = document.getElementById("zoom-menu");
 	const zoomResetAction = document.getElementById("zoom-reset-action");
 	const contextMenu = document.getElementById("context-menu");
@@ -177,6 +182,7 @@ export function initCanvas(): void {
 		!(horizontalScrollbar instanceof HTMLElement) ||
 		!(horizontalScrollbarThumb instanceof HTMLElement) ||
 		!(zoomIndicator instanceof HTMLElement) ||
+		!(sourceStatus instanceof HTMLElement) ||
 		!(zoomMenu instanceof HTMLElement) ||
 		!(zoomResetAction instanceof HTMLButtonElement) ||
 		!(contextMenu instanceof HTMLElement) ||
@@ -218,6 +224,7 @@ export function initCanvas(): void {
 		horizontalScrollbar,
 		horizontalScrollbarThumb,
 		zoomIndicator,
+		sourceStatus,
 		zoomMenu,
 		zoomResetAction,
 		contextMenu,
@@ -287,6 +294,8 @@ export function initCanvas(): void {
 	let isApplyingRemoteDocument = false;
 	let autosaveController: ReturnType<typeof createCanvasAutosaveController> | null = null;
 	let tabSyncController: ReturnType<typeof createCanvasTabSyncController> | null = null;
+	let sourceStatusHideHandle: ReturnType<typeof setTimeout> | null = null;
+	let lastLoadedDocumentSource: CanvasDocumentLoadSource | null = null;
 	const sessionClient = createCanvasCloudSessionClient();
 	const canvasState = createCanvasStateController({
 		selectedItemIds,
@@ -323,6 +332,9 @@ export function initCanvas(): void {
 		},
 		onRemoteDocument: async (document) => {
 			cloudConflictApplyController.queueRemoteDocument(document);
+		},
+		onDocumentLoaded: (source) => {
+			showLoadedDocumentSourceStatus(source);
 		},
 	});
 	autosaveController = createCanvasAutosaveController({
@@ -449,6 +461,26 @@ export function initCanvas(): void {
 		queueMicrotask(() => {
 			flushDeferredRemoteDocumentIfIdle();
 		});
+	}
+
+	function showLoadedDocumentSourceStatus(source: CanvasDocumentLoadSource): void {
+		if (source === lastLoadedDocumentSource) {
+			return;
+		}
+		lastLoadedDocumentSource = source;
+
+		dom.sourceStatus.textContent =
+			source === "cloud" ? "Loaded cloud notes" : "Loaded local notes";
+		dom.sourceStatus.classList.remove("is-visible");
+		void dom.sourceStatus.offsetWidth;
+		dom.sourceStatus.classList.add("is-visible");
+
+		if (sourceStatusHideHandle !== null) {
+			clearTimeout(sourceStatusHideHandle);
+		}
+		sourceStatusHideHandle = setTimeout(() => {
+			dom.sourceStatus.classList.remove("is-visible");
+		}, SOURCE_STATUS_HIDE_DELAY_MS);
 	}
 
 	function applyCameraTransform(): void {
@@ -2896,6 +2928,10 @@ export function initCanvas(): void {
 			clearInterval(authStateRefreshIntervalHandle);
 			authStateRefreshIntervalHandle = null;
 		}
+		if (sourceStatusHideHandle !== null) {
+			clearTimeout(sourceStatusHideHandle);
+			sourceStatusHideHandle = null;
+		}
 	});
 
 	renderBoard();
@@ -2906,6 +2942,14 @@ export function initCanvas(): void {
 	function scheduleAuthContextRefresh(): void {
 		queueMicrotask(() => {
 			void refreshAuthContextAndHydrate({ forceHydrate: false });
+		});
+	}
+
+	function schedulePersistenceHydration(): void {
+		queueMicrotask(() => {
+			void hydrateCanvasFromPersistence().catch((error: unknown) => {
+				console.error("Failed to refresh canvas document from persistence.", error);
+			});
 		});
 	}
 
@@ -2933,7 +2977,11 @@ export function initCanvas(): void {
 				await hydrateCanvasFromPersistence();
 			}
 		} catch (error) {
-			if (forceHydrate) {
+			const shouldHydrate =
+				forceHydrate ||
+				lastHydratedAuthContextKey !== SESSION_UNAVAILABLE_CONTEXT_KEY;
+			lastHydratedAuthContextKey = SESSION_UNAVAILABLE_CONTEXT_KEY;
+			if (shouldHydrate) {
 				await hydrateCanvasFromPersistence();
 			}
 			console.error("Failed to refresh notes auth context.", error);

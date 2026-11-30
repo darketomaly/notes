@@ -162,26 +162,109 @@ describe("createAuthAwareCanvasDocumentPersistenceAdapter", () => {
 		expect(localSave).toHaveBeenCalledTimes(2);
 	});
 
-	it("bootstraps empty cloud from local cache when authenticated", async () => {
-		const localDocument = createDocument("Local cached", "2026-01-01T00:00:00.000Z");
-		const localLoad = vi.fn(async () => localDocument);
-		const localSave = vi.fn(async () => {});
+	it("keeps empty cloud as empty when authenticated (strict cloud source of truth)", async () => {
+		const guestLoad = vi.fn(async () => createDocument("Guest local", "2026-01-01T00:00:00.000Z"));
+		const guestSave = vi.fn(async () => {});
+		const cloudCacheLoad = vi.fn(async () =>
+			createDocument("Cloud cache", "2026-01-01T00:00:00.000Z"),
+		);
+		const cloudCacheSave = vi.fn(async () => {});
 		const cloudLoad = vi.fn(async () => null);
 		const cloudSave = vi.fn(async () => {});
+		const onDocumentLoaded = vi.fn();
 		const adapter = createAuthAwareCanvasDocumentPersistenceAdapter({
-			localAdapter: { loadDocument: localLoad, saveDocument: localSave },
+			guestLocalAdapter: { loadDocument: guestLoad, saveDocument: guestSave },
+			cloudCacheAdapter: {
+				loadDocument: cloudCacheLoad,
+				saveDocument: cloudCacheSave,
+			},
 			cloudAdapter: { loadDocument: cloudLoad, saveDocument: cloudSave },
 			sessionClient: createSessionClient(true),
+			onDocumentLoaded,
 		});
 
 		const loaded = await adapter.loadDocument();
 
-		expect(loaded).toEqual(localDocument);
+		expect(loaded).toBeNull();
 		expect(cloudLoad).toHaveBeenCalledTimes(1);
-		expect(localLoad).toHaveBeenCalledTimes(1);
-		expect(cloudSave).toHaveBeenCalledTimes(1);
-		expect(cloudSave).toHaveBeenCalledWith(localDocument);
-		expect(localSave).toHaveBeenCalledTimes(0);
+		expect(cloudSave).toHaveBeenCalledTimes(0);
+		expect(cloudCacheLoad).toHaveBeenCalledTimes(0);
+		expect(cloudCacheSave).toHaveBeenCalledTimes(0);
+		expect(guestLoad).toHaveBeenCalledTimes(0);
+		expect(guestSave).toHaveBeenCalledTimes(0);
+		expect(onDocumentLoaded).toHaveBeenCalledTimes(1);
+		expect(onDocumentLoaded).toHaveBeenCalledWith("cloud");
+	});
+
+	it("falls back to local load and reports local source when cloud load fails", async () => {
+		const cloudCachedDocument = createDocument("Cloud cache", "2026-01-01T00:00:02.000Z");
+		const guestDocument = createDocument("Guest local", "2026-01-01T00:00:01.000Z");
+		const cloudLoad = vi.fn(async () => {
+			throw new Error("network timeout");
+		});
+		const cloudCacheLoad = vi.fn(async () => cloudCachedDocument);
+		const onDocumentLoaded = vi.fn();
+		const onCloudSyncError = vi.fn();
+		const adapter = createAuthAwareCanvasDocumentPersistenceAdapter({
+			guestLocalAdapter: {
+				loadDocument: async () => guestDocument,
+				saveDocument: async () => {},
+			},
+			cloudCacheAdapter: {
+				loadDocument: cloudCacheLoad,
+				saveDocument: async () => {},
+			},
+			cloudAdapter: {
+				loadDocument: cloudLoad,
+				saveDocument: async () => {},
+			},
+			sessionClient: createSessionClient(true),
+			onDocumentLoaded,
+			onCloudSyncError,
+		});
+
+		const loaded = await adapter.loadDocument();
+
+		expect(loaded).toEqual(cloudCachedDocument);
+		expect(cloudLoad).toHaveBeenCalledTimes(1);
+		expect(cloudCacheLoad).toHaveBeenCalledTimes(1);
+		expect(onCloudSyncError).toHaveBeenCalledTimes(1);
+		expect(onDocumentLoaded).toHaveBeenCalledTimes(1);
+		expect(onDocumentLoaded).toHaveBeenCalledWith("local");
+	});
+
+	it("does not revive stale cloud cache after cloud was observed empty", async () => {
+		let cloudLoadCount = 0;
+		const cloudLoad = vi.fn(async () => {
+			cloudLoadCount += 1;
+			if (cloudLoadCount === 1) {
+				return null;
+			}
+			throw new Error("network timeout");
+		});
+		const cloudCacheLoad = vi.fn(async () =>
+			createDocument("Stale cache", "2026-01-01T00:00:00.000Z"),
+		);
+		const guestDocument = createDocument("Guest local", "2026-01-01T00:00:01.000Z");
+		const adapter = createAuthAwareCanvasDocumentPersistenceAdapter({
+			guestLocalAdapter: {
+				loadDocument: async () => guestDocument,
+				saveDocument: async () => {},
+			},
+			cloudCacheAdapter: {
+				loadDocument: cloudCacheLoad,
+				saveDocument: async () => {},
+			},
+			cloudAdapter: {
+				loadDocument: cloudLoad,
+				saveDocument: async () => {},
+			},
+			sessionClient: createSessionClient(true),
+		});
+
+		await expect(adapter.loadDocument()).resolves.toBeNull();
+		await expect(adapter.loadDocument()).resolves.toEqual(guestDocument);
+		expect(cloudCacheLoad).toHaveBeenCalledTimes(0);
 	});
 
 	it("falls back to local cache save when cloud save fails temporarily", async () => {

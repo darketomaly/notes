@@ -49,13 +49,14 @@ Visual note-making canvas app for `notes.darketomaly.com`, with local persistenc
 ### 2) Migration + deploy order
 
 1. Apply backend SQL migration: `src/Database/Migrations/20261130_notes_documents.sql`.
-2. Deploy `framework-backend`.
-3. Validate backend endpoints:
+2. Apply backend SQL migration: `src/Database/Migrations/20261201_notes_sharing_foundation.sql`.
+3. Deploy `framework-backend`.
+4. Validate backend endpoints:
    - `GET /v1/auth/session`
    - `GET /v1/notes/document`
    - `PUT /v1/notes/document`
-4. Deploy `framework-site` (shared auth cookie issuer).
-5. Deploy `notes`.
+5. Deploy `framework-site` (shared auth cookie issuer).
+6. Deploy `notes`.
 
 ### 3) Smoke test script
 

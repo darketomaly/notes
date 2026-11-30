@@ -1,51 +1,72 @@
-# Astro Starter Kit: Minimal
+# notes
 
-```sh
-npm create astro@latest -- --template minimal
-```
+Visual note-making canvas app for `notes.darketomaly.com`, with local persistence, cloud account sync, and multi-tab sync.
 
-> 🧑‍🚀 **Seasoned astronaut?** Delete this file. Have fun!
+## Cloud sync architecture
 
-## 🚀 Project Structure
+- **Auth issuer:** `framework-site` (`darketomaly.com`) creates the shared session cookie.
+- **Cloud storage API:** `framework-backend` (`api.darketomaly.com`) stores and versions per-user note documents.
+- **Client behavior (`notes`):**
+  - logged out: local-only persistence
+  - logged in: cloud as source of truth, local snapshot as fallback cache
+  - tab sync: same-origin BroadcastChannel/storage-event replication
 
-Inside of your Astro project, you'll see the following folders and files:
+## Commands
 
-```text
-/
-├── public/
-├── src/
-│   └── pages/
-│       └── index.astro
-└── package.json
-```
+| Command | Action |
+|---|---|
+| `npm install` | Install dependencies |
+| `npm run dev` | Start local dev server |
+| `npm run test` | Run Vitest suite |
+| `npm run build` | Build production bundle |
+| `npm run preview` | Preview latest build |
 
-Astro looks for `.astro` or `.md` files in the `src/pages/` directory. Each page is exposed as a route based on its file name.
+## Production rollout checklist (framework-site + framework-backend + notes)
 
-There's nothing special about `src/components/`, but that's where we like to put any Astro/React/Vue/Svelte/Preact components.
+### 1) Environment variables by repo
 
-Any static assets, like images, can be placed in the `public/` directory.
+| Repo | Required | Optional |
+|---|---|---|
+| `framework-site` | `AUTH_SESSION_SECRET`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | `GITHUB_OAUTH_REDIRECT_URI`, `AUTH_COOKIE_DOMAIN`, `AUTH_COOKIE_SECURE`, `AUTH_BASE_DOMAIN` |
+| `framework-backend` | `DATABASE_URL`, `AUTH_SESSION_SECRET` | `SESSION_COOKIE_NAME` (defaults to `darketomaly_session`) |
+| `notes` | none | none |
 
-## 🧞 Commands
+### 2) Migration + deploy order
 
-All commands are run from the root of the project, from a terminal:
+1. Apply backend SQL migration: `src/Database/Migrations/20261130_notes_documents.sql`.
+2. Deploy `framework-backend`.
+3. Validate backend endpoints:
+   - `GET /v1/auth/session`
+   - `GET /v1/notes/document`
+   - `PUT /v1/notes/document`
+4. Deploy `framework-site` (shared auth cookie issuer).
+5. Deploy `notes`.
 
-| Command                   | Action                                           |
-| :------------------------ | :----------------------------------------------- |
-| `npm install`             | Installs dependencies                            |
-| `npm run dev`             | Starts local dev server at `localhost:4321`      |
-| `npm run build`           | Build your production site to `./dist/`          |
-| `npm run preview`         | Preview your build locally, before deploying     |
-| `npm run astro ...`       | Run CLI commands like `astro add`, `astro check` |
-| `npm run astro -- --help` | Get help using the Astro CLI                     |
+### 3) Smoke test script
 
-## 🧭 Canvas behavior
+1. **Logged-out local persistence:** create notes while logged out, refresh, confirm local restore.
+2. **Login switch to cloud document:** log in, confirm cloud document loads (or first local bootstrap uploads).
+3. **Two-tab live sync:** edit in tab A, verify tab B updates without reload.
+4. **Second device consistency:** log in on another device/browser, verify same notes load.
+5. **Logout behavior:** log out and confirm app returns to local-only behavior.
 
-- The canvas hides scrollbars when there are no items.
-- Vertical and horizontal scrollbar cues appear only when canvas items are out of viewport bounds on that axis.
-- Scrollbar cues are draggable/clickable to pan on their axis.
-- As you pan farther from item bounds, scrollbar thumbs shrink to communicate distance/range.
-- While dragging a scrollbar thumb, its size stays fixed and recalculates after release.
+### 4) Observability checklist
 
-## 👀 Want to learn more?
+- **framework-site logs**
+  - OAuth callback failures
+  - `/api/auth/me` session parse/validation errors
+- **framework-backend logs**
+  - auth misconfiguration (`auth_not_configured`)
+  - unauthorized access spikes (`401`)
+  - storage failures (`storage_unavailable`)
+  - optimistic concurrency conflicts (`409 version_conflict`)
+- **notes client**
+  - browser-console cloud sync/save/load errors
+  - auth probe failures and fallback frequency
 
-Feel free to check [our documentation](https://docs.astro.build) or jump into our [Discord server](https://astro.build/chat).
+### 5) Rollback plan
+
+1. If backend sync is degraded, keep `framework-site` auth live and roll back `framework-backend` to last healthy release.
+2. If needed, roll back `notes` to previous build (local persistence continues to work).
+3. Keep session-secret compatibility (`AUTH_SESSION_SECRET`) unchanged during rollback.
+4. Re-run smoke test script after rollback confirmation.

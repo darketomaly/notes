@@ -92,6 +92,7 @@ import { createCanvasStateController } from "./canvas/state";
 import { createCanvasTabSyncController } from "./canvas/tab-sync";
 import { createTextToolbarController } from "./canvas/text-toolbar";
 import { createShareInviteControls } from "./canvas/share-invite-controls";
+import { createCanvasStatusPillController } from "./canvas/status-pill";
 
 interface ConnectionDraft {
 	fixedItemId: string;
@@ -152,7 +153,7 @@ const GROUP_FEED_ANIMATION_MS = 230;
 const GROUP_FEED_PUNCH_MS = 280;
 const AUTH_STATE_REFRESH_INTERVAL_MS = 5_000;
 const SESSION_UNAVAILABLE_CONTEXT_KEY = "session-unavailable";
-const SOURCE_STATUS_HIDE_DELAY_MS = 2_000;
+const STATUS_PILL_HIDE_DELAY_MS = 2_000;
 
 export function initCanvas(): void {
 	const canvas = document.getElementById("canvas");
@@ -329,7 +330,6 @@ export function initCanvas(): void {
 	let isApplyingRemoteDocument = false;
 	let autosaveController: ReturnType<typeof createCanvasAutosaveController> | null = null;
 	let tabSyncController: ReturnType<typeof createCanvasTabSyncController> | null = null;
-	let sourceStatusHideHandle: ReturnType<typeof setTimeout> | null = null;
 	let lastLoadedDocumentSource: CanvasDocumentLoadSource | null = null;
 	const sessionClient = createCanvasCloudSessionClient();
 	const permissionsController = createCanvasPermissionsController(
@@ -426,6 +426,10 @@ export function initCanvas(): void {
 		cameraControls,
 	});
 	zoomIndicatorControlsRef = zoomIndicatorControls;
+	const statusPillController = createCanvasStatusPillController({
+		element: dom.sourceStatus,
+		defaultHideAfterMs: STATUS_PILL_HIDE_DELAY_MS,
+	});
 	const shareInviteControls = createShareInviteControls({
 		shareToolbar: dom.shareToolbar,
 		inviteButton: dom.shareInviteButton,
@@ -434,14 +438,28 @@ export function initCanvas(): void {
 		inviteFeedback: dom.shareInviteFeedback,
 		inviteSubmitAction: dom.shareInviteSubmitAction,
 		inviteCancelAction: dom.shareInviteCancelAction,
-		onInviteSubmit: (invitees) => {
-			dom.canvas.dispatchEvent(
-				new CustomEvent("canvas-share-invite-submit", {
-					detail: {
-						invitees,
-					},
-				}),
-			);
+		onInviteSubmit: async (invitees) => {
+			try {
+				dom.canvas.dispatchEvent(
+					new CustomEvent("canvas-share-invite-submit", {
+						detail: {
+							invitees,
+						},
+					}),
+				);
+				statusPillController.show({
+					message: invitees.length === 1 ? "Invite sent." : "Invites sent.",
+					tone: "success",
+					icon: "check",
+				});
+			} catch (error) {
+				statusPillController.show({
+					message: "Invite failed. Please try again.",
+					tone: "error",
+					icon: "cross",
+				});
+				throw error;
+			}
 		},
 	});
 
@@ -543,19 +561,11 @@ export function initCanvas(): void {
 			return;
 		}
 		lastLoadedDocumentSource = source;
-
-		dom.sourceStatus.textContent =
-			source === "cloud" ? "Loaded cloud notes" : "Loaded local notes";
-		dom.sourceStatus.classList.remove("is-visible");
-		void dom.sourceStatus.offsetWidth;
-		dom.sourceStatus.classList.add("is-visible");
-
-		if (sourceStatusHideHandle !== null) {
-			clearTimeout(sourceStatusHideHandle);
-		}
-		sourceStatusHideHandle = setTimeout(() => {
-			dom.sourceStatus.classList.remove("is-visible");
-		}, SOURCE_STATUS_HIDE_DELAY_MS);
+		statusPillController.show({
+			message: source === "cloud" ? "Loaded cloud notes" : "Loaded local notes",
+			tone: "neutral",
+			icon: "none",
+		});
 	}
 
 	function applyCameraTransform(): void {
@@ -3238,10 +3248,7 @@ export function initCanvas(): void {
 			clearInterval(authStateRefreshIntervalHandle);
 			authStateRefreshIntervalHandle = null;
 		}
-		if (sourceStatusHideHandle !== null) {
-			clearTimeout(sourceStatusHideHandle);
-			sourceStatusHideHandle = null;
-		}
+		statusPillController.dispose();
 	});
 
 	renderBoard();

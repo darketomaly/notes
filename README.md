@@ -17,6 +17,7 @@ Visual note-making canvas app for `notes.darketomaly.com`, with local persistenc
 - Added a top-right share header with a circular **+** invite button and placeholder collaborator area.
 - Added an invite popover with comma-separated recipient input plus **Invite**/**Cancel** actions.
 - Invite parsing is client-side only for now (trim + empty filtering + case-insensitive dedupe), and submit emits an internal canvas event for future invitation API wiring.
+- Invite submit outcomes reuse the existing top-right status pill: success shows a green-check message and failures show a red-cross message.
 
 ## Realtime protocol foundation (pre-transport UX)
 
@@ -38,7 +39,7 @@ Visual note-making canvas app for `notes.darketomaly.com`, with local persistenc
   - auth switching: guest-local notes remain isolated from account cloud/mirror notes
   - scoped access hydration: cloud access/scope envelopes now flow into a board-aware permission gate that restricts mutations to editable scopes
   - runtime auth refresh: focus/visibility and periodic checks detect auth-context changes and rehydrate only on context switch, so login/logout updates apply without manual reload or camera snapback
-  - top-right source status pill animates in/out with `Loaded cloud notes` or `Loaded local notes`
+  - top-right status pill animates in/out with `Loaded cloud notes` / `Loaded local notes`, and is also reused for invite outcome messages
   - restricted embeds: if `localStorage` access is blocked, client falls back to in-memory cache for the page session
   - tab sync: same-origin BroadcastChannel/storage-event replication
 

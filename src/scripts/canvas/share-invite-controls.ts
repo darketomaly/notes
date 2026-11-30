@@ -6,7 +6,7 @@ interface CreateShareInviteControlsOptions {
 	inviteFeedback: HTMLElement;
 	inviteSubmitAction: HTMLButtonElement;
 	inviteCancelAction: HTMLButtonElement;
-	onInviteSubmit: (invitees: string[]) => void;
+	onInviteSubmit: (invitees: string[]) => void | Promise<void>;
 }
 
 interface ShareInviteControls {
@@ -40,6 +40,7 @@ export function createShareInviteControls({
 	onInviteSubmit,
 }: CreateShareInviteControlsOptions): ShareInviteControls {
 	let isOpen = false;
+	let isSubmitting = false;
 
 	const setFeedback = (message: string, isError: boolean): void => {
 		inviteFeedback.textContent = message;
@@ -52,7 +53,7 @@ export function createShareInviteControls({
 	};
 
 	const close = (): void => {
-		if (!isOpen) {
+		if (!isOpen || isSubmitting) {
 			return;
 		}
 		isOpen = false;
@@ -60,6 +61,14 @@ export function createShareInviteControls({
 		inviteButton.setAttribute("aria-expanded", "false");
 		inviteButton.classList.remove("is-active");
 		clearFeedback();
+	};
+
+	const setSubmittingState = (submitting: boolean): void => {
+		isSubmitting = submitting;
+		inviteInput.disabled = submitting;
+		inviteSubmitAction.disabled = submitting;
+		inviteCancelAction.disabled = submitting;
+		inviteButton.disabled = submitting;
 	};
 
 	const open = (): void => {
@@ -77,7 +86,10 @@ export function createShareInviteControls({
 		});
 	};
 
-	const submit = (): void => {
+	const submit = async (): Promise<void> => {
+		if (isSubmitting) {
+			return;
+		}
 		const invitees = parseInviteRecipients(inviteInput.value);
 		if (invitees.length === 0) {
 			setFeedback("Enter at least one invite recipient.", true);
@@ -87,9 +99,18 @@ export function createShareInviteControls({
 		}
 
 		clearFeedback();
-		onInviteSubmit(invitees);
-		inviteInput.value = "";
-		close();
+		setSubmittingState(true);
+		try {
+			await onInviteSubmit(invitees);
+			inviteInput.value = "";
+			setSubmittingState(false);
+			close();
+		} catch {
+			setSubmittingState(false);
+			setFeedback("Could not send invite. Try again.", true);
+			inviteInput.classList.add("is-invalid");
+			inviteInput.focus();
+		}
 	};
 
 	const isTargetInsideShareUi = (target: EventTarget | null): boolean => {
@@ -115,7 +136,7 @@ export function createShareInviteControls({
 
 	inviteSubmitAction.addEventListener("click", (event) => {
 		event.preventDefault();
-		submit();
+		void submit();
 	});
 
 	inviteInput.addEventListener("input", () => {
@@ -130,7 +151,7 @@ export function createShareInviteControls({
 		}
 		if (event.key === "Enter") {
 			event.preventDefault();
-			submit();
+			void submit();
 		}
 	});
 

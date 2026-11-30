@@ -67,6 +67,8 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
   - Rich-text bold toolbar behavior for note editing.
 - `src/scripts/canvas/share-invite-controls.ts`
   - Share header invite-button/popover controller (open/close interactions, comma-separated recipient parsing, and submit event emission for future backend wiring).
+- `src/scripts/canvas/status-pill.ts`
+  - Reusable top-right status pill controller (show/hide lifecycle, timed fade-out, and tone/icon variants used by both persistence-source and share-invite outcomes).
 - `src/scripts/canvas/keyboard-shortcuts.ts`
   - Keyboard bindings and routing.
 - `src/styles/canvas/*.css`
@@ -151,11 +153,13 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - A top-right share header now renders a circular **+ invite** button and reserved collaborator slot area for future avatar chips.
 - Clicking the invite button opens an anchored popover that prompts comma-separated invite recipients, with **Invite** and **Cancel** actions.
 - Invite input normalizes/filters comma-separated recipients client-side (trimmed, empty entries dropped, case-insensitive dedupe) and emits a canvas submit event for future API integration.
+- Invite submit outcomes now reuse the top-right status pill: successful submits show a green-check success message, while failed submits show a red-cross failure message.
 - Share toolbar/popover interactions block canvas hit-through and close on outside click/Escape to match existing canvas overlay behavior.
 
 ### Persistence source HUD
 
 - Top-right source status pill briefly fades in/out to report current hydration source: **Loaded cloud notes** or **Loaded local notes**.
+- The same status pill surface is now shared with invite outcome notifications, rather than duplicating toast/message UI.
 
 ### Realtime collaboration foundation (pre-UX transport)
 

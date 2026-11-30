@@ -3,6 +3,9 @@
 	top: 4.1rem;
 	right: 1rem;
 	z-index: 7;
+	display: inline-flex;
+	align-items: center;
+	gap: 0.42rem;
 	padding: 0.38rem 0.62rem;
 	border: 1px solid #2d2f34;
 	border-radius: 0.52rem;
@@ -20,6 +23,43 @@
 		transform 220ms ease;
 	pointer-events: none;
 	user-select: none;
+}
+
+.canvas-source-status::before {
+	content: "";
+	display: inline-block;
+	width: 0.86rem;
+	text-align: center;
+	font-size: 0.82rem;
+	line-height: 1;
+}
+
+.canvas-source-status:not([data-icon])::before,
+.canvas-source-status[data-icon="none"]::before {
+	width: 0;
+}
+
+.canvas-source-status:not([data-icon]),
+.canvas-source-status[data-icon="none"] {
+	gap: 0;
+}
+
+.canvas-source-status[data-icon="check"]::before {
+	content: "✓";
+	color: #5cd07e;
+}
+
+.canvas-source-status[data-icon="cross"]::before {
+	content: "✕";
+	color: #ef6f76;
+}
+
+.canvas-source-status[data-tone="success"] {
+	border-color: rgba(92, 208, 126, 0.5);
+}
+
+.canvas-source-status[data-tone="error"] {
+	border-color: rgba(239, 111, 118, 0.5);
 }
 
 .canvas-source-status.is-visible {

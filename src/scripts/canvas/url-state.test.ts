@@ -2,13 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
 	buildPublicBoardShareUrl,
 	buildUrlWithBoardId,
-	buildUrlWithPersistenceContext,
 	buildUrlWithPageTitle,
 	normalizeBoardId,
-	normalizeOwnerUserId,
-	normalizeWorkspaceId,
 	parseBoardIdFromUrl,
-	parsePersistenceContextFromUrl,
 } from "./url-state";
 
 describe("normalizeBoardId", () => {
@@ -36,30 +32,6 @@ describe("parseBoardIdFromUrl", () => {
 
 	it("returns null when board query is missing", () => {
 		expect(parseBoardIdFromUrl("https://notes.darketomaly.com/?foo=bar")).toBeNull();
-	});
-});
-
-describe("parsePersistenceContextFromUrl", () => {
-	it("reads workspace and owner context from query", () => {
-		expect(
-			parsePersistenceContextFromUrl(
-				"https://notes.darketomaly.com/?workspaceId=team&ownerUserId=42",
-			),
-		).toEqual({
-			workspaceId: "team",
-			ownerUserId: "42",
-		});
-	});
-
-	it("normalizes invalid values to null", () => {
-		expect(
-			parsePersistenceContextFromUrl(
-				"https://notes.darketomaly.com/?workspaceId=%20%20&ownerUserId=abc",
-			),
-		).toEqual({
-			workspaceId: null,
-			ownerUserId: null,
-		});
 	});
 });
 
@@ -97,28 +69,6 @@ describe("buildUrlWithPageTitle", () => {
 	});
 });
 
-describe("buildUrlWithPersistenceContext", () => {
-	it("writes workspace and owner context query parameters", () => {
-		expect(
-			buildUrlWithPersistenceContext(
-				"https://notes.darketomaly.com/?board=board-99",
-				{ workspaceId: "team", ownerUserId: "42" },
-			),
-		).toBe(
-			"https://notes.darketomaly.com/?board=board-99&workspaceId=team&ownerUserId=42",
-		);
-	});
-
-	it("removes workspace and owner context when null", () => {
-		expect(
-			buildUrlWithPersistenceContext(
-				"https://notes.darketomaly.com/?board=board-99&workspaceId=team&ownerUserId=42",
-				{ workspaceId: null, ownerUserId: null },
-			),
-		).toBe("https://notes.darketomaly.com/?board=board-99");
-	});
-});
-
 describe("buildPublicBoardShareUrl", () => {
 	it("keeps only board/title sharing context and strips owner/workspace params", () => {
 		expect(
@@ -138,19 +88,5 @@ describe("buildPublicBoardShareUrl", () => {
 				"Company",
 			),
 		).toBe("https://notes.darketomaly.com/?board=board-99&title=Company#tools");
-	});
-});
-
-describe("workspace and owner normalizers", () => {
-	it("normalizes workspace ids", () => {
-		expect(normalizeWorkspaceId(" team ")).toBe("team");
-		expect(normalizeWorkspaceId("")).toBeNull();
-	});
-
-	it("normalizes owner user ids", () => {
-		expect(normalizeOwnerUserId(" 42 ")).toBe("42");
-		expect(normalizeOwnerUserId(77)).toBe("77");
-		expect(normalizeOwnerUserId("abc")).toBeNull();
-		expect(normalizeOwnerUserId("0")).toBeNull();
 	});
 });

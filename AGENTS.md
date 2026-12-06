@@ -111,7 +111,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Breadcrumb navigation reflects board stack.
 - Canvas navigation now deep-links by board ID: the active board is mirrored to URL state (`?board=<id>`, with hash fallback support), and startup applies a requested board ID when present/readable.
 - Canvas URL state now also mirrors the active page title into `?title=<board-or-group-title>` so copied links can preserve group/home-aware preview titles.
-- Startup now resolves board-only links (`?board=<id>`) through the backend board-link resolver when owner/workspace context is absent, then hydrates against the resolved owner/workspace scope.
+- Startup now resolves board-only links (`?board=<id>`) through the backend board-link resolver before hydration and applies the resolved owner/workspace scope internally.
 - Embedded mode now emits/consumes `postMessage` URL-sync events (`notes-canvas-url-sync.v1`) so host pages (for example `darketomaly.com/tools/note`) can mirror and drive board deep-links.
 - Embedded mode now publishes current canvas page titles to the same URL-sync channel so host pages can mirror group-aware bookmark titles.
 - URL sync now mirrors board/title only; owner/workspace scope is resolved server-side from board links instead of being propagated in URL-sync payloads.
@@ -217,7 +217,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - On startup, persistence now resolves auth state via backend session endpoint and hydrates from cloud when authenticated; otherwise it hydrates from local cache.
 - On localhost development origins (`localhost`, `127.0.0.1`, `::1`), persistence is forced to guest-local mode so local datasets remain stable while share UX uses localhost mocks.
 - Cloud document requests now honor active scoped context (`ownerUserId`, `workspaceId`, `boardId/scopeRootBoardId`), including server-resolved board-link context for board-only URLs.
-- Unauthenticated sessions now fail closed to no-access when a shared-link owner scope is resolved (via board-link resolver or legacy owner context), rather than loading guest-local notes beneath shared-link URLs.
+- Unauthenticated sessions now fail closed to no-access when a shared-link owner scope is resolved via the board-link resolver, rather than loading guest-local notes beneath shared-link URLs.
 - Guest-local notes are now stored in a dedicated local bucket that is isolated from authenticated cloud-cache mirrors, so logging in/out no longer overwrites the guest-local dataset.
 - Authenticated mode now treats cloud as strict source-of-truth; if cloud workspace is empty, the canvas starts empty rather than auto-bootstrapping from local cache.
 - Runtime auth/session changes (for example login/logout in another tab while notes stays open, including embedded iframe usage) now trigger periodic + focus/visibility auth-context checks; canvas re-hydration runs only when auth context actually changes, so camera pan/scroll state is not repeatedly reset.
@@ -251,7 +251,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Remote-applied snapshots flow through `applyDocumentSnapshot(...)`; `document-apply` changes are excluded from autosave/rebroadcast to prevent sync ping-pong loops.
 - Sharing/invitation now uses a dedicated typed contract parser surface (`src/scripts/canvas/sharing/contracts.ts`) aligned with backend payload shapes and active invitation/access enforcement wiring.
 - Sharing contracts now also include a typed board-link resolver response envelope (`workspaceId`, `ownerUserId`, `boardId`, `boardTitle`) so board-only public links can be resolved without exposing owner context in copied URLs.
-- Backend now exposes a board-link resolver endpoint (`GET /v1/notes/share/resolve-board-link?boardId=<id>`) backed by a board index table, and frontend startup consumes it whenever owner/workspace context is absent so board-only links hydrate scoped access directly.
+- Backend now exposes a board-link resolver endpoint (`GET /v1/notes/share/resolve-board-link?boardId=<id>`) backed by a board index table, and frontend startup/navigation consumes it for board-driven scoped hydration without URL owner/workspace context.
 - Cloud document envelopes now parse optional effective-access/scope payloads and propagate a normalized access state into the client permission controller during hydration/fallback flows.
 - Auth-aware cloud hydration now treats `403 forbidden` as authoritative denied access and emits a cloud-source denied access state (`canRead/canEdit = false`) for no-access UX handling.
 - Realtime protocol envelopes are validated fail-closed at the contract boundary; malformed session/event payloads are rejected before reaching canvas interaction layers.

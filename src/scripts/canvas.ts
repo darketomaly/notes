@@ -104,7 +104,6 @@ import {
 import { createShareCollaboratorPopoverControls } from "./canvas/share-collaborator-popover-controls";
 import {
 	createCanvasUrlStateController,
-	parsePersistenceContextFromUrl,
 } from "./canvas/url-state";
 import { createCanvasAccessStateUiController } from "./canvas/access-state-ui";
 import {
@@ -446,11 +445,8 @@ export function initCanvas(): void {
 		},
 	});
 	pendingBoardIdFromUrl = urlStateController.getInitialBoardId();
-	const initialPersistenceContextFromUrl = parsePersistenceContextFromUrl(
-		window.location.href,
-	);
 	let activePersistenceContext = resolvePersistenceContext(
-		initialPersistenceContextFromUrl,
+		{ workspaceId: DEFAULT_SHARE_WORKSPACE_ID, ownerUserId: null },
 	);
 	const hasExternalOwnerContext = (): boolean =>
 		typeof activePersistenceContext.ownerUserId === "string" &&
@@ -1261,7 +1257,7 @@ export function initCanvas(): void {
 				pendingBoardIdFromUrl = null;
 				syncCurrentBoardIdToUrl();
 				renderBoard();
-			} else if (!hasExternalOwnerContext()) {
+			} else {
 				scheduleAuthContextRefresh();
 			}
 		} finally {
@@ -1270,7 +1266,7 @@ export function initCanvas(): void {
 	}
 
 	async function resolveBoardLinkContextFromPendingBoardIdIfNeeded(): Promise<boolean> {
-		if (isLocalhostShareDevMode || hasExternalOwnerContext()) {
+		if (isLocalhostShareDevMode) {
 			return false;
 		}
 
@@ -1284,11 +1280,12 @@ export function initCanvas(): void {
 		) {
 			return false;
 		}
-		if (requestedBoardId === currentBoard().id && canReadBoardById(requestedBoardId)) {
+		if (canReadBoardById(requestedBoardId)) {
 			return false;
 		}
 
 		try {
+			const previousResolvedBoardLinkContextBoardId = resolvedBoardLinkContextBoardId;
 			const resolvedBoardLink = await boardLinkResolverClient.resolveBoardLink({
 				boardId: requestedBoardId,
 			});
@@ -1299,14 +1296,18 @@ export function initCanvas(): void {
 				workspaceId: resolvedBoardLink.workspaceId,
 				ownerUserId: String(resolvedBoardLink.ownerUserId),
 			});
-			if (
-				nextPersistenceContext.workspaceId === activePersistenceContext.workspaceId &&
-				nextPersistenceContext.ownerUserId === activePersistenceContext.ownerUserId
-			) {
+			const didPersistenceContextChange =
+				nextPersistenceContext.workspaceId !== activePersistenceContext.workspaceId ||
+				nextPersistenceContext.ownerUserId !== activePersistenceContext.ownerUserId;
+			const didResolvedBoardLinkChange =
+				previousResolvedBoardLinkContextBoardId !== requestedBoardId;
+			if (!didPersistenceContextChange && !didResolvedBoardLinkChange) {
 				return false;
 			}
 
-			activePersistenceContext = nextPersistenceContext;
+			if (didPersistenceContextChange) {
+				activePersistenceContext = nextPersistenceContext;
+			}
 			lastShareCollaboratorsScopeKey = null;
 			shareInviteControls.close();
 			shareCollaboratorPopoverControls?.close();

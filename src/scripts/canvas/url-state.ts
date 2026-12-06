@@ -7,11 +7,6 @@ const URL_SYNC_NAMESPACE = "notes-canvas-url-sync.v1";
 
 type UrlSyncMessageKind = "ready" | "board-changed" | "set-board" | "title-changed";
 
-export interface CanvasUrlSyncPersistenceContext {
-	workspaceId: string | null;
-	ownerUserId: string | null;
-}
-
 interface UrlSyncMessage {
 	namespace: string;
 	kind: UrlSyncMessageKind;
@@ -41,33 +36,6 @@ export function normalizeBoardId(value: unknown): string | null {
 	return normalized.length > 0 ? normalized : null;
 }
 
-export function normalizeWorkspaceId(value: unknown): string | null {
-	if (typeof value !== "string") {
-		return null;
-	}
-
-	const normalized = value.trim();
-	return normalized.length > 0 ? normalized : null;
-}
-
-export function normalizeOwnerUserId(value: unknown): string | null {
-	if (typeof value === "number") {
-		if (!Number.isInteger(value) || value <= 0) {
-			return null;
-		}
-		return String(value);
-	}
-	if (typeof value !== "string") {
-		return null;
-	}
-
-	const normalized = value.trim();
-	if (!/^[1-9]\d*$/.test(normalized)) {
-		return null;
-	}
-	return normalized;
-}
-
 export function parseBoardIdFromUrl(
 	href: string,
 	boardQueryParam = DEFAULT_BOARD_QUERY_PARAM,
@@ -90,18 +58,6 @@ export function parseBoardIdFromUrl(
 	}
 
 	return hash.includes("=") ? null : normalizeBoardId(hash);
-}
-
-export function parsePersistenceContextFromUrl(
-	href: string,
-	workspaceQueryParam = DEFAULT_WORKSPACE_QUERY_PARAM,
-	ownerQueryParam = DEFAULT_OWNER_QUERY_PARAM,
-): CanvasUrlSyncPersistenceContext {
-	const url = new URL(href);
-	return {
-		workspaceId: normalizeWorkspaceId(url.searchParams.get(workspaceQueryParam)),
-		ownerUserId: normalizeOwnerUserId(url.searchParams.get(ownerQueryParam)),
-	};
 }
 
 export function buildUrlWithBoardId(
@@ -131,27 +87,6 @@ export function buildUrlWithPageTitle(
 
 	const url = new URL(href);
 	url.searchParams.set(titleQueryParam, normalizedPageTitle);
-	return url.toString();
-}
-
-export function buildUrlWithPersistenceContext(
-	href: string,
-	context: CanvasUrlSyncPersistenceContext,
-	workspaceQueryParam = DEFAULT_WORKSPACE_QUERY_PARAM,
-	ownerQueryParam = DEFAULT_OWNER_QUERY_PARAM,
-): string {
-	const normalizedContext = normalizePersistenceContext(context);
-	const url = new URL(href);
-	if (normalizedContext.workspaceId) {
-		url.searchParams.set(workspaceQueryParam, normalizedContext.workspaceId);
-	} else {
-		url.searchParams.delete(workspaceQueryParam);
-	}
-	if (normalizedContext.ownerUserId) {
-		url.searchParams.set(ownerQueryParam, normalizedContext.ownerUserId);
-	} else {
-		url.searchParams.delete(ownerQueryParam);
-	}
 	return url.toString();
 }
 
@@ -328,22 +263,6 @@ function parseUrlSyncMessage(value: unknown): UrlSyncMessage | null {
 		boardId,
 		pageTitle,
 	};
-}
-
-function normalizePersistenceContext(
-	context: CanvasUrlSyncPersistenceContext,
-): CanvasUrlSyncPersistenceContext {
-	return {
-		workspaceId: normalizeWorkspaceId(context.workspaceId),
-		ownerUserId: normalizeOwnerUserId(context.ownerUserId),
-	};
-}
-
-function arePersistenceContextsEqual(
-	left: CanvasUrlSyncPersistenceContext,
-	right: CanvasUrlSyncPersistenceContext,
-): boolean {
-	return left.workspaceId === right.workspaceId && left.ownerUserId === right.ownerUserId;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

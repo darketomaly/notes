@@ -34,6 +34,7 @@ describe("createNotesShareGrantsClient", () => {
 				{ status: 200 },
 			);
 		});
+
 		const client = createNotesShareGrantsClient({
 			apiBaseUrl: "https://api.test",
 			fetchImpl,
@@ -58,6 +59,33 @@ describe("createNotesShareGrantsClient", () => {
 				revokedAt: null,
 			},
 		]);
+	});
+
+	it("lists grants with owner scope query when ownerUserId is provided", async () => {
+		const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+			expect(String(input)).toBe(
+				"https://api.test/v1/notes/share/grants?workspaceId=default&boardId=company&ownerUserId=9001",
+			);
+			return new Response(
+				JSON.stringify({
+					workspaceId: "default",
+					ownerUserId: 9001,
+					boardId: "company",
+					grants: [],
+				}),
+				{ status: 200 },
+			);
+		});
+		const client = createNotesShareGrantsClient({
+			apiBaseUrl: "https://api.test",
+			fetchImpl,
+		});
+
+		await client.listGrants({
+			workspaceId: "default",
+			boardId: "company",
+			ownerUserId: "9001",
+		});
 	});
 
 	it("creates a grant and returns parsed payload", async () => {

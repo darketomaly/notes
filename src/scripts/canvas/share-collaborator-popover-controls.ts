@@ -6,6 +6,7 @@ interface CreateShareCollaboratorPopoverControlsOptions {
 	profileAvatar: HTMLImageElement;
 	profileUsername: HTMLElement;
 	removeAccessAction: HTMLButtonElement;
+	canRemoveAccess?: (collaborator: ShareCollaboratorProfile) => boolean;
 	onRemoveAccess: (collaborator: ShareCollaboratorProfile) => void | Promise<void>;
 }
 
@@ -21,14 +22,28 @@ export function createShareCollaboratorPopoverControls({
 	profileAvatar,
 	profileUsername,
 	removeAccessAction,
+	canRemoveAccess,
 	onRemoveAccess,
 }: CreateShareCollaboratorPopoverControlsOptions): ShareCollaboratorPopoverControls {
 	let isOpen = false;
 	let isRemoving = false;
 	let activeCollaborator: ShareCollaboratorProfile | null = null;
 
+	const canRemoveActiveCollaborator = (): boolean => {
+		if (!activeCollaborator) {
+			return false;
+		}
+		if (!canRemoveAccess) {
+			return true;
+		}
+		return canRemoveAccess(activeCollaborator);
+	};
+
 	const syncRemovingState = (): void => {
-		removeAccessAction.disabled = isRemoving || activeCollaborator === null;
+		const canRemove = canRemoveActiveCollaborator();
+		removeAccessAction.hidden = !canRemove;
+		removeAccessAction.disabled =
+			isRemoving || activeCollaborator === null || !canRemove;
 	};
 
 	const renderActiveCollaborator = (): void => {
@@ -61,7 +76,7 @@ export function createShareCollaboratorPopoverControls({
 
 	removeAccessAction.addEventListener("click", (event) => {
 		event.preventDefault();
-		if (isRemoving || !activeCollaborator) {
+		if (isRemoving || !activeCollaborator || !canRemoveActiveCollaborator()) {
 			return;
 		}
 
@@ -86,7 +101,9 @@ export function createShareCollaboratorPopoverControls({
 			isOpen = true;
 			popover.hidden = false;
 			queueMicrotask(() => {
-				removeAccessAction.focus();
+				if (!removeAccessAction.hidden) {
+					removeAccessAction.focus();
+				}
 			});
 		},
 		close,

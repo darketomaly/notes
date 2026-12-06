@@ -186,10 +186,10 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Pressing **Tab** while suggestions are visible accepts the latest suggestion (top candidate) into the invite chip list.
 - Pressing **Arrow Up/Down** while suggestions are visible now cycles the highlighted suggestion, and **Enter** accepts the highlighted suggestion into the invite chip list.
 - Successful invite submits now call share-grant APIs (`POST /v1/notes/share/grants`) with `editor` role and then rehydrate collaborator avatars from backend grant state for the active board scope.
-- Share header collaborators are now loaded from backend list-grant responses (`GET /v1/notes/share/grants`) using grant principal login/avatar payloads for owner-managed board scopes.
+- Share header collaborators are now loaded from backend list-grant responses (`GET /v1/notes/share/grants`) using grant principal login/avatar payloads for readable cloud board scopes (owners and shared collaborators).
 - Automatic collaborator list refresh now waits until initial persistence hydration completes, and transient scope bootstrap errors (`invalid_board_id`/`document_not_initialized`) are suppressed from status-pill error toasts.
 - Hovering or keyboard-focusing a collaborator avatar now shows a canvas-styled tooltip with that collaborator’s GitHub username.
-- Clicking a collaborator avatar opens a share-style popover with expanded profile avatar, username, and a **Remove access** action; removing access now calls `DELETE /v1/notes/share/grants/{grantId}`, updates the header list, and emits a canvas event.
+- Clicking a collaborator avatar opens a share-style popover with expanded profile avatar and username; the **Remove access** action is shown only when the current user can manage sharing for that board scope.
 - The share header and invite popover are offset slightly left to avoid overlapping the dynamic right-edge canvas scrollbar.
 - Invite submit outcomes now reuse the top-right status pill: successful submits show a green-check success message, while failed submits show a red-cross failure message.
 - Share toolbar/popover interactions block canvas hit-through and close on outside click/Escape to match existing canvas overlay behavior.

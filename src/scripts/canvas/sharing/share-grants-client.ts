@@ -19,6 +19,7 @@ const LOCAL_MOCK_GRANTS_STORAGE_KEY = "notes.canvas.share-grants.mock.v1";
 export interface ListNotesShareGrantsRequest {
 	workspaceId: string;
 	boardId: string;
+	ownerUserId?: string | null;
 }
 
 export interface CreateNotesShareGrantRequest {
@@ -87,8 +88,12 @@ export function createNotesShareGrantsClient({
 	const resolvedFetch = resolveCanvasFetch(fetchImpl);
 
 	return {
-		listGrants: async ({ workspaceId, boardId }) => {
-			const requestUrl = buildListUrl(endpointUrl, { workspaceId, boardId });
+		listGrants: async ({ workspaceId, boardId, ownerUserId }) => {
+			const requestUrl = buildListUrl(endpointUrl, {
+				workspaceId,
+				boardId,
+				ownerUserId,
+			});
 			const response = await resolvedFetch(requestUrl, {
 				method: "GET",
 				credentials: "include",
@@ -331,11 +336,15 @@ function createLocalMockShareGrantsClient(): NotesShareGrantsClient {
 
 function buildListUrl(
 	baseUrl: string,
-	{ workspaceId, boardId }: ListNotesShareGrantsRequest,
+	{ workspaceId, boardId, ownerUserId }: ListNotesShareGrantsRequest,
 ): string {
 	const url = new URL(baseUrl);
 	url.searchParams.set("workspaceId", workspaceId);
 	url.searchParams.set("boardId", boardId);
+	const normalizedOwnerUserId = normalizeOptionalOwnerUserId(ownerUserId);
+	if (normalizedOwnerUserId) {
+		url.searchParams.set("ownerUserId", normalizedOwnerUserId);
+	}
 	return url.toString();
 }
 
@@ -487,6 +496,17 @@ function normalizeRequiredField(value: unknown, errorMessage: string | null): st
 		if (errorMessage) {
 			throw new NotesShareGrantsRequestError(400, errorMessage, "invalid_payload");
 		}
+		return null;
+	}
+	return normalized;
+}
+
+function normalizeOptionalOwnerUserId(value: unknown): string | null {
+	if (typeof value !== "string") {
+		return null;
+	}
+	const normalized = value.trim();
+	if (!/^[1-9]\d*$/.test(normalized)) {
 		return null;
 	}
 	return normalized;

@@ -700,6 +700,7 @@ export function initCanvas(): void {
 		profileAvatar: dom.shareCollaboratorProfileAvatar,
 		profileUsername: dom.shareCollaboratorUsername,
 		removeAccessAction: dom.shareCollaboratorRemoveAction,
+		canRemoveAccess: () => canManageSharingForCurrentBoard(),
 		onRemoveAccess: async (collaborator) => {
 			if (!canManageSharingForCurrentBoard()) {
 				const message = "You do not have permission to manage sharing for this board.";
@@ -1002,6 +1003,19 @@ export function initCanvas(): void {
 		return canEditCurrentBoard();
 	}
 
+	function canViewSharingForCurrentBoard(): boolean {
+		if (isLocalhostShareDevMode) {
+			return canReadBoardById(currentBoard().id);
+		}
+
+		const accessState = permissionsController.getAccessState();
+		if (accessState.source !== "cloud" || !accessState.canRead) {
+			return false;
+		}
+
+		return canReadBoardById(currentBoard().id);
+	}
+
 	function syncShareUiAccessState(): void {
 		const canReadDocument = permissionsController.canReadDocument();
 		dom.shareToolbar.hidden = !canReadDocument;
@@ -1051,12 +1065,13 @@ export function initCanvas(): void {
 	}
 
 	function getCurrentShareCollaboratorsScopeKey(): string | null {
-		if (!canManageSharingForCurrentBoard()) {
+		if (!canViewSharingForCurrentBoard()) {
 			return null;
 		}
 
 		const workspaceId = resolveShareWorkspaceId();
-		return `${workspaceId}:${currentBoard().id}`;
+		const ownerScope = activePersistenceContext.ownerUserId ?? "self";
+		return `${workspaceId}:${ownerScope}:${currentBoard().id}`;
 	}
 
 	function mapShareGrantToCollaborator(grant: NotesShareGrant): ShareCollaboratorProfile {
@@ -1129,6 +1144,7 @@ export function initCanvas(): void {
 			const grants = await shareGrantsClient.listGrants({
 				workspaceId,
 				boardId,
+				ownerUserId: activePersistenceContext.ownerUserId,
 			});
 			if (scopeKey !== getCurrentShareCollaboratorsScopeKey()) {
 				return;

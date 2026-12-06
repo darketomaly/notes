@@ -121,6 +121,66 @@ describe("createCanvasCloudDocumentPersistenceAdapter", () => {
 		} satisfies Partial<CanvasCloudConflictError>);
 	});
 
+	it("uses URL-scoped owner/workspace context and resets baseVersion across context switches", async () => {
+		const document = createDocument("Scoped owner", "2026-01-01T00:00:00.000Z");
+		const requests: Array<{ url: string; method: string; body?: unknown }> = [];
+		let requestContext = {
+			workspaceId: "default",
+			ownerUserId: "42",
+		};
+		const fetchImpl = vi.fn(
+			async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+				const requestUrl = String(input);
+				const requestMethod = init?.method ?? "GET";
+				let requestBody: unknown;
+				if (typeof init?.body === "string") {
+					requestBody = JSON.parse(init.body);
+				}
+				requests.push({ url: requestUrl, method: requestMethod, body: requestBody });
+
+				if (requestMethod === "GET") {
+					return new Response(
+						JSON.stringify({
+							workspaceId: requestContext.workspaceId,
+							version: 4,
+							document,
+						}),
+						{ status: 200 },
+					);
+				}
+
+				return new Response(
+					JSON.stringify({
+						workspaceId: requestContext.workspaceId,
+						version: 1,
+						document,
+					}),
+					{ status: 200 },
+				);
+			},
+		);
+		const cloudAdapter = createCanvasCloudDocumentPersistenceAdapter({
+			apiBaseUrl: "https://api.test",
+			requestContextProvider: () => requestContext,
+			fetchImpl,
+		});
+
+		await cloudAdapter.loadDocument();
+		requestContext = {
+			workspaceId: "team-space",
+			ownerUserId: "77",
+		};
+		await cloudAdapter.saveDocument(document);
+
+		expect(requests).toHaveLength(2);
+		expect(requests[0].url).toBe(
+			"https://api.test/v1/notes/document?workspaceId=default&ownerUserId=42",
+		);
+		expect((requests[1].body as { workspaceId: string }).workspaceId).toBe("team-space");
+		expect((requests[1].body as { ownerUserId: number }).ownerUserId).toBe(77);
+		expect((requests[1].body as { baseVersion: number }).baseVersion).toBe(0);
+	});
+
 	it("captures scoped cloud access metadata from load responses", async () => {
 		const document = createDocument("Scoped viewer", "2026-01-01T00:00:00.000Z");
 		const fetchImpl = vi.fn(async () => {

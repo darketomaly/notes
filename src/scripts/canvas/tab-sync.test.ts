@@ -67,6 +67,43 @@ describe("createCanvasTabSyncController", () => {
 		expect(appliedTitles).toEqual(["remote-5"]);
 	});
 
+	it("ignores remote envelopes from different sync scopes", () => {
+		const broadcastChannel = new FakeBroadcastChannel();
+		const storageEventTarget = new FakeStorageEventTarget();
+		const appliedTitles: string[] = [];
+		createCanvasTabSyncController({
+			onRemoteDocument: (document) => {
+				appliedTitles.push(document.rootBoard.title);
+			},
+			tabId: "tab-a",
+			getScopeKey: () => "workspace:owner",
+			storageEventTarget,
+			createBroadcastChannel: () => broadcastChannel,
+			storageEventKey: "sync-key",
+		});
+
+		broadcastChannel.emit(
+			createEnvelope({
+				tabId: "tab-b",
+				sequence: 1,
+				updatedAt: "2026-01-01T00:00:01.000Z",
+				title: "other-scope",
+				scopeKey: "workspace:someone-else",
+			}),
+		);
+		broadcastChannel.emit(
+			createEnvelope({
+				tabId: "tab-b",
+				sequence: 2,
+				updatedAt: "2026-01-01T00:00:02.000Z",
+				title: "matching-scope",
+				scopeKey: "workspace:owner",
+			}),
+		);
+
+		expect(appliedTitles).toEqual(["matching-scope"]);
+	});
+
 	it("does not rebroadcast when applying remote envelopes", () => {
 		const broadcastChannel = new FakeBroadcastChannel();
 		const storageEventTarget = new FakeStorageEventTarget();
@@ -262,17 +299,20 @@ function createEnvelope({
 	sequence,
 	updatedAt,
 	title,
+	scopeKey = null,
 }: {
 	tabId: string;
 	sequence: number;
 	updatedAt: string;
 	title: string;
+	scopeKey?: string | null;
 }): Record<string, unknown> {
 	return {
 		version: 1,
 		eventId: `${tabId}:${sequence}`,
 		tabId,
 		sequence,
+		scopeKey,
 		updatedAt,
 		document: createDocument(updatedAt, title),
 	};

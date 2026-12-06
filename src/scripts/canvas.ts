@@ -76,6 +76,7 @@ import { createCanvasAutosaveController } from "./canvas/autosave";
 import { createCanvasCloudConflictApplyController } from "./canvas/cloud-conflict-apply";
 import {
 	createAuthAwareCanvasDocumentPersistenceAdapter,
+	createCanvasCloudDocumentPersistenceAdapter,
 	createFullCanvasDocumentAccessState,
 	createCanvasCloudSessionClient,
 	type CanvasDocumentLoadSource,
@@ -101,7 +102,10 @@ import {
 	type ShareCollaboratorProfile,
 } from "./canvas/share-collaborators";
 import { createShareCollaboratorPopoverControls } from "./canvas/share-collaborator-popover-controls";
-import { createCanvasUrlStateController } from "./canvas/url-state";
+import {
+	createCanvasUrlStateController,
+	type CanvasUrlSyncPersistenceContext,
+} from "./canvas/url-state";
 import { createCanvasAccessStateUiController } from "./canvas/access-state-ui";
 import {
 	NotesShareGrantsAuthError,
@@ -415,13 +419,34 @@ export function initCanvas(): void {
 	let pendingBoardIdFromUrl: string | null = null;
 	let isApplyingBoardIdFromUrl = false;
 	let isBoardIdFromUrlApplyScheduled = false;
+	let pendingPersistenceContextFromUrl: CanvasUrlSyncPersistenceContext | null = null;
+	let isPersistenceContextFromUrlApplyScheduled = false;
+	const resolvePersistenceContext = (
+		context: CanvasUrlSyncPersistenceContext,
+	): { workspaceId: string; ownerUserId: string | null } => {
+		const normalizedWorkspaceId = context.workspaceId?.trim() ?? "";
+		return {
+			workspaceId:
+				normalizedWorkspaceId.length > 0
+					? normalizedWorkspaceId
+					: DEFAULT_SHARE_WORKSPACE_ID,
+			ownerUserId: context.ownerUserId,
+		};
+	};
 	const urlStateController = createCanvasUrlStateController({
 		onExternalBoardRequest: (boardId) => {
 			pendingBoardIdFromUrl = boardId;
 			scheduleBoardIdFromUrlApply();
 		},
+		onExternalPersistenceContextRequest: (context) => {
+			pendingPersistenceContextFromUrl = context;
+			schedulePersistenceContextFromUrlApply();
+		},
 	});
 	pendingBoardIdFromUrl = urlStateController.getInitialBoardId();
+	let activePersistenceContext = resolvePersistenceContext(
+		urlStateController.getInitialPersistenceContext(),
+	);
 	const canvasState = createCanvasStateController({
 		selectedItemIds,
 		getCameraState: () => cameraControls.getState(),
@@ -461,8 +486,15 @@ export function initCanvas(): void {
 			applyRemoteDocument(document);
 		},
 	});
+	const cloudDocumentPersistenceAdapter = createCanvasCloudDocumentPersistenceAdapter({
+		requestContextProvider: () => ({
+			workspaceId: activePersistenceContext.workspaceId,
+			ownerUserId: activePersistenceContext.ownerUserId,
+		}),
+	});
 	const persistenceAdapter = createAuthAwareCanvasDocumentPersistenceAdapter({
 		sessionClient: persistenceSessionClient,
+		cloudAdapter: cloudDocumentPersistenceAdapter,
 		onCloudSyncError: (error) => {
 			console.error("Failed to sync canvas document with cloud persistence.", error);
 		},
@@ -483,6 +515,10 @@ export function initCanvas(): void {
 		},
 	});
 	tabSyncController = createCanvasTabSyncController({
+		getScopeKey: () => {
+			const ownerScope = activePersistenceContext.ownerUserId ?? "self";
+			return `${activePersistenceContext.workspaceId}:${ownerScope}`;
+		},
 		shouldDeferRemoteDocumentApply: () => hasActiveInlineEditor(),
 		onRemoteDocument: (document) => {
 			applyRemoteDocument(document);
@@ -1090,6 +1126,45 @@ export function initCanvas(): void {
 
 	function publishCurrentPageTitleToHost(): void {
 		urlStateController.publishPageTitle(document.title);
+	}
+
+	function schedulePersistenceContextFromUrlApply(): void {
+		if (isPersistenceContextFromUrlApplyScheduled) {
+			return;
+		}
+		isPersistenceContextFromUrlApplyScheduled = true;
+		queueMicrotask(() => {
+			isPersistenceContextFromUrlApplyScheduled = false;
+			applyPendingPersistenceContextFromUrl();
+		});
+	}
+
+	function applyPendingPersistenceContextFromUrl(): void {
+		const pendingContext = pendingPersistenceContextFromUrl;
+		if (!pendingContext) {
+			return;
+		}
+		pendingPersistenceContextFromUrl = null;
+		const nextPersistenceContext = resolvePersistenceContext(pendingContext);
+		if (
+			nextPersistenceContext.workspaceId === activePersistenceContext.workspaceId &&
+			nextPersistenceContext.ownerUserId === activePersistenceContext.ownerUserId
+		) {
+			return;
+		}
+
+		activePersistenceContext = nextPersistenceContext;
+		lastShareCollaboratorsScopeKey = null;
+		urlStateController.replacePersistenceContext({
+			workspaceId: activePersistenceContext.workspaceId,
+			ownerUserId: activePersistenceContext.ownerUserId,
+		});
+		shareInviteControls.close();
+		shareCollaboratorPopoverControls?.close();
+		shareCollaboratorsController.clear();
+		void refreshAuthContextAndHydrate({ forceHydrate: true }).catch((error: unknown) => {
+			console.error("Failed to hydrate canvas document after URL context update.", error);
+		});
 	}
 
 	function scheduleBoardIdFromUrlApply(): void {

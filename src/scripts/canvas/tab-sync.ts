@@ -40,6 +40,7 @@ export interface CreateCanvasTabSyncControllerOptions {
 	onRemoteDocument: (document: CanvasDocumentV1) => void;
 	channelName?: string;
 	storageEventKey?: string;
+	getScopeKey?: () => string | null;
 	storage?: CanvasTabSyncStorage;
 	storageEventTarget?: CanvasTabSyncStorageEventTarget | null;
 	createBroadcastChannel?: (channelName: string) => CanvasTabSyncBroadcastChannel | null;
@@ -53,6 +54,7 @@ interface CanvasTabSyncEnvelopeV1 {
 	eventId: string;
 	tabId: string;
 	sequence: number;
+	scopeKey: string | null;
 	updatedAt: string;
 	document: CanvasDocumentV1;
 }
@@ -72,6 +74,7 @@ export function createCanvasTabSyncController({
 	onRemoteDocument,
 	channelName = TAB_SYNC_CHANNEL_NAME,
 	storageEventKey = TAB_SYNC_STORAGE_EVENT_KEY,
+	getScopeKey,
 	storage = resolveCanvasTabSyncStorage(),
 	storageEventTarget = resolveCanvasTabSyncStorageEventTarget(),
 	createBroadcastChannel = createBrowserBroadcastChannel,
@@ -85,6 +88,7 @@ export function createCanvasTabSyncController({
 	let outboundSequence = 0;
 	let lastAppliedMarker: CanvasTabSyncFreshnessMarker | null = null;
 	let deferredRemoteEnvelope: CanvasTabSyncEnvelopeV1 | null = null;
+	const resolveScopeKey = (): string | null => normalizeScopeKey(getScopeKey?.());
 
 	const markEventAsSeen = (eventId: string): void => {
 		if (seenEventIds.has(eventId)) {
@@ -105,6 +109,9 @@ export function createCanvasTabSyncController({
 	const handleIncomingEnvelope = (incomingEnvelope: unknown): void => {
 		const envelope = parseCanvasTabSyncEnvelope(incomingEnvelope);
 		if (!envelope || envelope.tabId === tabId) {
+			return;
+		}
+		if (envelope.scopeKey !== resolveScopeKey()) {
 			return;
 		}
 		if (seenEventIds.has(envelope.eventId)) {
@@ -156,6 +163,7 @@ export function createCanvasTabSyncController({
 				eventId: `${tabId}:${outboundSequence}`,
 				tabId,
 				sequence: outboundSequence,
+				scopeKey: resolveScopeKey(),
 				updatedAt: change.document.metadata.updatedAt,
 				document: change.document,
 			};
@@ -213,6 +221,7 @@ function parseCanvasTabSyncEnvelope(value: unknown): CanvasTabSyncEnvelopeV1 | n
 	if (typeof value.sequence !== "number" || !Number.isInteger(value.sequence) || value.sequence <= 0) {
 		return null;
 	}
+	const scopeKey = normalizeScopeKey(value.scopeKey);
 	if (typeof value.updatedAt !== "string") {
 		return null;
 	}
@@ -227,9 +236,18 @@ function parseCanvasTabSyncEnvelope(value: unknown): CanvasTabSyncEnvelopeV1 | n
 		eventId: value.eventId,
 		tabId: value.tabId,
 		sequence: value.sequence,
+		scopeKey,
 		updatedAt: parsedDocument.metadata.updatedAt,
 		document: parsedDocument,
 	};
+}
+
+function normalizeScopeKey(value: unknown): string | null {
+	if (typeof value !== "string") {
+		return null;
+	}
+	const normalized = value.trim();
+	return normalized.length > 0 ? normalized : null;
 }
 
 function createFreshnessMarker(envelope: CanvasTabSyncEnvelopeV1): CanvasTabSyncFreshnessMarker {

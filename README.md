@@ -35,9 +35,10 @@ Visual note-making canvas app for `notes.darketomaly.com`, with local persistenc
 ## URL deep-linking (board navigation)
 
 - Active board navigation now syncs into URL state as `?board=<boardId>`, and the active canvas title syncs as `?title=<boardOrGroupTitle>` (with hash fallback parsing for board compatibility).
+- Shared-link context is now preserved via URL query (`?workspaceId=<id>&ownerUserId=<id>`) so scoped collaborations can hydrate the correct owner workspace.
 - On startup, the canvas applies a requested board ID when the board exists and is readable.
 - Embedded mode publishes/consumes `postMessage` URL-sync events under `notes-canvas-url-sync.v1` so host pages (like `darketomaly.com/tools/note`) can mirror and drive board links.
-- Embedded mode also publishes page-title updates over the same channel so host pages can mirror board/group-aware bookmark titles.
+- Embedded mode also publishes page-title updates and owner/workspace context over the same channel so host pages can mirror scoped board links without losing context.
 - Notes route metadata now resolves server-side from URL query state: `title` drives preview/page title while description remains fixed as `A visual notes canvas for organizing ideas into connected groups.`.
 
 ## Realtime protocol foundation (pre-transport UX)
@@ -58,13 +59,14 @@ Visual note-making canvas app for `notes.darketomaly.com`, with local persistenc
   - logged in: cloud as strict source of truth; empty cloud stays empty
   - localhost development origins are forced to guest-local persistence mode so local testing does not depend on cloud auth/session state
   - auth/network failures: falls back to local notes and shows source status
+  - cloud document requests now include URL-scoped owner/workspace context when present (`ownerUserId`, `workspaceId`)
   - auth switching: guest-local notes remain isolated from account cloud/mirror notes
   - scoped access hydration: cloud access/scope envelopes now flow into a board-aware permission gate that restricts mutations to editable scopes
   - runtime auth refresh: focus/visibility and periodic checks detect auth-context changes and rehydrate only on context switch, so login/logout updates apply without manual reload or camera snapback
   - top-right status pill animates in/out with `Loaded cloud notes` / `Loaded local notes`, and is also reused for invite outcome messages
   - cloud `403` responses fail closed into a denied-access state (no fallback to local guest/cache snapshots)
   - restricted embeds: if `localStorage` access is blocked, client falls back to in-memory cache for the page session
-  - tab sync: same-origin BroadcastChannel/storage-event replication
+  - tab sync: same-origin BroadcastChannel/storage-event replication scoped by active `workspaceId` + `ownerUserId/self` context
 
 ## Commands
 

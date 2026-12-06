@@ -32,6 +32,8 @@ export interface CreateCanvasCloudDocumentPersistenceAdapterOptions {
 	apiBaseUrl?: string;
 	documentEndpointPath?: string;
 	workspaceId?: string;
+	ownerUserId?: string | number | null;
+	requestContextProvider?: CanvasCloudDocumentRequestContextProvider;
 	fetchImpl?: CanvasFetch;
 }
 
@@ -67,6 +69,14 @@ export interface CanvasDocumentAccessState {
 	scopeBoardId: string | null;
 	effectiveScopeRootBoardIds: string[];
 }
+
+export interface CanvasCloudDocumentRequestContext {
+	workspaceId: string;
+	ownerUserId: string | null;
+}
+
+type CanvasCloudDocumentRequestContextProvider =
+	() => CanvasCloudDocumentRequestContext;
 
 interface CanvasDocumentAccessStateProvider {
 	getLastAccessState: () => CanvasDocumentAccessState | null;
@@ -182,6 +192,8 @@ export function createCanvasCloudDocumentPersistenceAdapter({
 	apiBaseUrl = DEFAULT_CLOUD_API_BASE_URL,
 	documentEndpointPath = DEFAULT_DOCUMENT_ENDPOINT_PATH,
 	workspaceId = DEFAULT_WORKSPACE_ID,
+	ownerUserId = null,
+	requestContextProvider,
 	fetchImpl,
 }: CreateCanvasCloudDocumentPersistenceAdapterOptions = {}): CanvasDocumentPersistenceAdapter &
 	CanvasDocumentAccessStateProvider {
@@ -189,16 +201,46 @@ export function createCanvasCloudDocumentPersistenceAdapter({
 	const endpointUrl = resolveEndpointUrl(apiBaseUrl, documentEndpointPath);
 	let knownVersion: number | null = null;
 	let knownAccessState: CanvasDocumentAccessState | null = null;
+	let knownContextKey: string | null = null;
+	const defaultRequestContext = normalizeCloudDocumentRequestContext(
+		{ workspaceId, ownerUserId },
+		workspaceId,
+	);
+	const resolveRequestContext = (): CanvasCloudDocumentRequestContext => {
+		if (!requestContextProvider) {
+			return defaultRequestContext;
+		}
+		return normalizeCloudDocumentRequestContext(
+			requestContextProvider(),
+			defaultRequestContext.workspaceId,
+		);
+	};
+	const resetKnownStateForContext = (
+		context: CanvasCloudDocumentRequestContext,
+	): void => {
+		const contextKey = `${context.workspaceId}:${context.ownerUserId ?? ""}`;
+		if (contextKey === knownContextKey) {
+			return;
+		}
+		knownContextKey = contextKey;
+		knownVersion = null;
+		knownAccessState = null;
+	};
 
-	const buildDocumentUrl = (): string => {
+	const buildDocumentUrl = (context: CanvasCloudDocumentRequestContext): string => {
 		const url = new URL(endpointUrl);
-		url.searchParams.set("workspaceId", workspaceId);
+		url.searchParams.set("workspaceId", context.workspaceId);
+		if (context.ownerUserId) {
+			url.searchParams.set("ownerUserId", context.ownerUserId);
+		}
 		return url.toString();
 	};
 
 	return {
 		loadDocument: async () => {
-			const response = await resolvedFetch(buildDocumentUrl(), {
+			const requestContext = resolveRequestContext();
+			resetKnownStateForContext(requestContext);
+			const response = await resolvedFetch(buildDocumentUrl(requestContext), {
 				method: "GET",
 				credentials: "include",
 				cache: "no-store",
@@ -233,8 +275,12 @@ export function createCanvasCloudDocumentPersistenceAdapter({
 			return parsedDocument;
 		},
 		saveDocument: async (document) => {
+			const requestContext = resolveRequestContext();
+			resetKnownStateForContext(requestContext);
+			const ownerUserId = parseOwnerUserIdAsNumber(requestContext.ownerUserId);
 			const requestPayload = {
-				workspaceId,
+				workspaceId: requestContext.workspaceId,
+				ownerUserId,
 				baseVersion: knownVersion ?? 0,
 				document: JSON.parse(serializeCanvasDocument(document)) as unknown,
 			};
@@ -609,6 +655,56 @@ function resolveEndpointUrl(apiBaseUrl: string, endpointPath: string): string {
 		? endpointPath
 		: `/${endpointPath}`;
 	return `${normalizedBase}${normalizedPath}`;
+}
+
+function normalizeCloudDocumentRequestContext(
+	value: {
+		workspaceId?: unknown;
+		ownerUserId?: unknown;
+	},
+	fallbackWorkspaceId: string,
+): CanvasCloudDocumentRequestContext {
+	const workspaceId =
+		typeof value.workspaceId === "string" && value.workspaceId.trim().length > 0
+			? value.workspaceId.trim()
+			: fallbackWorkspaceId;
+	const ownerUserId = normalizeOwnerUserIdValue(value.ownerUserId);
+	return {
+		workspaceId,
+		ownerUserId,
+	};
+}
+
+function normalizeOwnerUserIdValue(value: unknown): string | null {
+	if (value === undefined || value === null) {
+		return null;
+	}
+	if (typeof value === "number") {
+		if (!Number.isInteger(value) || value <= 0) {
+			return null;
+		}
+		return String(value);
+	}
+	if (typeof value !== "string") {
+		return null;
+	}
+
+	const normalized = value.trim();
+	if (!/^[1-9]\d*$/.test(normalized)) {
+		return null;
+	}
+	return normalized;
+}
+
+function parseOwnerUserIdAsNumber(value: string | null): number | undefined {
+	if (!value) {
+		return undefined;
+	}
+	const parsed = Number(value);
+	if (!Number.isInteger(parsed) || parsed <= 0) {
+		return undefined;
+	}
+	return parsed;
 }
 
 function parseCloudSessionPayload(value: unknown): CanvasCloudSession {

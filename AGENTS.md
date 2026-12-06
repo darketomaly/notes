@@ -64,7 +64,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - `src/scripts/canvas/state.ts`
   - Canonical canvas state boundary for board-path navigation, history transaction plumbing, and document snapshot/apply hooks, including metadata timestamp updates on local state changes.
 - `src/scripts/canvas/url-state.ts`
-  - Canvas URL-state controller for board deep-link parsing/sync (`?board=<id>` with hash fallback), title query sync (`?title=<board-or-group-title>`), iframe parent message bridging (`notes-canvas-url-sync.v1`), and embed host title sync updates.
+  - Canvas URL-state controller for board deep-link parsing/sync (`?board=<id>` with hash fallback), title query sync (`?title=<board-or-group-title>`), owner/workspace context sync (`?ownerUserId=<id>&workspaceId=<id>`), iframe parent message bridging (`notes-canvas-url-sync.v1`), and embed host URL-context sync updates.
 - `src/lib/notes-seo.ts`
   - Server-rendered notes metadata resolver that derives page/social title from URL query (`title`) while preserving the fixed notes description copy.
 - `src/scripts/canvas/group-drop.ts`
@@ -111,6 +111,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Canvas URL state now also mirrors the active page title into `?title=<board-or-group-title>` so copied links can preserve group/home-aware preview titles.
 - Embedded mode now emits/consumes `postMessage` URL-sync events (`notes-canvas-url-sync.v1`) so host pages (for example `darketomaly.com/tools/note`) can mirror and drive board deep-links.
 - Embedded mode now publishes current canvas page titles to the same URL-sync channel so host pages can mirror group-aware bookmark titles.
+- URL sync now also propagates optional sharing context (`ownerUserId`, `workspaceId`) so embedded hosts can preserve scoped-collaboration links while navigating boards.
 - `src/pages/index.astro` is runtime-rendered (`prerender = false`) so notes social/page metadata can resolve from URL query state instead of always emitting a static `Notes` title.
 - Item types: **note, group, organizer, image**.
 - Item creation:
@@ -210,6 +211,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - If browser/embed privacy restrictions block localStorage access, persistence gracefully falls back to in-memory storage for the active page session (no crash, but no durable local writes).
 - On startup, persistence now resolves auth state via backend session endpoint and hydrates from cloud when authenticated; otherwise it hydrates from local cache.
 - On localhost development origins (`localhost`, `127.0.0.1`, `::1`), persistence is forced to guest-local mode so local datasets remain stable while share UX uses localhost mocks.
+- Cloud document requests now honor URL-scoped context (`ownerUserId`, `workspaceId`) so shared links can hydrate scoped owner documents without requiring a separate routing surface.
 - Guest-local notes are now stored in a dedicated local bucket that is isolated from authenticated cloud-cache mirrors, so logging in/out no longer overwrites the guest-local dataset.
 - Authenticated mode now treats cloud as strict source-of-truth; if cloud workspace is empty, the canvas starts empty rather than auto-bootstrapping from local cache.
 - Runtime auth/session changes (for example login/logout in another tab while notes stays open, including embedded iframe usage) now trigger periodic + focus/visibility auth-context checks; canvas re-hydration runs only when auth context actually changes, so camera pan/scroll state is not repeatedly reset.
@@ -218,6 +220,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Cloud save conflicts (`409 version_conflict`) now resolve deterministically by comparing document freshness (`metadata.updatedAt`, then stable serialized tie-break); local-winner conflicts retry bounded cloud saves, server-winner conflicts queue/apply the server snapshot.
 - Invalid persisted payloads fail closed (ignored load) while parseable-but-messy payloads are normalized through migration/normalization helpers before apply.
 - Open tabs now sync snapshots peer-to-peer (same-origin) so edits in one tab apply live in other tabs.
+- Tab-sync envelopes are now scoped by active persistence context (`workspaceId` + `ownerUserId/self`) so owner and shared-link canvases do not cross-apply snapshots.
 
 ### Persistence contract
 

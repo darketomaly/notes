@@ -529,6 +529,7 @@ export function initCanvas(): void {
 	});
 	let isHydratingPersistenceDocument = false;
 	let queuedPersistenceHydration = false;
+	let hasCompletedInitialPersistenceHydration = false;
 	let isRefreshingAuthContext = false;
 	let queuedAuthContextRefresh = false;
 	let lastHydratedAuthContextKey: string | null = null;
@@ -1042,6 +1043,15 @@ export function initCanvas(): void {
 		return fallbackMessage;
 	}
 
+	function shouldSuppressShareCollaboratorStatusError(error: unknown): boolean {
+		if (!(error instanceof NotesShareGrantsRequestError)) {
+			return false;
+		}
+		return (
+			error.code === "invalid_board_id" || error.code === "document_not_initialized"
+		);
+	}
+
 	function scheduleShareCollaboratorsRefresh(options?: {
 		force?: boolean;
 		suppressErrorStatus?: boolean;
@@ -1096,7 +1106,10 @@ export function initCanvas(): void {
 			lastShareCollaboratorsScopeKey = scopeKey;
 			shareCollaboratorsController.clear();
 			console.error("Failed to refresh shared collaborators.", error);
-			if (!suppressErrorStatus) {
+			if (
+				!suppressErrorStatus &&
+				!shouldSuppressShareCollaboratorStatusError(error)
+			) {
 				statusPillController.show({
 					message: getShareGrantErrorMessage(
 						error,
@@ -2983,7 +2996,11 @@ export function initCanvas(): void {
 			shareCollaboratorPopoverControls?.close();
 			syncShareUiAccessState();
 			syncCanvasAccessStateUi(false);
-			scheduleShareCollaboratorsRefresh({ force: true, suppressErrorStatus: true });
+			if (hasCompletedInitialPersistenceHydration) {
+				scheduleShareCollaboratorsRefresh({ force: true, suppressErrorStatus: true });
+			} else {
+				shareCollaboratorsController.clear();
+			}
 			applyCameraTransform();
 			return;
 		}
@@ -3017,7 +3034,11 @@ export function initCanvas(): void {
 		refreshSelectedItemUI();
 		refreshBoardHeader();
 		syncCanvasAccessStateUi(true);
-		scheduleShareCollaboratorsRefresh();
+		if (hasCompletedInitialPersistenceHydration) {
+			scheduleShareCollaboratorsRefresh();
+		} else {
+			shareCollaboratorsController.clear();
+		}
 		applyCameraTransform();
 	}
 
@@ -3958,6 +3979,7 @@ export function initCanvas(): void {
 			}
 			scheduleBoardIdFromUrlApply();
 		} finally {
+			hasCompletedInitialPersistenceHydration = true;
 			isHydratingPersistenceDocument = false;
 			if (queuedPersistenceHydration) {
 				queuedPersistenceHydration = false;

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { CANVAS_DOCUMENT_VERSION, type CanvasDocumentV1 } from "./document";
 import {
 	CanvasCloudConflictError,
+	CanvasCloudRequestError,
 	createAuthAwareCanvasDocumentPersistenceAdapter,
 	createCanvasCloudDocumentPersistenceAdapter,
 	createCanvasCloudSessionClient,
@@ -324,6 +325,45 @@ describe("createAuthAwareCanvasDocumentPersistenceAdapter", () => {
 		expect(onCloudSyncError).toHaveBeenCalledTimes(1);
 		expect(onDocumentLoaded).toHaveBeenCalledTimes(1);
 		expect(onDocumentLoaded).toHaveBeenCalledWith("local");
+	});
+
+	it("fails closed with denied access state when cloud load is forbidden", async () => {
+		const guestLoad = vi.fn(async () => createDocument("Guest local", "2026-01-01T00:00:01.000Z"));
+		const cloudCacheLoad = vi.fn(async () =>
+			createDocument("Cloud cache", "2026-01-01T00:00:02.000Z"),
+		);
+		const cloudLoad = vi.fn(async () => {
+			throw new CanvasCloudRequestError(403, "forbidden");
+		});
+		const onDocumentLoaded = vi.fn();
+		const onResolvedAccessState = vi.fn();
+		const onCloudSyncError = vi.fn();
+		const adapter = createAuthAwareCanvasDocumentPersistenceAdapter({
+			guestLocalAdapter: { loadDocument: guestLoad, saveDocument: async () => {} },
+			cloudCacheAdapter: { loadDocument: cloudCacheLoad, saveDocument: async () => {} },
+			cloudAdapter: { loadDocument: cloudLoad, saveDocument: async () => {} },
+			sessionClient: createSessionClient(true),
+			onDocumentLoaded,
+			onResolvedAccessState,
+			onCloudSyncError,
+		});
+
+		const loaded = await adapter.loadDocument();
+
+		expect(loaded).toBeNull();
+		expect(cloudLoad).toHaveBeenCalledTimes(1);
+		expect(cloudCacheLoad).toHaveBeenCalledTimes(0);
+		expect(guestLoad).toHaveBeenCalledTimes(0);
+		expect(onDocumentLoaded).toHaveBeenCalledWith("cloud");
+		expect(onCloudSyncError).toHaveBeenCalledTimes(0);
+		expect(onResolvedAccessState).toHaveBeenCalledWith(
+			expect.objectContaining({
+				source: "cloud",
+				isWorkspaceOwner: false,
+				canRead: false,
+				canEdit: false,
+			}),
+		);
 	});
 
 	it("does not revive stale cloud cache after cloud was observed empty", async () => {

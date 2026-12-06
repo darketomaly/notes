@@ -80,6 +80,7 @@ import {
 	createCanvasCloudSessionClient,
 	type CanvasDocumentLoadSource,
 	type CanvasDocumentAccessState,
+	type CanvasCloudSessionClient,
 	type CanvasCloudSession,
 } from "./canvas/cloud-persistence";
 import {
@@ -101,6 +102,7 @@ import {
 } from "./canvas/share-collaborators";
 import { createShareCollaboratorPopoverControls } from "./canvas/share-collaborator-popover-controls";
 import { createCanvasUrlStateController } from "./canvas/url-state";
+import { createCanvasAccessStateUiController } from "./canvas/access-state-ui";
 import {
 	NotesShareGrantsAuthError,
 	NotesShareGrantsRequestError,
@@ -149,6 +151,9 @@ interface DomRefs {
 	duplicateSelectionAction: HTMLButtonElement;
 	deleteSelectionAction: HTMLButtonElement;
 	boardBreadcrumbs: HTMLElement;
+	noAccessState: HTMLElement;
+	noAccessTitle: HTMLElement;
+	noAccessDescription: HTMLElement;
 	shareToolbar: HTMLElement;
 	shareCollaborators: HTMLElement;
 	shareInviteButton: HTMLButtonElement;
@@ -216,6 +221,9 @@ export function initCanvas(): void {
 	const duplicateSelectionAction = document.getElementById("duplicate-selection-action");
 	const deleteSelectionAction = document.getElementById("delete-selection-action");
 	const boardBreadcrumbs = document.getElementById("board-breadcrumbs");
+	const noAccessState = document.getElementById("canvas-no-access-state");
+	const noAccessTitle = document.getElementById("canvas-no-access-title");
+	const noAccessDescription = document.getElementById("canvas-no-access-description");
 	const shareToolbar = document.getElementById("share-toolbar");
 	const shareCollaborators = document.getElementById("share-collaborators");
 	const shareInviteButton = document.getElementById("share-invite-button");
@@ -265,6 +273,9 @@ export function initCanvas(): void {
 		!(duplicateSelectionAction instanceof HTMLButtonElement) ||
 		!(deleteSelectionAction instanceof HTMLButtonElement) ||
 		!(boardBreadcrumbs instanceof HTMLElement) ||
+		!(noAccessState instanceof HTMLElement) ||
+		!(noAccessTitle instanceof HTMLElement) ||
+		!(noAccessDescription instanceof HTMLElement) ||
 		!(shareToolbar instanceof HTMLElement) ||
 		!(shareCollaborators instanceof HTMLElement) ||
 		!(shareInviteButton instanceof HTMLButtonElement) ||
@@ -322,6 +333,9 @@ export function initCanvas(): void {
 		duplicateSelectionAction,
 		deleteSelectionAction,
 		boardBreadcrumbs,
+		noAccessState,
+		noAccessTitle,
+		noAccessDescription,
 		shareToolbar,
 		shareCollaborators,
 		shareInviteButton,
@@ -390,6 +404,11 @@ export function initCanvas(): void {
 	let lastLoadedDocumentSource: CanvasDocumentLoadSource | null = null;
 	const sessionClient = createCanvasCloudSessionClient();
 	const isLocalhostShareDevMode = isLocalhostHostname(window.location.hostname);
+	const persistenceSessionClient: CanvasCloudSessionClient = isLocalhostShareDevMode
+		? {
+				getSession: async () => ({ authenticated: false }),
+			}
+		: sessionClient;
 	const permissionsController = createCanvasPermissionsController(
 		createFullCanvasDocumentAccessState("local"),
 	);
@@ -443,6 +462,7 @@ export function initCanvas(): void {
 		},
 	});
 	const persistenceAdapter = createAuthAwareCanvasDocumentPersistenceAdapter({
+		sessionClient: persistenceSessionClient,
 		onCloudSyncError: (error) => {
 			console.error("Failed to sync canvas document with cloud persistence.", error);
 		},
@@ -500,6 +520,11 @@ export function initCanvas(): void {
 	const statusPillController = createCanvasStatusPillController({
 		element: dom.sourceStatus,
 		defaultHideAfterMs: STATUS_PILL_HIDE_DELAY_MS,
+	});
+	const accessStateUiController = createCanvasAccessStateUiController({
+		noAccessState: dom.noAccessState,
+		noAccessTitle: dom.noAccessTitle,
+		noAccessDescription: dom.noAccessDescription,
 	});
 	const userSuggestionsClient = createNotesUserSuggestionsClient();
 	const shareGrantsClient = createNotesShareGrantsClient();
@@ -925,12 +950,31 @@ export function initCanvas(): void {
 	}
 
 	function syncShareUiAccessState(): void {
+		const canReadDocument = permissionsController.canReadDocument();
+		dom.shareToolbar.hidden = !canReadDocument;
+		if (!canReadDocument) {
+			dom.shareInviteButton.disabled = true;
+			shareInviteControls.close();
+			shareCollaboratorPopoverControls?.close();
+			shareCollaboratorsController.clear();
+			return;
+		}
+
 		const canManageSharing = canManageSharingForCurrentBoard();
 		dom.shareInviteButton.disabled = !canManageSharing;
 		if (!canManageSharing) {
 			shareInviteControls.close();
 			shareCollaboratorPopoverControls?.close();
 		}
+	}
+
+	function syncCanvasAccessStateUi(isCurrentBoardReadable: boolean): void {
+		const activeBoardTitle = (currentBoard().title || "Home").trim() || "Home";
+		accessStateUiController.sync({
+			accessState: permissionsController.getAccessState(),
+			isCurrentBoardReadable,
+			currentBoardTitle: activeBoardTitle,
+		});
 	}
 
 	function getCurrentShareCollaboratorsScopeKey(): string | null {
@@ -1191,6 +1235,7 @@ export function initCanvas(): void {
 				element.closest(".toolbar") ||
 				element.closest("#zoom-indicator") ||
 				element.closest("#zoom-menu") ||
+				element.closest("#canvas-no-access-state") ||
 				element.closest("#share-toolbar") ||
 				element.closest("#share-invite-popover") ||
 				element.closest("#share-collaborator-popover") ||
@@ -2862,6 +2907,7 @@ export function initCanvas(): void {
 			shareInviteControls.close();
 			shareCollaboratorPopoverControls?.close();
 			syncShareUiAccessState();
+			syncCanvasAccessStateUi(false);
 			scheduleShareCollaboratorsRefresh({ force: true, suppressErrorStatus: true });
 			applyCameraTransform();
 			return;
@@ -2895,6 +2941,7 @@ export function initCanvas(): void {
 		refreshConnectionPreview();
 		refreshSelectedItemUI();
 		refreshBoardHeader();
+		syncCanvasAccessStateUi(true);
 		scheduleShareCollaboratorsRefresh();
 		applyCameraTransform();
 	}
@@ -3775,7 +3822,7 @@ export function initCanvas(): void {
 
 		isRefreshingAuthContext = true;
 		try {
-			const session = await sessionClient.getSession();
+			const session = await persistenceSessionClient.getSession();
 			const nextAuthContextKey = getAuthContextKey(session);
 			const shouldHydrate =
 				forceHydrate ||

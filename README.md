@@ -30,6 +30,7 @@ Visual note-making canvas app for `notes.darketomaly.com`, with local persistenc
 - Clicking a collaborator avatar opens a share-style profile popover with expanded avatar, username, and a **Remove access** action that calls `DELETE /v1/notes/share/grants/{grantId}`.
 - Share grant management is owner-scoped in the client: add/remove/list calls run for authenticated cloud owners on the active board scope.
 - Invite submit outcomes reuse the existing top-right status pill: success shows a green-check message and failures show a red-cross message.
+- Fully denied scopes now show a centered no-access state so permission failures are explicit.
 
 ## URL deep-linking (board navigation)
 
@@ -55,11 +56,13 @@ Visual note-making canvas app for `notes.darketomaly.com`, with local persistenc
 - **Client behavior (`notes`):**
   - logged out: guest-local persistence (`localStorage`) only
   - logged in: cloud as strict source of truth; empty cloud stays empty
+  - localhost development origins are forced to guest-local persistence mode so local testing does not depend on cloud auth/session state
   - auth/network failures: falls back to local notes and shows source status
   - auth switching: guest-local notes remain isolated from account cloud/mirror notes
   - scoped access hydration: cloud access/scope envelopes now flow into a board-aware permission gate that restricts mutations to editable scopes
   - runtime auth refresh: focus/visibility and periodic checks detect auth-context changes and rehydrate only on context switch, so login/logout updates apply without manual reload or camera snapback
   - top-right status pill animates in/out with `Loaded cloud notes` / `Loaded local notes`, and is also reused for invite outcome messages
+  - cloud `403` responses fail closed into a denied-access state (no fallback to local guest/cache snapshots)
   - restricted embeds: if `localStorage` access is blocked, client falls back to in-memory cache for the page session
   - tab sync: same-origin BroadcastChannel/storage-event replication
 

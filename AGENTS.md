@@ -19,7 +19,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 ## Current architecture map
 
 - `src/components/Canvas.astro`
-  - Canvas shell and static UI elements (layers, toolbars, share header/invite + collaborator popovers, context menu, scrollbars, persistence-source status HUD).
+  - Canvas shell and static UI elements (layers, toolbars, share header/invite + collaborator popovers, no-access empty state, context menu, scrollbars, persistence-source status HUD).
 - `src/scripts/canvas.ts`
   - Composition root: wires modules, board state, item rendering, top-level event plumbing, and startup auth-aware document hydration.
 - `src/scripts/canvas/model.ts`
@@ -83,6 +83,8 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
   - Share-header collaborator avatar controller for invited GitHub usernames (normalized dedupe, GitHub avatar URL mapping, compact circle-avatar rendering with overflow count, and hover/focus username tooltip rendering).
 - `src/scripts/canvas/share-collaborator-popover-controls.ts`
   - Collaborator profile popover controller for avatar click/focus actions (profile card rendering, outside-click close behavior, and remove-access action lifecycle).
+- `src/scripts/canvas/access-state-ui.ts`
+  - Access-state HUD controller for no-access empty-state messaging derived from resolved permission state.
 - `src/scripts/canvas/status-pill.ts`
   - Reusable top-right status pill controller (show/hide lifecycle, timed fade-out, and tone/icon variants used by both persistence-source and share-invite outcomes).
 - `src/scripts/canvas/keyboard-shortcuts.ts`
@@ -119,6 +121,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 
 - Notes support rich-text content editing and bold formatting via floating toolbar.
 - Scoped access enforcement now blocks client-side mutations (create/edit/resize/drag/delete/duplicate/paste/connect, undo/redo, and rename) when the active board is not editable for the resolved access context.
+- Fully unreadable scopes now render a centered no-access empty state instead of exposing stale local fallback content.
 - Pressing Enter on an empty note is allowed; intentional blank lines persist after blur, while untouched single-line empty markup is normalized back to empty.
 - Groups and organizers support inline title renaming.
 - Note rich-text edits and group/organizer title renames mark document mutations on blur so autosave persists those content-only changes even without history transactions.
@@ -206,10 +209,12 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Non-editable sessions (for example scoped viewers) suppress autosave + tab-sync publication for local navigation-only changes, preventing unauthorized cloud writes from client state churn.
 - If browser/embed privacy restrictions block localStorage access, persistence gracefully falls back to in-memory storage for the active page session (no crash, but no durable local writes).
 - On startup, persistence now resolves auth state via backend session endpoint and hydrates from cloud when authenticated; otherwise it hydrates from local cache.
+- On localhost development origins (`localhost`, `127.0.0.1`, `::1`), persistence is forced to guest-local mode so local datasets remain stable while share UX uses localhost mocks.
 - Guest-local notes are now stored in a dedicated local bucket that is isolated from authenticated cloud-cache mirrors, so logging in/out no longer overwrites the guest-local dataset.
 - Authenticated mode now treats cloud as strict source-of-truth; if cloud workspace is empty, the canvas starts empty rather than auto-bootstrapping from local cache.
 - Runtime auth/session changes (for example login/logout in another tab while notes stays open, including embedded iframe usage) now trigger periodic + focus/visibility auth-context checks; canvas re-hydration runs only when auth context actually changes, so camera pan/scroll state is not repeatedly reset.
 - Cloud persistence failures fall back to local cached snapshots, so temporary network/backend issues do not block editing.
+- Cloud `403 forbidden` hydration now fails closed as an explicit no-access state (no fallback to local guest/cache snapshots).
 - Cloud save conflicts (`409 version_conflict`) now resolve deterministically by comparing document freshness (`metadata.updatedAt`, then stable serialized tie-break); local-winner conflicts retry bounded cloud saves, server-winner conflicts queue/apply the server snapshot.
 - Invalid persisted payloads fail closed (ignored load) while parseable-but-messy payloads are normalized through migration/normalization helpers before apply.
 - Open tabs now sync snapshots peer-to-peer (same-origin) so edits in one tab apply live in other tabs.
@@ -237,6 +242,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Remote-applied snapshots flow through `applyDocumentSnapshot(...)`; `document-apply` changes are excluded from autosave/rebroadcast to prevent sync ping-pong loops.
 - Sharing/invitation groundwork now has a dedicated typed contract parser surface (`src/scripts/canvas/sharing/contracts.ts`) aligned with backend payload shapes, while remaining behavior-neutral until invitation/access enforcement is wired.
 - Cloud document envelopes now parse optional effective-access/scope payloads and propagate a normalized access state into the client permission controller during hydration/fallback flows.
+- Auth-aware cloud hydration now treats `403 forbidden` as authoritative denied access and emits a cloud-source denied access state (`canRead/canEdit = false`) for no-access UX handling.
 - Realtime protocol envelopes are validated fail-closed at the contract boundary; malformed session/event payloads are rejected before reaching canvas interaction layers.
 - `CANVAS_DOCUMENT_VERSION` in `src/scripts/canvas/document.ts` is a **schema** version, not an edit/version-history counter.
 - Bump `CANVAS_DOCUMENT_VERSION` **only** when the persisted document shape changes (field add/remove/rename/move, payload restructure, semantics requiring data rewrite).

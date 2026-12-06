@@ -32,6 +32,10 @@
 	top: 1rem;
 	left: 1rem;
 	z-index: 5;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.45rem;
 	max-width: calc(100% - 2rem);
 }
 

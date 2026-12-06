@@ -135,6 +135,21 @@ export function createFullCanvasDocumentAccessState(
 	};
 }
 
+function createDeniedCanvasDocumentAccessState(
+	source: CanvasDocumentAccessSource,
+	workspaceId: string | null = null,
+): CanvasDocumentAccessState {
+	return {
+		source,
+		workspaceId,
+		isWorkspaceOwner: false,
+		canRead: false,
+		canEdit: false,
+		scopeBoardId: null,
+		effectiveScopeRootBoardIds: [],
+	};
+}
+
 export function createCanvasCloudSessionClient({
 	apiBaseUrl = DEFAULT_CLOUD_API_BASE_URL,
 	authEndpointPath = DEFAULT_SESSION_ENDPOINT_PATH,
@@ -369,6 +384,22 @@ export function createAuthAwareCanvasDocumentPersistenceAdapter({
 					notifyResolvedAccessState(createFullCanvasDocumentAccessState("local"));
 					notifyDocumentLoaded("local");
 					return guestDocument;
+				}
+				if (
+					error instanceof CanvasCloudRequestError &&
+					error.status === 403
+				) {
+					const deniedAccessState = createDeniedCanvasDocumentAccessState(
+						"cloud",
+					);
+					knownCloudAccessBySessionStorageKey.set(
+						sessionStorageKey,
+						deniedAccessState,
+					);
+					knownEmptyCloudSessionKeys.add(sessionStorageKey);
+					notifyResolvedAccessState(deniedAccessState);
+					notifyDocumentLoaded("cloud");
+					return null;
 				}
 
 				onCloudSyncError?.(error);

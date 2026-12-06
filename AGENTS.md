@@ -62,7 +62,9 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - `src/scripts/canvas/state.ts`
   - Canonical canvas state boundary for board-path navigation, history transaction plumbing, and document snapshot/apply hooks, including metadata timestamp updates on local state changes.
 - `src/scripts/canvas/url-state.ts`
-  - Canvas URL-state controller for board deep-link parsing/sync (`?board=<id>` with hash fallback), iframe parent message bridging (`notes-canvas-url-sync.v1`), and embed host title sync updates.
+  - Canvas URL-state controller for board deep-link parsing/sync (`?board=<id>` with hash fallback), title query sync (`?title=<board-or-group-title>`), iframe parent message bridging (`notes-canvas-url-sync.v1`), and embed host title sync updates.
+- `src/lib/notes-seo.ts`
+  - Server-rendered notes metadata resolver that derives page/social title from URL query (`title`) while preserving the fixed notes description copy.
 - `src/scripts/canvas/group-drop.ts`
   - Group drop-target resolution and cross-board item transfer helpers.
 - `src/scripts/canvas/organizer-layout.ts`
@@ -102,8 +104,10 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Root board with nested boards via **Group** items.
 - Breadcrumb navigation reflects board stack.
 - Canvas navigation now deep-links by board ID: the active board is mirrored to URL state (`?board=<id>`, with hash fallback support), and startup applies a requested board ID when present/readable.
+- Canvas URL state now also mirrors the active page title into `?title=<board-or-group-title>` so copied links can preserve group/home-aware preview titles.
 - Embedded mode now emits/consumes `postMessage` URL-sync events (`notes-canvas-url-sync.v1`) so host pages (for example `darketomaly.com/tools/note`) can mirror and drive board deep-links.
 - Embedded mode now publishes current canvas page titles to the same URL-sync channel so host pages can mirror group-aware bookmark titles.
+- `src/pages/index.astro` is runtime-rendered (`prerender = false`) so notes social/page metadata can resolve from URL query state instead of always emitting a static `Notes` title.
 - Item types: **note, group, organizer, image**.
 - Item creation:
   - Double-click canvas creates a note.

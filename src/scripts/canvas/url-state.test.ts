@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	buildUrlWithBoardId,
+	buildUrlWithPageTitle,
 	normalizeBoardId,
 	parseBoardIdFromUrl,
 } from "./url-state";
@@ -43,6 +44,26 @@ describe("buildUrlWithBoardId", () => {
 	it("preserves hash fragments", () => {
 		expect(buildUrlWithBoardId("https://notes.darketomaly.com/#tools", "board-99")).toBe(
 			"https://notes.darketomaly.com/?board=board-99#tools",
+		);
+	});
+});
+
+describe("buildUrlWithPageTitle", () => {
+	it("writes the title query parameter", () => {
+		expect(
+			buildUrlWithPageTitle("https://notes.darketomaly.com/?board=board-99", "Notes | Home"),
+		).toBe("https://notes.darketomaly.com/?board=board-99&title=Notes+%7C+Home");
+	});
+
+	it("preserves hash fragments", () => {
+		expect(buildUrlWithPageTitle("https://notes.darketomaly.com/#tools", "Home")).toBe(
+			"https://notes.darketomaly.com/?title=Home#tools",
+		);
+	});
+
+	it("returns the same URL for invalid title values", () => {
+		expect(buildUrlWithPageTitle("https://notes.darketomaly.com/?board=x", "   ")).toBe(
+			"https://notes.darketomaly.com/?board=x",
 		);
 	});
 });

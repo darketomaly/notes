@@ -1,4 +1,6 @@
 const DEFAULT_BOARD_QUERY_PARAM = "board";
+const DEFAULT_TITLE_QUERY_PARAM = "title";
+const MAX_PAGE_TITLE_LENGTH = 120;
 const URL_SYNC_NAMESPACE = "notes-canvas-url-sync.v1";
 
 type UrlSyncMessageKind = "ready" | "board-changed" | "set-board" | "title-changed";
@@ -12,6 +14,7 @@ interface UrlSyncMessage {
 
 interface CreateCanvasUrlStateControllerOptions {
 	boardQueryParam?: string;
+	titleQueryParam?: string;
 	onExternalBoardRequest?: (boardId: string) => void;
 }
 
@@ -70,8 +73,24 @@ export function buildUrlWithBoardId(
 	return url.toString();
 }
 
+export function buildUrlWithPageTitle(
+	href: string,
+	pageTitle: string,
+	titleQueryParam = DEFAULT_TITLE_QUERY_PARAM,
+): string {
+	const normalizedPageTitle = normalizePageTitle(pageTitle);
+	if (!normalizedPageTitle) {
+		return href;
+	}
+
+	const url = new URL(href);
+	url.searchParams.set(titleQueryParam, normalizedPageTitle);
+	return url.toString();
+}
+
 export function createCanvasUrlStateController({
 	boardQueryParam = DEFAULT_BOARD_QUERY_PARAM,
+	titleQueryParam = DEFAULT_TITLE_QUERY_PARAM,
 	onExternalBoardRequest,
 }: CreateCanvasUrlStateControllerOptions = {}): CanvasUrlStateController {
 	const windowRef = (globalThis as { window?: Window }).window;
@@ -137,10 +156,15 @@ export function createCanvasUrlStateController({
 				return;
 			}
 
-			const nextUrl = buildUrlWithBoardId(
+			const nextUrlWithBoard = buildUrlWithBoardId(
 				windowRef.location.href,
 				normalizedBoardId,
 				boardQueryParam,
+			);
+			const nextUrl = buildUrlWithPageTitle(
+				nextUrlWithBoard,
+				windowRef.document.title,
+				titleQueryParam,
 			);
 			if (nextUrl !== windowRef.location.href) {
 				windowRef.history.replaceState(windowRef.history.state, "", nextUrl);
@@ -156,6 +180,15 @@ export function createCanvasUrlStateController({
 			const normalizedPageTitle = normalizePageTitle(pageTitle);
 			if (!normalizedPageTitle) {
 				return;
+			}
+
+			const nextUrl = buildUrlWithPageTitle(
+				windowRef.location.href,
+				normalizedPageTitle,
+				titleQueryParam,
+			);
+			if (nextUrl !== windowRef.location.href) {
+				windowRef.history.replaceState(windowRef.history.state, "", nextUrl);
 			}
 			postToParent("title-changed", lastSyncedBoardId, normalizedPageTitle);
 		},
@@ -201,6 +234,14 @@ function normalizePageTitle(value: unknown): string | null {
 		return null;
 	}
 
-	const normalized = value.trim();
-	return normalized.length > 0 ? normalized : null;
+	const normalized = value
+		.replace(/[\u0000-\u001f\u007f]/g, " ")
+		.trim();
+	if (!normalized) {
+		return null;
+	}
+	if (normalized.length <= MAX_PAGE_TITLE_LENGTH) {
+		return normalized;
+	}
+	return `${normalized.slice(0, MAX_PAGE_TITLE_LENGTH - 1).trimEnd()}…`;
 }

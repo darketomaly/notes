@@ -29,10 +29,11 @@ Visual note-making canvas app for `notes.darketomaly.com`, with local persistenc
 
 ## URL deep-linking (board navigation)
 
-- Active board navigation now syncs into URL state as `?board=<boardId>` (with hash fallback parsing for compatibility).
+- Active board navigation now syncs into URL state as `?board=<boardId>`, and the active canvas title syncs as `?title=<boardOrGroupTitle>` (with hash fallback parsing for board compatibility).
 - On startup, the canvas applies a requested board ID when the board exists and is readable.
 - Embedded mode publishes/consumes `postMessage` URL-sync events under `notes-canvas-url-sync.v1` so host pages (like `darketomaly.com/tools/note`) can mirror and drive board links.
 - Embedded mode also publishes page-title updates over the same channel so host pages can mirror board/group-aware bookmark titles.
+- Notes route metadata now resolves server-side from URL query state: `title` drives preview/page title while description remains fixed as `A visual notes canvas for organizing ideas into connected groups.`.
 
 ## Realtime protocol foundation (pre-transport UX)
 
@@ -64,6 +65,7 @@ Visual note-making canvas app for `notes.darketomaly.com`, with local persistenc
 |---|---|
 | `npm install` | Install dependencies |
 | `npm run dev` | Start local dev server |
+| `npm run start` | Start built server entrypoint |
 | `npm run test` | Run Vitest suite |
 | `npm run build` | Build production bundle |
 | `npm run preview` | Preview latest build |

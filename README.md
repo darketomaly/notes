@@ -27,6 +27,12 @@ Visual note-making canvas app for `notes.darketomaly.com`, with local persistenc
 - Invite parsing is client-side only for now (trim + empty filtering + case-insensitive dedupe), and submit emits an internal canvas event for future invitation API wiring.
 - Invite submit outcomes reuse the existing top-right status pill: success shows a green-check message and failures show a red-cross message.
 
+## URL deep-linking (board navigation)
+
+- Active board navigation now syncs into URL state as `?board=<boardId>` (with hash fallback parsing for compatibility).
+- On startup, the canvas applies a requested board ID when the board exists and is readable.
+- Embedded mode publishes/consumes `postMessage` URL-sync events under `notes-canvas-url-sync.v1` so host pages (like `darketomaly.com/tools/note`) can mirror and drive board links.
+
 ## Realtime protocol foundation (pre-transport UX)
 
 - Added typed realtime contract parsing at `src/scripts/canvas/realtime/contracts.ts` for:

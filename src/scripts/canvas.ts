@@ -96,6 +96,7 @@ import { createCanvasStatusPillController } from "./canvas/status-pill";
 import { createNotesUserSuggestionsClient } from "./canvas/sharing/user-suggestions-client";
 import { createShareCollaboratorsController } from "./canvas/share-collaborators";
 import { createShareCollaboratorPopoverControls } from "./canvas/share-collaborator-popover-controls";
+import { createCanvasUrlStateController } from "./canvas/url-state";
 
 interface ConnectionDraft {
 	fixedItemId: string;
@@ -370,6 +371,16 @@ export function initCanvas(): void {
 	const permissionsController = createCanvasPermissionsController(
 		createFullCanvasDocumentAccessState("local"),
 	);
+	let pendingBoardIdFromUrl: string | null = null;
+	let isApplyingBoardIdFromUrl = false;
+	let isBoardIdFromUrlApplyScheduled = false;
+	const urlStateController = createCanvasUrlStateController({
+		onExternalBoardRequest: (boardId) => {
+			pendingBoardIdFromUrl = boardId;
+			scheduleBoardIdFromUrlApply();
+		},
+	});
+	pendingBoardIdFromUrl = urlStateController.getInitialBoardId();
 	const canvasState = createCanvasStateController({
 		selectedItemIds,
 		getCameraState: () => cameraControls.getState(),
@@ -377,6 +388,9 @@ export function initCanvas(): void {
 			cameraControls.setState(camera);
 		},
 		onDidChange: (change) => {
+			if (!isApplyingBoardIdFromUrl) {
+				syncCurrentBoardIdToUrl();
+			}
 			if (change.reason === "document-apply" || isApplyingRemoteDocument) {
 				return;
 			}
@@ -752,6 +766,105 @@ export function initCanvas(): void {
 
 	function canEditCurrentBoard(): boolean {
 		return canEditBoardById(currentBoard().id);
+	}
+
+	function syncCurrentBoardIdToUrl(): void {
+		urlStateController.replaceBoardId(currentBoard().id);
+	}
+
+	function scheduleBoardIdFromUrlApply(): void {
+		if (isBoardIdFromUrlApplyScheduled) {
+			return;
+		}
+		isBoardIdFromUrlApplyScheduled = true;
+		queueMicrotask(() => {
+			isBoardIdFromUrlApplyScheduled = false;
+			applyPendingBoardIdFromUrl();
+		});
+	}
+
+	function applyPendingBoardIdFromUrl(): void {
+		if (isApplyingBoardIdFromUrl) {
+			return;
+		}
+		const boardId = pendingBoardIdFromUrl;
+		if (!boardId) {
+			return;
+		}
+
+		isApplyingBoardIdFromUrl = true;
+		try {
+			const didNavigate = navigateToBoardId(boardId);
+			if (didNavigate) {
+				pendingBoardIdFromUrl = null;
+				syncCurrentBoardIdToUrl();
+				renderBoard();
+			}
+		} finally {
+			isApplyingBoardIdFromUrl = false;
+		}
+	}
+
+	function navigateToBoardId(boardId: string): boolean {
+		if (currentBoard().id === boardId) {
+			return false;
+		}
+		if (!canReadBoardById(boardId)) {
+			return false;
+		}
+
+		const rootBoard = canvasState.getBoardStack()[0];
+		if (!rootBoard) {
+			return false;
+		}
+		const targetPath = resolveBoardPathById(rootBoard, boardId);
+		if (!targetPath) {
+			return false;
+		}
+
+		const currentPath = Array.from(canvasState.getBoardStack());
+		let sharedDepth = 0;
+		while (
+			sharedDepth < currentPath.length &&
+			sharedDepth < targetPath.length &&
+			currentPath[sharedDepth].id === targetPath[sharedDepth].id
+		) {
+			sharedDepth += 1;
+		}
+
+		if (sharedDepth === currentPath.length && sharedDepth === targetPath.length) {
+			return false;
+		}
+
+		if (currentPath.length > sharedDepth) {
+			const collapseIndex = Math.max(0, sharedDepth - 1);
+			canvasState.navigateToPathIndex(collapseIndex);
+		}
+
+		for (let index = Math.max(1, sharedDepth); index < targetPath.length; index += 1) {
+			canvasState.openChildBoard(targetPath[index]);
+		}
+
+		return true;
+	}
+
+	function resolveBoardPathById(rootBoard: Board, boardId: string): Board[] | null {
+		if (rootBoard.id === boardId) {
+			return [rootBoard];
+		}
+
+		for (const item of rootBoard.items) {
+			if (item.type !== "group") {
+				continue;
+			}
+			const childPath = resolveBoardPathById(item.board, boardId);
+			if (!childPath) {
+				continue;
+			}
+			return [rootBoard, ...childPath];
+		}
+
+		return null;
 	}
 
 	function applyResolvedAccessState(state: CanvasDocumentAccessState): void {
@@ -3343,10 +3456,13 @@ export function initCanvas(): void {
 			clearInterval(authStateRefreshIntervalHandle);
 			authStateRefreshIntervalHandle = null;
 		}
+		urlStateController.dispose();
 		statusPillController.dispose();
 	});
 
 	renderBoard();
+	syncCurrentBoardIdToUrl();
+	scheduleBoardIdFromUrlApply();
 	void refreshAuthContextAndHydrate({ forceHydrate: true }).catch((error: unknown) => {
 		console.error("Failed to hydrate canvas document from persistence.", error);
 	});
@@ -3420,11 +3536,13 @@ export function initCanvas(): void {
 		try {
 			const persistedDocument = await persistenceAdapter.loadDocument();
 			if (!persistedDocument) {
+				scheduleBoardIdFromUrlApply();
 				return;
 			}
 			const sanitizedPersistedDocument =
 				sanitizeDocumentForPermissions(persistedDocument);
 			if (!sanitizedPersistedDocument) {
+				scheduleBoardIdFromUrlApply();
 				return;
 			}
 			const currentDocument = canvasState.createDocumentSnapshot();
@@ -3434,6 +3552,7 @@ export function initCanvas(): void {
 			) {
 				applyRemoteDocument(sanitizedPersistedDocument);
 			}
+			scheduleBoardIdFromUrlApply();
 		} finally {
 			isHydratingPersistenceDocument = false;
 			if (queuedPersistenceHydration) {

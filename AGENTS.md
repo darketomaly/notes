@@ -66,7 +66,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - `src/scripts/canvas/state.ts`
   - Canonical canvas state boundary for board-path navigation, history transaction plumbing, and document snapshot/apply hooks, including metadata timestamp updates on local state changes.
 - `src/scripts/canvas/url-state.ts`
-  - Canvas URL-state controller for board deep-link parsing/sync (`?board=<id>` with hash fallback), title query sync (`?title=<board-or-group-title>`), canonical public share-link shaping (`board` + `title` only), owner/workspace transport-context sync (`?ownerUserId=<id>&workspaceId=<id>`), iframe parent message bridging (`notes-canvas-url-sync.v1`), and embed host URL-context sync updates.
+  - Canvas URL-state controller for board deep-link parsing/sync (`?board=<id>` with hash fallback), title query sync (`?title=<board-or-group-title>`), canonical public share-link shaping (`board` + `title` only), iframe parent message bridging (`notes-canvas-url-sync.v1`), and embed host board/title sync updates.
 - `src/lib/notes-seo.ts`
   - Server-rendered notes metadata resolver that derives page/social title from URL query (`title`) while preserving the fixed notes description copy.
 - `src/scripts/canvas/group-drop.ts`
@@ -114,7 +114,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Startup now resolves board-only links (`?board=<id>`) through the backend board-link resolver when owner/workspace context is absent, then hydrates against the resolved owner/workspace scope.
 - Embedded mode now emits/consumes `postMessage` URL-sync events (`notes-canvas-url-sync.v1`) so host pages (for example `darketomaly.com/tools/note`) can mirror and drive board deep-links.
 - Embedded mode now publishes current canvas page titles to the same URL-sync channel so host pages can mirror group-aware bookmark titles.
-- URL sync now also propagates optional sharing context (`ownerUserId`, `workspaceId`) so embedded hosts can preserve scoped-collaboration links while navigating boards.
+- URL sync now mirrors board/title only; owner/workspace scope is resolved server-side from board links instead of being propagated in URL-sync payloads.
 - `src/pages/index.astro` is runtime-rendered (`prerender = false`) so notes social/page metadata can resolve from URL query state instead of always emitting a static `Notes` title.
 - Item types: **note, group, organizer, image**.
 - Item creation:
@@ -217,7 +217,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - On startup, persistence now resolves auth state via backend session endpoint and hydrates from cloud when authenticated; otherwise it hydrates from local cache.
 - On localhost development origins (`localhost`, `127.0.0.1`, `::1`), persistence is forced to guest-local mode so local datasets remain stable while share UX uses localhost mocks.
 - Cloud document requests now honor active scoped context (`ownerUserId`, `workspaceId`, `boardId/scopeRootBoardId`), including server-resolved board-link context for board-only URLs.
-- Unauthenticated sessions now fail closed to no-access when a shared-link owner context (`ownerUserId`) is present, rather than loading guest-local notes beneath shared-link URLs.
+- Unauthenticated sessions now fail closed to no-access when a shared-link owner scope is resolved (via board-link resolver or legacy owner context), rather than loading guest-local notes beneath shared-link URLs.
 - Guest-local notes are now stored in a dedicated local bucket that is isolated from authenticated cloud-cache mirrors, so logging in/out no longer overwrites the guest-local dataset.
 - Authenticated mode now treats cloud as strict source-of-truth; if cloud workspace is empty, the canvas starts empty rather than auto-bootstrapping from local cache.
 - Runtime auth/session changes (for example login/logout in another tab while notes stays open, including embedded iframe usage) now trigger periodic + focus/visibility auth-context checks; canvas re-hydration runs only when auth context actually changes, so camera pan/scroll state is not repeatedly reset.
@@ -251,7 +251,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Remote-applied snapshots flow through `applyDocumentSnapshot(...)`; `document-apply` changes are excluded from autosave/rebroadcast to prevent sync ping-pong loops.
 - Sharing/invitation now uses a dedicated typed contract parser surface (`src/scripts/canvas/sharing/contracts.ts`) aligned with backend payload shapes and active invitation/access enforcement wiring.
 - Sharing contracts now also include a typed board-link resolver response envelope (`workspaceId`, `ownerUserId`, `boardId`, `boardTitle`) so board-only public links can be resolved without exposing owner context in copied URLs.
-- Backend now exposes a board-link resolver endpoint (`GET /v1/notes/share/resolve-board-link?boardId=<id>`) backed by a board index table so board-only links can resolve owner/workspace context server-side; frontend migration to consume it is still pending.
+- Backend now exposes a board-link resolver endpoint (`GET /v1/notes/share/resolve-board-link?boardId=<id>`) backed by a board index table, and frontend startup consumes it whenever owner/workspace context is absent so board-only links hydrate scoped access directly.
 - Cloud document envelopes now parse optional effective-access/scope payloads and propagate a normalized access state into the client permission controller during hydration/fallback flows.
 - Auth-aware cloud hydration now treats `403 forbidden` as authoritative denied access and emits a cloud-source denied access state (`canRead/canEdit = false`) for no-access UX handling.
 - Realtime protocol envelopes are validated fail-closed at the contract boundary; malformed session/event payloads are rejected before reaching canvas interaction layers.

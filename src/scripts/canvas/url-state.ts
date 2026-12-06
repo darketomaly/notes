@@ -17,24 +17,17 @@ interface UrlSyncMessage {
 	kind: UrlSyncMessageKind;
 	boardId: string | null;
 	pageTitle: string | null;
-	workspaceId: string | null;
-	ownerUserId: string | null;
 }
 
 interface CreateCanvasUrlStateControllerOptions {
 	boardQueryParam?: string;
 	titleQueryParam?: string;
-	workspaceQueryParam?: string;
-	ownerQueryParam?: string;
 	onExternalBoardRequest?: (boardId: string) => void;
-	onExternalPersistenceContextRequest?: (context: CanvasUrlSyncPersistenceContext) => void;
 }
 
 interface CanvasUrlStateController {
 	getInitialBoardId: () => string | null;
-	getInitialPersistenceContext: () => CanvasUrlSyncPersistenceContext;
 	replaceBoardId: (boardId: string) => void;
-	replacePersistenceContext: (context: CanvasUrlSyncPersistenceContext) => void;
 	publishPageTitle: (pageTitle: string) => void;
 	dispose: () => void;
 }
@@ -190,18 +183,13 @@ export function buildPublicBoardShareUrl(
 export function createCanvasUrlStateController({
 	boardQueryParam = DEFAULT_BOARD_QUERY_PARAM,
 	titleQueryParam = DEFAULT_TITLE_QUERY_PARAM,
-	workspaceQueryParam = DEFAULT_WORKSPACE_QUERY_PARAM,
-	ownerQueryParam = DEFAULT_OWNER_QUERY_PARAM,
 	onExternalBoardRequest,
-	onExternalPersistenceContextRequest,
 }: CreateCanvasUrlStateControllerOptions = {}): CanvasUrlStateController {
 	const windowRef = (globalThis as { window?: Window }).window;
 	if (!windowRef) {
 		return {
 			getInitialBoardId: () => null,
-			getInitialPersistenceContext: () => ({ workspaceId: null, ownerUserId: null }),
 			replaceBoardId: () => {},
-			replacePersistenceContext: () => {},
 			publishPageTitle: () => {},
 			dispose: () => {},
 		};
@@ -209,15 +197,8 @@ export function createCanvasUrlStateController({
 
 	const getInitialBoardId = (): string | null =>
 		parseBoardIdFromUrl(windowRef.location.href, boardQueryParam);
-	const getInitialPersistenceContext = (): CanvasUrlSyncPersistenceContext =>
-		parsePersistenceContextFromUrl(
-			windowRef.location.href,
-			workspaceQueryParam,
-			ownerQueryParam,
-		);
 
 	let lastSyncedBoardId = getInitialBoardId();
-	let lastSyncedPersistenceContext = getInitialPersistenceContext();
 
 	const isEmbedded = windowRef.parent !== windowRef;
 	const postToParent = (
@@ -234,38 +215,8 @@ export function createCanvasUrlStateController({
 			kind,
 			boardId,
 			pageTitle,
-			workspaceId: lastSyncedPersistenceContext.workspaceId,
-			ownerUserId: lastSyncedPersistenceContext.ownerUserId,
 		};
 		windowRef.parent.postMessage(message, "*");
-	};
-
-	const replacePersistenceContextInternal = (
-		context: CanvasUrlSyncPersistenceContext,
-		notifyParent: boolean,
-	): void => {
-		const normalizedContext = normalizePersistenceContext(context);
-		if (arePersistenceContextsEqual(lastSyncedPersistenceContext, normalizedContext)) {
-			return;
-		}
-
-		const nextUrl = buildUrlWithPersistenceContext(
-			windowRef.location.href,
-			normalizedContext,
-			workspaceQueryParam,
-			ownerQueryParam,
-		);
-		if (nextUrl !== windowRef.location.href) {
-			windowRef.history.replaceState(windowRef.history.state, "", nextUrl);
-		}
-		lastSyncedPersistenceContext = normalizedContext;
-		if (notifyParent) {
-			postToParent(
-				"board-changed",
-				lastSyncedBoardId,
-				normalizePageTitle(windowRef.document.title),
-			);
-		}
 	};
 
 	const handleMessage = (event: MessageEvent): void => {
@@ -278,15 +229,6 @@ export function createCanvasUrlStateController({
 			return;
 		}
 
-		const requestedContext = normalizePersistenceContext({
-			workspaceId: message.workspaceId,
-			ownerUserId: message.ownerUserId,
-		});
-		if (!arePersistenceContextsEqual(lastSyncedPersistenceContext, requestedContext)) {
-			replacePersistenceContextInternal(requestedContext, false);
-			onExternalPersistenceContextRequest?.(requestedContext);
-		}
-
 		const requestedBoardId = normalizeBoardId(message.boardId);
 		if (!requestedBoardId || requestedBoardId === lastSyncedBoardId) {
 			return;
@@ -297,10 +239,8 @@ export function createCanvasUrlStateController({
 
 	windowRef.addEventListener("message", handleMessage);
 	postToParent("ready", lastSyncedBoardId, normalizePageTitle(windowRef.document.title));
-
 	return {
 		getInitialBoardId,
-		getInitialPersistenceContext,
 		replaceBoardId: (boardId) => {
 			const normalizedBoardId = normalizeBoardId(boardId);
 			if (!normalizedBoardId || normalizedBoardId === lastSyncedBoardId) {
@@ -312,19 +252,20 @@ export function createCanvasUrlStateController({
 				normalizedBoardId,
 				boardQueryParam,
 			);
-			const nextUrlWithContext = buildUrlWithPersistenceContext(
-				nextUrlWithBoard,
-				lastSyncedPersistenceContext,
-				workspaceQueryParam,
-				ownerQueryParam,
-			);
 			const nextUrl = buildUrlWithPageTitle(
-				nextUrlWithContext,
+				nextUrlWithBoard,
 				windowRef.document.title,
 				titleQueryParam,
 			);
-			if (nextUrl !== windowRef.location.href) {
-				windowRef.history.replaceState(windowRef.history.state, "", nextUrl);
+			const canonicalUrl = new URL(nextUrl);
+			canonicalUrl.searchParams.delete(DEFAULT_WORKSPACE_QUERY_PARAM);
+			canonicalUrl.searchParams.delete(DEFAULT_OWNER_QUERY_PARAM);
+			if (canonicalUrl.toString() !== windowRef.location.href) {
+				windowRef.history.replaceState(
+					windowRef.history.state,
+					"",
+					canonicalUrl.toString(),
+				);
 			}
 			lastSyncedBoardId = normalizedBoardId;
 			postToParent(
@@ -333,28 +274,26 @@ export function createCanvasUrlStateController({
 				normalizePageTitle(windowRef.document.title),
 			);
 		},
-		replacePersistenceContext: (context) => {
-			replacePersistenceContextInternal(context, true);
-		},
 		publishPageTitle: (pageTitle) => {
 			const normalizedPageTitle = normalizePageTitle(pageTitle);
 			if (!normalizedPageTitle) {
 				return;
 			}
 
-			const nextUrlWithContext = buildUrlWithPersistenceContext(
-				windowRef.location.href,
-				lastSyncedPersistenceContext,
-				workspaceQueryParam,
-				ownerQueryParam,
-			);
 			const nextUrl = buildUrlWithPageTitle(
-				nextUrlWithContext,
+				windowRef.location.href,
 				normalizedPageTitle,
 				titleQueryParam,
 			);
-			if (nextUrl !== windowRef.location.href) {
-				windowRef.history.replaceState(windowRef.history.state, "", nextUrl);
+			const canonicalUrl = new URL(nextUrl);
+			canonicalUrl.searchParams.delete(DEFAULT_WORKSPACE_QUERY_PARAM);
+			canonicalUrl.searchParams.delete(DEFAULT_OWNER_QUERY_PARAM);
+			if (canonicalUrl.toString() !== windowRef.location.href) {
+				windowRef.history.replaceState(
+					windowRef.history.state,
+					"",
+					canonicalUrl.toString(),
+				);
 			}
 			postToParent("title-changed", lastSyncedBoardId, normalizedPageTitle);
 		},
@@ -383,15 +322,11 @@ function parseUrlSyncMessage(value: unknown): UrlSyncMessage | null {
 
 	const boardId = normalizeBoardId(value.boardId);
 	const pageTitle = normalizePageTitle(value.pageTitle);
-	const workspaceId = normalizeWorkspaceId(value.workspaceId);
-	const ownerUserId = normalizeOwnerUserId(value.ownerUserId);
 	return {
 		namespace,
 		kind,
 		boardId,
 		pageTitle,
-		workspaceId,
-		ownerUserId,
 	};
 }
 

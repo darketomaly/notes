@@ -74,7 +74,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - `src/scripts/canvas/share-invite-suggestions.ts`
   - Invite suggestion query + request controller (debounced lookup, selected-user filtering, suggestion list rendering, click/Tab acceptance, and abort/hide lifecycle).
 - `src/scripts/canvas/share-collaborators.ts`
-  - Share-header collaborator avatar controller for invited GitHub usernames (normalized dedupe, GitHub avatar URL mapping, and compact circle-avatar rendering with overflow count).
+  - Share-header collaborator avatar controller for invited GitHub usernames (normalized dedupe, GitHub avatar URL mapping, compact circle-avatar rendering with overflow count, and hover/focus username tooltip rendering).
 - `src/scripts/canvas/status-pill.ts`
   - Reusable top-right status pill controller (show/hide lifecycle, timed fade-out, and tone/icon variants used by both persistence-source and share-invite outcomes).
 - `src/scripts/canvas/keyboard-shortcuts.ts`
@@ -167,6 +167,8 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Pressing **Tab** while suggestions are visible accepts the latest suggestion (top candidate) into the invite chip list.
 - Pressing **Arrow Up/Down** while suggestions are visible now cycles the highlighted suggestion, and **Enter** accepts the highlighted suggestion into the invite chip list.
 - Successful invite submits now add invited GitHub usernames to the share header as circular profile avatars (with compact overflow count when many invitees exist).
+- Hovering or keyboard-focusing a collaborator avatar now shows a canvas-styled tooltip with that collaborator’s GitHub username.
+- The share header and invite popover are offset slightly left to avoid overlapping the dynamic right-edge canvas scrollbar.
 - Invite submit outcomes now reuse the top-right status pill: successful submits show a green-check success message, while failed submits show a red-cross failure message.
 - Share toolbar/popover interactions block canvas hit-through and close on outside click/Escape to match existing canvas overlay behavior.
 

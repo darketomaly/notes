@@ -63,15 +63,26 @@ export function createShareCollaboratorsController({
 			const item = document.createElement("li");
 			item.className = "share-collaborators-item";
 
+			const avatarTrigger = document.createElement("span");
+			avatarTrigger.className = "share-collaborators-avatar-trigger";
+			avatarTrigger.tabIndex = 0;
+			avatarTrigger.setAttribute("aria-label", collaborator.login);
+
 			const avatar = document.createElement("img");
 			avatar.className = "share-collaborators-avatar";
 			avatar.src = collaborator.avatarUrl;
-			avatar.alt = collaborator.login;
+			avatar.alt = "";
 			avatar.decoding = "async";
 			avatar.loading = "lazy";
 			avatar.referrerPolicy = "no-referrer";
-			avatar.title = collaborator.login;
-			item.appendChild(avatar);
+			avatarTrigger.appendChild(avatar);
+
+			const tooltip = document.createElement("span");
+			tooltip.className = "share-collaborators-tooltip";
+			tooltip.textContent = collaborator.login;
+			avatarTrigger.appendChild(tooltip);
+
+			item.appendChild(avatarTrigger);
 
 			list.appendChild(item);
 		}

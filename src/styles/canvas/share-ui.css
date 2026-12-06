@@ -1,7 +1,7 @@
 .share-toolbar {
 	position: absolute;
 	top: 1rem;
-	right: 1rem;
+	right: 1.6rem;
 	z-index: 8;
 	display: flex;
 	align-items: center;
@@ -32,12 +32,25 @@
 }
 
 .share-collaborators-item {
+	position: relative;
 	display: inline-flex;
 	align-items: center;
 }
 
 .share-collaborators-item + .share-collaborators-item {
 	margin-left: -0.3rem;
+}
+
+.share-collaborators-avatar-trigger {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: 999px;
+}
+
+.share-collaborators-avatar-trigger:focus-visible {
+	outline: none;
 }
 
 .share-collaborators-avatar,
@@ -60,6 +73,48 @@
 .share-collaborators-avatar {
 	display: block;
 	object-fit: cover;
+}
+
+.share-collaborators-tooltip {
+	position: absolute;
+	left: 50%;
+	bottom: calc(100% + 0.4rem);
+	transform: translateX(-50%) translateY(3px);
+	z-index: 3;
+	opacity: 0;
+	visibility: hidden;
+	pointer-events: none;
+	white-space: nowrap;
+	padding: 0.2rem 0.45rem;
+	border: 1px solid #3b3d42;
+	border-radius: 0.32rem;
+	background: rgba(15, 17, 22, 0.96);
+	color: #d7dce7;
+	font-size: 0.72rem;
+	letter-spacing: 0.01em;
+	box-shadow: 0 8px 18px rgba(0, 0, 0, 0.38);
+	transition:
+		opacity 140ms ease,
+		visibility 140ms ease,
+		transform 140ms ease;
+}
+
+.share-collaborators-tooltip::after {
+	content: "";
+	position: absolute;
+	left: 50%;
+	top: 100%;
+	transform: translateX(-50%);
+	border-width: 4px;
+	border-style: solid;
+	border-color: rgba(15, 17, 22, 0.96) transparent transparent transparent;
+}
+
+.share-collaborators-avatar-trigger:hover .share-collaborators-tooltip,
+.share-collaborators-avatar-trigger:focus-visible .share-collaborators-tooltip {
+	opacity: 1;
+	visibility: visible;
+	transform: translateX(-50%) translateY(0);
 }
 
 .share-invite-button {
@@ -104,7 +159,7 @@
 .share-invite-popover {
 	position: absolute;
 	top: calc(1rem + 2.7rem);
-	right: 1rem;
+	right: 1.6rem;
 	z-index: 22;
 	width: min(320px, calc(100vw - 2rem));
 	padding: 0.75rem;

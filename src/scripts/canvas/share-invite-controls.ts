@@ -231,6 +231,14 @@ export function createShareInviteControls({
 			close();
 			return;
 		}
+		if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+			event.preventDefault();
+			const direction: 1 | -1 = event.key === "ArrowDown" ? 1 : -1;
+			if (!suggestionsController.moveActiveSuggestion(direction)) {
+				suggestionsController.requestSuggestions();
+			}
+			return;
+		}
 		if (event.key === "Tab" && suggestionsController.acceptLatestSuggestion()) {
 			event.preventDefault();
 			return;
@@ -242,6 +250,10 @@ export function createShareInviteControls({
 			return;
 		}
 		if (event.key === "Enter") {
+			if (suggestionsController.acceptActiveSuggestion()) {
+				event.preventDefault();
+				return;
+			}
 			event.preventDefault();
 			void submit();
 		}

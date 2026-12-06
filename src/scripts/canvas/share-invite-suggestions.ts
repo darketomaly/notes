@@ -17,6 +17,8 @@ interface ShareInviteSuggestionsController {
 	hideSuggestions: () => void;
 	clearSuggestionRequest: () => void;
 	acceptLatestSuggestion: () => boolean;
+	acceptActiveSuggestion: () => boolean;
+	moveActiveSuggestion: (direction: 1 | -1) => boolean;
 }
 
 const DEFAULT_INVITE_SUGGESTIONS_DEBOUNCE_MS = 140;
@@ -43,6 +45,33 @@ export function getActiveInviteSuggestionQuery(input: string): string | null {
 	return normalized;
 }
 
+export function getNextInviteSuggestionIndex(
+	currentIndex: number,
+	totalSuggestions: number,
+	direction: 1 | -1,
+): number | null {
+	if (!Number.isFinite(totalSuggestions) || totalSuggestions <= 0) {
+		return null;
+	}
+
+	if (
+		!Number.isFinite(currentIndex) ||
+		currentIndex < 0 ||
+		currentIndex >= totalSuggestions
+	) {
+		return direction > 0 ? 0 : totalSuggestions - 1;
+	}
+
+	const nextIndex = currentIndex + direction;
+	if (nextIndex < 0) {
+		return totalSuggestions - 1;
+	}
+	if (nextIndex >= totalSuggestions) {
+		return 0;
+	}
+	return nextIndex;
+}
+
 export function createShareInviteSuggestionsController({
 	inviteInput,
 	inviteSuggestions,
@@ -55,6 +84,7 @@ export function createShareInviteSuggestionsController({
 	limit = DEFAULT_INVITE_SUGGESTIONS_LIMIT,
 }: CreateShareInviteSuggestionsControllerOptions): ShareInviteSuggestionsController {
 	let visibleSuggestions: NotesUserSuggestion[] = [];
+	let activeSuggestionIndex = -1;
 	let suggestionsRequestId = 0;
 	let suggestionsRequestAbortController: AbortController | null = null;
 	let suggestionsDebounceHandle: ReturnType<typeof setTimeout> | null = null;
@@ -72,14 +102,33 @@ export function createShareInviteSuggestionsController({
 
 	const hideSuggestions = (): void => {
 		visibleSuggestions = [];
+		activeSuggestionIndex = -1;
 		inviteSuggestions.replaceChildren();
 		inviteSuggestions.hidden = true;
 		inviteInput.removeAttribute("aria-activedescendant");
 	};
 
+	const setActiveSuggestionIndex = (index: number): void => {
+		activeSuggestionIndex = index;
+		const items = Array.from(inviteSuggestions.querySelectorAll<HTMLElement>(".share-invite-suggestion-item"));
+		items.forEach((item, itemIndex) => {
+			item.classList.toggle("is-latest", itemIndex === index);
+		});
+
+		if (index < 0 || index >= items.length) {
+			inviteInput.removeAttribute("aria-activedescendant");
+			return;
+		}
+
+		const activeItem = items[index];
+		inviteInput.setAttribute("aria-activedescendant", activeItem.id);
+		activeItem.scrollIntoView({ block: "nearest" });
+	};
+
 	const renderSuggestions = (suggestions: NotesUserSuggestion[]): void => {
 		inviteSuggestions.replaceChildren();
 		if (suggestions.length === 0) {
+			activeSuggestionIndex = -1;
 			inviteSuggestions.hidden = true;
 			inviteInput.removeAttribute("aria-activedescendant");
 			return;
@@ -92,10 +141,6 @@ export function createShareInviteSuggestionsController({
 			item.className = "share-invite-suggestion-item";
 			item.setAttribute("role", "option");
 			item.id = suggestionId;
-			if (index === 0) {
-				item.classList.add("is-latest");
-				inviteInput.setAttribute("aria-activedescendant", suggestionId);
-			}
 
 			const action = document.createElement("button");
 			action.className = "share-invite-suggestion-action";
@@ -128,6 +173,7 @@ export function createShareInviteSuggestionsController({
 
 		inviteSuggestions.appendChild(fragments);
 		inviteSuggestions.hidden = false;
+		setActiveSuggestionIndex(0);
 	};
 
 	const acceptSuggestion = (login: string): void => {
@@ -196,6 +242,37 @@ export function createShareInviteSuggestionsController({
 		return true;
 	};
 
+	const acceptActiveSuggestion = (): boolean => {
+		if (visibleSuggestions.length === 0) {
+			return false;
+		}
+
+		const index =
+			activeSuggestionIndex >= 0 && activeSuggestionIndex < visibleSuggestions.length
+				? activeSuggestionIndex
+				: 0;
+		acceptSuggestion(visibleSuggestions[index].login);
+		return true;
+	};
+
+	const moveActiveSuggestion = (direction: 1 | -1): boolean => {
+		if (inviteSuggestions.hidden || visibleSuggestions.length === 0) {
+			return false;
+		}
+
+		const nextIndex = getNextInviteSuggestionIndex(
+			activeSuggestionIndex,
+			visibleSuggestions.length,
+			direction,
+		);
+		if (nextIndex === null) {
+			return false;
+		}
+
+		setActiveSuggestionIndex(nextIndex);
+		return true;
+	};
+
 	inviteSuggestions.addEventListener("pointerdown", (event) => {
 		event.preventDefault();
 	});
@@ -218,5 +295,7 @@ export function createShareInviteSuggestionsController({
 		hideSuggestions,
 		clearSuggestionRequest,
 		acceptLatestSuggestion,
+		acceptActiveSuggestion,
+		moveActiveSuggestion,
 	};
 }

@@ -5,7 +5,10 @@ import {
 	normalizeGitHubLogin,
 	parseInviteRecipients,
 } from "./share-invite-chips";
-import { getActiveInviteSuggestionQuery } from "./share-invite-suggestions";
+import {
+	getActiveInviteSuggestionQuery,
+	getNextInviteSuggestionIndex,
+} from "./share-invite-suggestions";
 
 describe("normalizeGitHubLogin", () => {
 	it("normalizes @-prefixed usernames", () => {
@@ -41,6 +44,27 @@ describe("getActiveInviteSuggestionQuery", () => {
 	it("returns null for invalid or empty active tokens", () => {
 		expect(getActiveInviteSuggestionQuery("alice, ")).toBeNull();
 		expect(getActiveInviteSuggestionQuery("alice, bad.user")).toBeNull();
+	});
+});
+
+describe("getNextInviteSuggestionIndex", () => {
+	it("cycles forward through suggestions with wrap-around", () => {
+		expect(getNextInviteSuggestionIndex(0, 3, 1)).toBe(1);
+		expect(getNextInviteSuggestionIndex(2, 3, 1)).toBe(0);
+	});
+
+	it("cycles backward through suggestions with wrap-around", () => {
+		expect(getNextInviteSuggestionIndex(2, 3, -1)).toBe(1);
+		expect(getNextInviteSuggestionIndex(0, 3, -1)).toBe(2);
+	});
+
+	it("starts at boundary when there is no active suggestion", () => {
+		expect(getNextInviteSuggestionIndex(-1, 3, 1)).toBe(0);
+		expect(getNextInviteSuggestionIndex(-1, 3, -1)).toBe(2);
+	});
+
+	it("returns null when there are no suggestions", () => {
+		expect(getNextInviteSuggestionIndex(0, 0, 1)).toBeNull();
 	});
 });
 

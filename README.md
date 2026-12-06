@@ -20,6 +20,7 @@ Visual note-making canvas app for `notes.darketomaly.com`, with local persistenc
 - Invite input now provides username autocomplete suggestions from backend-proxied public GitHub user search while typing.
 - On localhost development origins (`localhost`, `127.0.0.1`, `::1`), invite autocomplete falls back to local mock GitHub-style suggestions so local builds still show typeahead without cloud auth.
 - Pressing **Tab** accepts the latest (top) suggestion into the invite chip list.
+- Pressing **Arrow Up/Down** cycles the highlighted suggestion, and **Enter** accepts the highlighted suggestion into the invite chip list.
 - Invite parsing is client-side only for now (trim + empty filtering + case-insensitive dedupe), and submit emits an internal canvas event for future invitation API wiring.
 - Invite submit outcomes reuse the existing top-right status pill: success shows a green-check message and failures show a red-cross message.
 

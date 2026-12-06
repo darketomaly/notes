@@ -84,7 +84,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - `src/scripts/canvas/share-collaborator-popover-controls.ts`
   - Collaborator profile popover controller for avatar click/focus actions (profile card rendering, outside-click close behavior, and remove-access action lifecycle).
 - `src/scripts/canvas/access-state-ui.ts`
-  - Access-state HUD controller for no-access empty-state messaging derived from resolved permission state.
+  - Access-state HUD controller for no-access empty-state messaging and shared no-access home-navigation action wiring.
 - `src/scripts/canvas/status-pill.ts`
   - Reusable top-right status pill controller (show/hide lifecycle, timed fade-out, and tone/icon variants used by both persistence-source and share-invite outcomes).
 - `src/scripts/canvas/keyboard-shortcuts.ts`
@@ -123,6 +123,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Notes support rich-text content editing and bold formatting via floating toolbar.
 - Scoped access enforcement now blocks client-side mutations (create/edit/resize/drag/delete/duplicate/paste/connect, undo/redo, and rename) when the active board is not editable for the resolved access context.
 - Fully unreadable scopes now render a centered no-access empty state instead of exposing stale local fallback content.
+- The no-access empty state now includes a **Go to Home** action that returns users to their own home context (clears shared-link owner scope) for both authenticated and guest sessions.
 - Pressing Enter on an empty note is allowed; intentional blank lines persist after blur, while untouched single-line empty markup is normalized back to empty.
 - Groups and organizers support inline title renaming.
 - Note rich-text edits and group/organizer title renames mark document mutations on blur so autosave persists those content-only changes even without history transactions.
@@ -213,6 +214,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - On startup, persistence now resolves auth state via backend session endpoint and hydrates from cloud when authenticated; otherwise it hydrates from local cache.
 - On localhost development origins (`localhost`, `127.0.0.1`, `::1`), persistence is forced to guest-local mode so local datasets remain stable while share UX uses localhost mocks.
 - Cloud document requests now honor URL-scoped context (`ownerUserId`, `workspaceId`) so shared links can hydrate scoped owner documents without requiring a separate routing surface.
+- Unauthenticated sessions now fail closed to no-access when a shared-link owner context (`ownerUserId`) is present, rather than loading guest-local notes beneath shared-link URLs.
 - Guest-local notes are now stored in a dedicated local bucket that is isolated from authenticated cloud-cache mirrors, so logging in/out no longer overwrites the guest-local dataset.
 - Authenticated mode now treats cloud as strict source-of-truth; if cloud workspace is empty, the canvas starts empty rather than auto-bootstrapping from local cache.
 - Runtime auth/session changes (for example login/logout in another tab while notes stays open, including embedded iframe usage) now trigger periodic + focus/visibility auth-context checks; canvas re-hydration runs only when auth context actually changes, so camera pan/scroll state is not repeatedly reset.

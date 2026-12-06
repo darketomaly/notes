@@ -38,3 +38,27 @@
 	letter-spacing: 0.01em;
 	color: #c2c8d6;
 }
+
+.canvas-no-access-home-action {
+	margin-top: 0.85rem;
+	padding: 0.42rem 0.75rem;
+	border: 1px solid #3c4658;
+	border-radius: 0.55rem;
+	background: #1d2330;
+	color: #e8edff;
+	font-size: 0.78rem;
+	font-weight: 600;
+	letter-spacing: 0.02em;
+	cursor: pointer;
+}
+
+.canvas-no-access-home-action:hover,
+.canvas-no-access-home-action:focus-visible {
+	border-color: #5f79ad;
+	background: #263248;
+}
+
+.canvas-no-access-home-action:focus-visible {
+	outline: 2px solid rgba(126, 166, 255, 0.8);
+	outline-offset: 2px;
+}

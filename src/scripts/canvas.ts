@@ -158,6 +158,7 @@ interface DomRefs {
 	noAccessState: HTMLElement;
 	noAccessTitle: HTMLElement;
 	noAccessDescription: HTMLElement;
+	noAccessHomeAction: HTMLButtonElement;
 	shareToolbar: HTMLElement;
 	shareCollaborators: HTMLElement;
 	shareInviteButton: HTMLButtonElement;
@@ -228,6 +229,7 @@ export function initCanvas(): void {
 	const noAccessState = document.getElementById("canvas-no-access-state");
 	const noAccessTitle = document.getElementById("canvas-no-access-title");
 	const noAccessDescription = document.getElementById("canvas-no-access-description");
+	const noAccessHomeAction = document.getElementById("canvas-no-access-home-action");
 	const shareToolbar = document.getElementById("share-toolbar");
 	const shareCollaborators = document.getElementById("share-collaborators");
 	const shareInviteButton = document.getElementById("share-invite-button");
@@ -280,6 +282,7 @@ export function initCanvas(): void {
 		!(noAccessState instanceof HTMLElement) ||
 		!(noAccessTitle instanceof HTMLElement) ||
 		!(noAccessDescription instanceof HTMLElement) ||
+		!(noAccessHomeAction instanceof HTMLButtonElement) ||
 		!(shareToolbar instanceof HTMLElement) ||
 		!(shareCollaborators instanceof HTMLElement) ||
 		!(shareInviteButton instanceof HTMLButtonElement) ||
@@ -340,6 +343,7 @@ export function initCanvas(): void {
 		noAccessState,
 		noAccessTitle,
 		noAccessDescription,
+		noAccessHomeAction,
 		shareToolbar,
 		shareCollaborators,
 		shareInviteButton,
@@ -447,6 +451,18 @@ export function initCanvas(): void {
 	let activePersistenceContext = resolvePersistenceContext(
 		urlStateController.getInitialPersistenceContext(),
 	);
+	const hasExternalOwnerContext = (): boolean =>
+		typeof activePersistenceContext.ownerUserId === "string" &&
+		activePersistenceContext.ownerUserId.trim().length > 0;
+	const createSharedLinkUnauthenticatedAccessState = (): CanvasDocumentAccessState => ({
+		source: "cloud",
+		workspaceId: activePersistenceContext.workspaceId,
+		isWorkspaceOwner: false,
+		canRead: false,
+		canEdit: false,
+		scopeBoardId: null,
+		effectiveScopeRootBoardIds: [],
+	});
 	const canvasState = createCanvasStateController({
 		selectedItemIds,
 		getCameraState: () => cameraControls.getState(),
@@ -1012,6 +1028,26 @@ export function initCanvas(): void {
 			isCurrentBoardReadable,
 			currentBoardTitle: activeBoardTitle,
 		});
+	}
+
+	function navigateToHomeFromNoAccessState(): void {
+		const hasCustomContext =
+			hasExternalOwnerContext() ||
+			activePersistenceContext.workspaceId !== DEFAULT_SHARE_WORKSPACE_ID;
+		if (hasCustomContext) {
+			pendingBoardIdFromUrl = null;
+			pendingPersistenceContextFromUrl = {
+				workspaceId: DEFAULT_SHARE_WORKSPACE_ID,
+				ownerUserId: null,
+			};
+			schedulePersistenceContextFromUrlApply();
+			return;
+		}
+
+		if (canvasState.getBoardStack().length > 1) {
+			canvasState.navigateToPathIndex(0);
+			renderBoard();
+		}
 	}
 
 	function getCurrentShareCollaboratorsScopeKey(): string | null {
@@ -3800,6 +3836,9 @@ export function initCanvas(): void {
 		}
 		closeContextMenu();
 	});
+	dom.noAccessHomeAction.addEventListener("click", () => {
+		navigateToHomeFromNoAccessState();
+	});
 
 	function isActiveEditableTarget(target: EventTarget | null): boolean {
 		return (
@@ -3919,6 +3958,11 @@ export function initCanvas(): void {
 		isRefreshingAuthContext = true;
 		try {
 			const session = await persistenceSessionClient.getSession();
+			if (!session.authenticated && hasExternalOwnerContext()) {
+				lastHydratedAuthContextKey = getAuthContextKey(session);
+				applyResolvedAccessState(createSharedLinkUnauthenticatedAccessState());
+				return;
+			}
 			const nextAuthContextKey = getAuthContextKey(session);
 			const shouldHydrate =
 				forceHydrate ||

@@ -246,7 +246,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Deterministic tie-break for same-timestamp snapshots uses sync envelope identity (`tabId`, then per-tab `sequence`/`eventId`) so ordering is stable across tabs.
 - While a local note/title editor is active, remote snapshots are deferred; the newest deferred snapshot is applied after editing ends (blur/idle flush) to avoid clobbering active typing.
 - Remote-applied snapshots flow through `applyDocumentSnapshot(...)`; `document-apply` changes are excluded from autosave/rebroadcast to prevent sync ping-pong loops.
-- Sharing/invitation groundwork now has a dedicated typed contract parser surface (`src/scripts/canvas/sharing/contracts.ts`) aligned with backend payload shapes, while remaining behavior-neutral until invitation/access enforcement is wired.
+- Sharing/invitation now uses a dedicated typed contract parser surface (`src/scripts/canvas/sharing/contracts.ts`) aligned with backend payload shapes and active invitation/access enforcement wiring.
 - Cloud document envelopes now parse optional effective-access/scope payloads and propagate a normalized access state into the client permission controller during hydration/fallback flows.
 - Auth-aware cloud hydration now treats `403 forbidden` as authoritative denied access and emits a cloud-source denied access state (`canRead/canEdit = false`) for no-access UX handling.
 - Realtime protocol envelopes are validated fail-closed at the contract boundary; malformed session/event payloads are rejected before reaching canvas interaction layers.

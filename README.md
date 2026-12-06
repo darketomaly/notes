@@ -2,19 +2,19 @@
 
 Visual note-making canvas app for `notes.darketomaly.com`, with local persistence, cloud account sync, and multi-tab sync.
 
-## Sharing contract foundation (pre-UX)
+## Sharing model and contracts
 
-- The client now includes a typed sharing contract module at `src/scripts/canvas/sharing/contracts.ts`.
-- This module defines wire-shape types and parsers for:
+- The client includes a typed sharing contract module at `src/scripts/canvas/sharing/contracts.ts`.
+- It defines wire-shape types and parsers for:
   - hierarchical share scopes (`scopeRootBoardId` + descendant inheritance),
   - effective access resolution payloads (`canRead`/`canEdit`, role, owner flag),
   - invitation lifecycle payloads (`pending`, `accepted`, `revoked`, `expired`),
-  - stage-3 share-grant API payloads (create/list/revoke) using GitHub-login invite targets,
+  - share-grant API payloads (create/list/revoke) using GitHub-login invite targets,
   - generic notes API error envelopes (`error`, `message`) for explicit failure handling,
   - optimistic-concurrency conflict envelopes (`error: "version_conflict"`).
-- Scoped access payloads now drive internal client-side mutation guards (read-only viewers cannot mutate canvas state).
+- Scoped access payloads drive internal client-side mutation guards (read-only viewers cannot mutate canvas state).
 
-## Sharing UX foundation (invite surface)
+## Sharing UX (invite surface)
 
 - Added a top-right share header with a circular **+** invite button and invited-collaborator avatar cluster.
 - Added an invite popover with GitHub-username invite input plus **Invite**/**Cancel** actions.

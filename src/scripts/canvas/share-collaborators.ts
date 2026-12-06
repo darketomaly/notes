@@ -3,6 +3,7 @@ import { normalizeGitHubLogin } from "./share-invite-chips";
 const DEFAULT_MAX_VISIBLE_COLLABORATORS = 5;
 
 export interface ShareCollaboratorProfile {
+	grantId: string | null;
 	login: string;
 	avatarUrl: string;
 	profileUrl: string;
@@ -17,7 +18,9 @@ interface CreateShareCollaboratorsControllerOptions {
 interface ShareCollaboratorsController {
 	addInvitees: (invitees: string[]) => void;
 	setInvitees: (invitees: string[]) => void;
+	setCollaborators: (collaborators: ShareCollaboratorProfile[]) => void;
 	removeCollaborator: (login: string) => void;
+	removeCollaboratorByGrantId: (grantId: string) => void;
 	clear: () => void;
 }
 
@@ -110,11 +113,41 @@ export function createShareCollaboratorsController({
 	};
 
 	const assignInvitees = (invitees: string[]): void => {
-		collaborators = dedupeCollaboratorLogins(invitees).map((login) => ({
-			login,
-			avatarUrl: buildGitHubAvatarUrl(login),
-			profileUrl: `https://github.com/${encodeURIComponent(login)}`,
-		}));
+		const inviteeCollaborators = dedupeCollaboratorLogins(invitees).map(
+			(login): ShareCollaboratorProfile => ({
+				grantId: null,
+				login,
+				avatarUrl: buildGitHubAvatarUrl(login),
+				profileUrl: `https://github.com/${encodeURIComponent(login)}`,
+			}),
+		);
+		assignCollaborators(inviteeCollaborators);
+	};
+
+	const assignCollaborators = (nextCollaborators: ShareCollaboratorProfile[]): void => {
+		const deduped = new Map<string, ShareCollaboratorProfile>();
+		for (const collaborator of nextCollaborators) {
+			const normalizedLogin = normalizeGitHubLogin(collaborator.login);
+			if (!normalizedLogin) {
+				continue;
+			}
+
+			const key = normalizedLogin.toLowerCase();
+			if (deduped.has(key)) {
+				continue;
+			}
+
+			deduped.set(key, {
+				grantId: collaborator.grantId,
+				login: normalizedLogin,
+				avatarUrl: collaborator.avatarUrl || buildGitHubAvatarUrl(normalizedLogin),
+				profileUrl:
+					collaborator.profileUrl ||
+					`https://github.com/${encodeURIComponent(normalizedLogin)}`,
+			});
+		}
+
+		collaborators = Array.from(deduped.values());
 		render();
 	};
 
@@ -147,11 +180,23 @@ export function createShareCollaboratorsController({
 		setInvitees: (invitees) => {
 			assignInvitees(invitees);
 		},
+		setCollaborators: (nextCollaborators) => {
+			assignCollaborators(nextCollaborators);
+		},
 		removeCollaborator: (login) => {
-			assignInvitees(
-				collaborators
-					.map((collaborator) => collaborator.login)
-					.filter((candidate) => candidate.toLowerCase() !== login.toLowerCase()),
+			assignCollaborators(
+				collaborators.filter(
+					(collaborator) => collaborator.login.toLowerCase() !== login.toLowerCase(),
+				),
+			);
+		},
+		removeCollaboratorByGrantId: (grantId) => {
+			const normalizedGrantId = grantId.trim();
+			if (!normalizedGrantId) {
+				return;
+			}
+			assignCollaborators(
+				collaborators.filter((collaborator) => collaborator.grantId !== normalizedGrantId),
 			);
 		},
 		clear: () => {

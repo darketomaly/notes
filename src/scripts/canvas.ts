@@ -94,9 +94,19 @@ import { createTextToolbarController } from "./canvas/text-toolbar";
 import { createShareInviteControls } from "./canvas/share-invite-controls";
 import { createCanvasStatusPillController } from "./canvas/status-pill";
 import { createNotesUserSuggestionsClient } from "./canvas/sharing/user-suggestions-client";
-import { createShareCollaboratorsController } from "./canvas/share-collaborators";
+import {
+	buildGitHubAvatarUrl,
+	createShareCollaboratorsController,
+	type ShareCollaboratorProfile,
+} from "./canvas/share-collaborators";
 import { createShareCollaboratorPopoverControls } from "./canvas/share-collaborator-popover-controls";
 import { createCanvasUrlStateController } from "./canvas/url-state";
+import {
+	NotesShareGrantsAuthError,
+	NotesShareGrantsRequestError,
+	createNotesShareGrantsClient,
+	type NotesShareGrant,
+} from "./canvas/sharing/share-grants-client";
 
 interface ConnectionDraft {
 	fixedItemId: string;
@@ -166,6 +176,17 @@ const GROUP_FEED_PUNCH_MS = 280;
 const AUTH_STATE_REFRESH_INTERVAL_MS = 5_000;
 const SESSION_UNAVAILABLE_CONTEXT_KEY = "session-unavailable";
 const STATUS_PILL_HIDE_DELAY_MS = 2_000;
+const DEFAULT_SHARE_WORKSPACE_ID = "default";
+
+function isLocalhostHostname(hostname: string): boolean {
+	const normalizedHostname = hostname.trim().toLowerCase();
+	return (
+		normalizedHostname === "localhost" ||
+		normalizedHostname === "127.0.0.1" ||
+		normalizedHostname === "[::1]" ||
+		normalizedHostname === "::1"
+	);
+}
 
 export function initCanvas(): void {
 	const canvas = document.getElementById("canvas");
@@ -368,6 +389,7 @@ export function initCanvas(): void {
 	let tabSyncController: ReturnType<typeof createCanvasTabSyncController> | null = null;
 	let lastLoadedDocumentSource: CanvasDocumentLoadSource | null = null;
 	const sessionClient = createCanvasCloudSessionClient();
+	const isLocalhostShareDevMode = isLocalhostHostname(window.location.hostname);
 	const permissionsController = createCanvasPermissionsController(
 		createFullCanvasDocumentAccessState("local"),
 	);
@@ -480,9 +502,14 @@ export function initCanvas(): void {
 		defaultHideAfterMs: STATUS_PILL_HIDE_DELAY_MS,
 	});
 	const userSuggestionsClient = createNotesUserSuggestionsClient();
+	const shareGrantsClient = createNotesShareGrantsClient();
 	let shareCollaboratorPopoverControls: ReturnType<
 		typeof createShareCollaboratorPopoverControls
 	> | null = null;
+	let isRefreshingShareCollaborators = false;
+	let queuedShareCollaboratorsRefresh = false;
+	let queuedShareCollaboratorsForceRefresh = false;
+	let lastShareCollaboratorsScopeKey: string | null = null;
 	const shareCollaboratorsController = createShareCollaboratorsController({
 		container: dom.shareCollaborators,
 		onCollaboratorActivate: (collaborator) => {
@@ -506,28 +533,87 @@ export function initCanvas(): void {
 			shareCollaboratorPopoverControls?.close();
 		},
 		onInviteSubmit: async (invitees) => {
-			try {
-				dom.canvas.dispatchEvent(
-					new CustomEvent("canvas-share-invite-submit", {
-						detail: {
-							invitees,
-						},
-					}),
-				);
-				shareCollaboratorsController.addInvitees(invitees);
+			if (!canManageSharingForCurrentBoard()) {
+				const message = "You do not have permission to manage sharing for this board.";
 				statusPillController.show({
-					message: invitees.length === 1 ? "Invite sent." : "Invites sent.",
-					tone: "success",
-					icon: "check",
-				});
-			} catch (error) {
-				statusPillController.show({
-					message: "Invite failed. Please try again.",
+					message,
 					tone: "error",
 					icon: "cross",
 				});
-				throw error;
+				throw new Error(message);
 			}
+
+			const workspaceId = resolveShareWorkspaceId();
+			const scopeRootBoardId = currentBoard().id;
+			statusPillController.show({
+				message:
+					invitees.length === 1
+						? "Adding collaborator..."
+						: "Adding collaborators...",
+				tone: "neutral",
+				icon: "none",
+				hideAfterMs: 0,
+			});
+
+			let addedCount = 0;
+			let failedCount = 0;
+			let firstFailedInviteError: unknown = null;
+			for (const inviteeLogin of invitees) {
+				try {
+					await shareGrantsClient.createGrant({
+						workspaceId,
+						scopeRootBoardId,
+						role: "editor",
+						inviteeLogin,
+					});
+					addedCount += 1;
+				} catch (error) {
+					failedCount += 1;
+					if (firstFailedInviteError === null) {
+						firstFailedInviteError = error;
+					}
+					console.error(
+						`Failed to add collaborator "${inviteeLogin}" for scope ${scopeRootBoardId}.`,
+						error,
+					);
+				}
+			}
+
+			await refreshShareCollaboratorsForCurrentBoard({
+				force: true,
+				suppressErrorStatus: true,
+			});
+
+			if (failedCount > 0) {
+				const message =
+					addedCount > 0
+						? `Added ${addedCount} collaborator${addedCount === 1 ? "" : "s"}, but ${failedCount} failed.`
+						: getShareGrantErrorMessage(
+								firstFailedInviteError,
+								"Could not add collaborator. Try again.",
+							);
+				statusPillController.show({
+					message,
+					tone: "error",
+					icon: "cross",
+				});
+				throw new Error(message);
+			}
+
+			dom.canvas.dispatchEvent(
+				new CustomEvent("canvas-share-invite-submit", {
+					detail: {
+						invitees,
+						workspaceId,
+						scopeRootBoardId,
+					},
+				}),
+			);
+			statusPillController.show({
+				message: addedCount === 1 ? "Collaborator added." : "Collaborators added.",
+				tone: "success",
+				icon: "check",
+			});
 		},
 	});
 	shareCollaboratorPopoverControls = createShareCollaboratorPopoverControls({
@@ -537,23 +623,65 @@ export function initCanvas(): void {
 		profileUsername: dom.shareCollaboratorUsername,
 		removeAccessAction: dom.shareCollaboratorRemoveAction,
 		onRemoveAccess: async (collaborator) => {
+			if (!canManageSharingForCurrentBoard()) {
+				const message = "You do not have permission to manage sharing for this board.";
+				statusPillController.show({
+					message,
+					tone: "error",
+					icon: "cross",
+				});
+				throw new Error(message);
+			}
+
+			if (!collaborator.grantId) {
+				const message = "Could not remove access because grant metadata is missing.";
+				statusPillController.show({
+					message,
+					tone: "error",
+					icon: "cross",
+				});
+				throw new Error(message);
+			}
+
+			const workspaceId = resolveShareWorkspaceId();
+			statusPillController.show({
+				message: "Removing access...",
+				tone: "neutral",
+				icon: "none",
+				hideAfterMs: 0,
+			});
+
 			try {
+				await shareGrantsClient.revokeGrant({
+					workspaceId,
+					grantId: collaborator.grantId,
+				});
 				dom.canvas.dispatchEvent(
 					new CustomEvent("canvas-share-collaborator-remove-access", {
 						detail: {
+							grantId: collaborator.grantId,
 							login: collaborator.login,
+							workspaceId,
 						},
 					}),
 				);
-				shareCollaboratorsController.removeCollaborator(collaborator.login);
+				shareCollaboratorsController.removeCollaboratorByGrantId(collaborator.grantId);
 				statusPillController.show({
 					message: "Access removed.",
 					tone: "success",
 					icon: "check",
 				});
+				void refreshShareCollaboratorsForCurrentBoard({
+					force: true,
+					suppressErrorStatus: true,
+				});
 			} catch (error) {
+				const message = getShareGrantErrorMessage(
+					error,
+					"Could not remove access. Try again.",
+				);
 				statusPillController.show({
-					message: "Could not remove access. Try again.",
+					message,
 					tone: "error",
 					icon: "cross",
 				});
@@ -766,6 +894,150 @@ export function initCanvas(): void {
 
 	function canEditCurrentBoard(): boolean {
 		return canEditBoardById(currentBoard().id);
+	}
+
+	function resolveShareWorkspaceId(): string {
+		const workspaceId = permissionsController.getAccessState().workspaceId;
+		if (typeof workspaceId !== "string") {
+			return DEFAULT_SHARE_WORKSPACE_ID;
+		}
+
+		const normalizedWorkspaceId = workspaceId.trim();
+		return normalizedWorkspaceId.length > 0
+			? normalizedWorkspaceId
+			: DEFAULT_SHARE_WORKSPACE_ID;
+	}
+
+	function canManageSharingForCurrentBoard(): boolean {
+		if (isLocalhostShareDevMode) {
+			return canEditCurrentBoard();
+		}
+
+		const accessState = permissionsController.getAccessState();
+		if (!accessState.canEdit || !accessState.isWorkspaceOwner) {
+			return false;
+		}
+		if (accessState.source !== "cloud") {
+			return false;
+		}
+
+		return canEditCurrentBoard();
+	}
+
+	function syncShareUiAccessState(): void {
+		const canManageSharing = canManageSharingForCurrentBoard();
+		dom.shareInviteButton.disabled = !canManageSharing;
+		if (!canManageSharing) {
+			shareInviteControls.close();
+			shareCollaboratorPopoverControls?.close();
+		}
+	}
+
+	function getCurrentShareCollaboratorsScopeKey(): string | null {
+		if (!canManageSharingForCurrentBoard()) {
+			return null;
+		}
+
+		const workspaceId = resolveShareWorkspaceId();
+		return `${workspaceId}:${currentBoard().id}`;
+	}
+
+	function mapShareGrantToCollaborator(grant: NotesShareGrant): ShareCollaboratorProfile {
+		const login = grant.principalLogin;
+		return {
+			grantId: grant.grantId,
+			login,
+			avatarUrl: grant.principalAvatarUrl ?? buildGitHubAvatarUrl(login),
+			profileUrl: `https://github.com/${encodeURIComponent(login)}`,
+		};
+	}
+
+	function getShareGrantErrorMessage(error: unknown, fallbackMessage: string): string {
+		if (error instanceof NotesShareGrantsAuthError) {
+			return "You must be signed in to manage sharing.";
+		}
+		if (error instanceof NotesShareGrantsRequestError) {
+			return error.message;
+		}
+		return fallbackMessage;
+	}
+
+	function scheduleShareCollaboratorsRefresh(options?: {
+		force?: boolean;
+		suppressErrorStatus?: boolean;
+	}): void {
+		queueMicrotask(() => {
+			void refreshShareCollaboratorsForCurrentBoard(options);
+		});
+	}
+
+	async function refreshShareCollaboratorsForCurrentBoard(
+		options?: {
+			force?: boolean;
+			suppressErrorStatus?: boolean;
+		},
+	): Promise<void> {
+		const force = options?.force ?? false;
+		const suppressErrorStatus = options?.suppressErrorStatus ?? false;
+		if (isRefreshingShareCollaborators) {
+			queuedShareCollaboratorsRefresh = true;
+			queuedShareCollaboratorsForceRefresh = queuedShareCollaboratorsForceRefresh || force;
+			return;
+		}
+
+		const scopeKey = getCurrentShareCollaboratorsScopeKey();
+		if (!scopeKey) {
+			lastShareCollaboratorsScopeKey = null;
+			shareCollaboratorsController.clear();
+			return;
+		}
+
+		if (!force && scopeKey === lastShareCollaboratorsScopeKey) {
+			return;
+		}
+
+		isRefreshingShareCollaborators = true;
+		try {
+			const workspaceId = resolveShareWorkspaceId();
+			const boardId = currentBoard().id;
+			const grants = await shareGrantsClient.listGrants({
+				workspaceId,
+				boardId,
+			});
+			if (scopeKey !== getCurrentShareCollaboratorsScopeKey()) {
+				return;
+			}
+
+			shareCollaboratorsController.setCollaborators(
+				grants.map((grant) => mapShareGrantToCollaborator(grant)),
+			);
+			lastShareCollaboratorsScopeKey = scopeKey;
+		} catch (error) {
+			lastShareCollaboratorsScopeKey = scopeKey;
+			shareCollaboratorsController.clear();
+			console.error("Failed to refresh shared collaborators.", error);
+			if (!suppressErrorStatus) {
+				statusPillController.show({
+					message: getShareGrantErrorMessage(
+						error,
+						"Could not load collaborators for this board.",
+					),
+					tone: "error",
+					icon: "cross",
+				});
+			}
+		} finally {
+			isRefreshingShareCollaborators = false;
+			if (queuedShareCollaboratorsRefresh) {
+				const queuedForceRefresh = queuedShareCollaboratorsForceRefresh;
+				queuedShareCollaboratorsRefresh = false;
+				queuedShareCollaboratorsForceRefresh = false;
+				await refreshShareCollaboratorsForCurrentBoard({
+					force: queuedForceRefresh,
+					suppressErrorStatus,
+				});
+			}
+		}
 	}
 
 	function syncCurrentBoardIdToUrl(): void {
@@ -2589,6 +2861,8 @@ export function initCanvas(): void {
 			publishCurrentPageTitleToHost();
 			shareInviteControls.close();
 			shareCollaboratorPopoverControls?.close();
+			syncShareUiAccessState();
+			scheduleShareCollaboratorsRefresh({ force: true, suppressErrorStatus: true });
 			applyCameraTransform();
 			return;
 		}
@@ -2596,6 +2870,7 @@ export function initCanvas(): void {
 		hideTextToolbar();
 		shareInviteControls.close();
 		shareCollaboratorPopoverControls?.close();
+		syncShareUiAccessState();
 		clearOrganizerInsertPreview();
 		setActiveDropTargetOrganizer(null);
 		setActiveDropTargetGroup(null);
@@ -2620,6 +2895,7 @@ export function initCanvas(): void {
 		refreshConnectionPreview();
 		refreshSelectedItemUI();
 		refreshBoardHeader();
+		scheduleShareCollaboratorsRefresh();
 		applyCameraTransform();
 	}
 

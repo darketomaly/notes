@@ -44,6 +44,8 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
   - Pre-UX typed sharing contract/parsing module for hierarchical scope (`scopeRootBoardId` descendants), effective access payloads, invitation lifecycle payloads, stage-3 share-grant API envelopes (create/list/revoke), generic API error envelopes, and optimistic concurrency conflict envelopes.
 - `src/scripts/canvas/sharing/user-suggestions-client.ts`
   - Invite username autocomplete client for `GET /v1/notes/share/user-suggestions`, including response parsing and authenticated cloud-request handling.
+- `src/scripts/canvas/sharing/share-grants-client.ts`
+  - Share grants API client for `POST/GET/DELETE /v1/notes/share/grants` with typed envelope parsing and explicit auth/request error surfaces, plus localhost mock-store fallback for dev UX.
 - `src/scripts/canvas/realtime/*`
   - `contracts.ts`: typed realtime protocol session/event envelope parsers (`notes-realtime.v1`) for cursor/selection/caret/leave presence payload families.
   - `session-client.ts`: authenticated realtime session negotiation client for `GET /v1/notes/realtime/session` (foundation only; no live transport wiring yet).
@@ -167,7 +169,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Indicator is updated from camera transforms (single source of truth: camera state).
 - Clicking the zoom indicator opens a context-style menu with **Reset to 100%**.
 
-### Sharing UX (invite surface pre-backend)
+### Sharing UX (invite surface)
 
 - A top-right share header now renders a circular **+ invite** button and invited-collaborator avatar cluster.
 - Clicking the invite button opens an anchored popover that prompts **GitHub usernames** only, with **Invite** and **Cancel** actions.
@@ -175,15 +177,17 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Typed usernames are normalized/filtered client-side (trimmed, optional `@` prefix handling, invalid-token rejection, case-insensitive dedupe) and emitted on submit for future API integration.
 - While typing a username token in the invite input, the client now queries backend-proxied GitHub suggestions and displays autocomplete candidates in the popover.
 - On localhost development origins (`localhost`, `127.0.0.1`, `::1`), invite autocomplete uses deterministic local mock GitHub-style suggestions so local builds stay testable without authenticated cloud sessions.
+- On localhost development origins, share-grant add/list/remove calls also use a local mock collaborator store so invite/remove UX can be exercised without authenticated cloud sessions.
 - Pressing **Tab** while suggestions are visible accepts the latest suggestion (top candidate) into the invite chip list.
 - Pressing **Arrow Up/Down** while suggestions are visible now cycles the highlighted suggestion, and **Enter** accepts the highlighted suggestion into the invite chip list.
-- Successful invite submits now add invited GitHub usernames to the share header as circular profile avatars (with compact overflow count when many invitees exist).
+- Successful invite submits now call share-grant APIs (`POST /v1/notes/share/grants`) with `editor` role and then rehydrate collaborator avatars from backend grant state for the active board scope.
+- Share header collaborators are now loaded from backend list-grant responses (`GET /v1/notes/share/grants`) using grant principal login/avatar payloads for owner-managed board scopes.
 - Hovering or keyboard-focusing a collaborator avatar now shows a canvas-styled tooltip with that collaborator’s GitHub username.
-- Clicking a collaborator avatar opens a share-style popover with expanded profile avatar, username, and a **Remove access** action; removing access updates the header list and emits a canvas event for backend wiring.
+- Clicking a collaborator avatar opens a share-style popover with expanded profile avatar, username, and a **Remove access** action; removing access now calls `DELETE /v1/notes/share/grants/{grantId}`, updates the header list, and emits a canvas event.
 - The share header and invite popover are offset slightly left to avoid overlapping the dynamic right-edge canvas scrollbar.
 - Invite submit outcomes now reuse the top-right status pill: successful submits show a green-check success message, while failed submits show a red-cross failure message.
 - Share toolbar/popover interactions block canvas hit-through and close on outside click/Escape to match existing canvas overlay behavior.
-- Stage-3 contract freeze now defines typed share-grant request/response envelopes for GitHub-login invitations (`inviteeLogin`) plus list/revoke payload shapes, while remaining behavior-neutral until backend endpoints are wired.
+- Stage-3 share-grant client wiring is now active for owner-managed board scopes (add/list/revoke); no pending invitation acceptance UX is used.
 
 ### Persistence source HUD
 

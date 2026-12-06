@@ -21,12 +21,14 @@ Visual note-making canvas app for `notes.darketomaly.com`, with local persistenc
 - Clicking an autocomplete suggestion inserts a removable username chip inside the input field.
 - Invite input now provides username autocomplete suggestions from backend-proxied public GitHub user search while typing.
 - On localhost development origins (`localhost`, `127.0.0.1`, `::1`), invite autocomplete falls back to local mock GitHub-style suggestions so local builds still show typeahead without cloud auth.
+- On localhost development origins, share-grant add/list/remove calls also use a local mock store so invite/remove UX remains testable without authenticated backend sessions.
 - Pressing **Tab** accepts the latest (top) suggestion into the invite chip list.
 - Pressing **Arrow Up/Down** cycles the highlighted suggestion, and **Enter** accepts the highlighted suggestion into the invite chip list.
-- Successful invite submits now add invited GitHub usernames to the header as circular profile avatars (with `+N` overflow for large sets).
+- Successful invite submits now call `POST /v1/notes/share/grants` with role `editor` and then rehydrate collaborator avatars from backend grant state for the active board scope.
+- Collaborator avatars are now hydrated from backend grant payloads (`principalLogin`, `principalAvatarUrl`) via `GET /v1/notes/share/grants`.
 - Hovering a collaborator avatar now shows a themed tooltip with the GitHub username.
-- Clicking a collaborator avatar opens a share-style profile popover with expanded avatar, username, and a **Remove access** action.
-- Invite parsing is client-side only for now (trim + empty filtering + case-insensitive dedupe), and submit emits an internal canvas event for future invitation API wiring.
+- Clicking a collaborator avatar opens a share-style profile popover with expanded avatar, username, and a **Remove access** action that calls `DELETE /v1/notes/share/grants/{grantId}`.
+- Share grant management is owner-scoped in the client: add/remove/list calls run for authenticated cloud owners on the active board scope.
 - Invite submit outcomes reuse the existing top-right status pill: success shows a green-check message and failures show a red-cross message.
 
 ## URL deep-linking (board navigation)

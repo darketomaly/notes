@@ -33,6 +33,7 @@ export interface CreateCanvasCloudDocumentPersistenceAdapterOptions {
 	documentEndpointPath?: string;
 	workspaceId?: string;
 	ownerUserId?: string | number | null;
+	boardId?: string | null;
 	requestContextProvider?: CanvasCloudDocumentRequestContextProvider;
 	fetchImpl?: CanvasFetch;
 }
@@ -73,6 +74,7 @@ export interface CanvasDocumentAccessState {
 export interface CanvasCloudDocumentRequestContext {
 	workspaceId: string;
 	ownerUserId: string | null;
+	boardId: string | null;
 }
 
 type CanvasCloudDocumentRequestContextProvider =
@@ -193,6 +195,7 @@ export function createCanvasCloudDocumentPersistenceAdapter({
 	documentEndpointPath = DEFAULT_DOCUMENT_ENDPOINT_PATH,
 	workspaceId = DEFAULT_WORKSPACE_ID,
 	ownerUserId = null,
+	boardId = null,
 	requestContextProvider,
 	fetchImpl,
 }: CreateCanvasCloudDocumentPersistenceAdapterOptions = {}): CanvasDocumentPersistenceAdapter &
@@ -203,7 +206,7 @@ export function createCanvasCloudDocumentPersistenceAdapter({
 	let knownAccessState: CanvasDocumentAccessState | null = null;
 	let knownContextKey: string | null = null;
 	const defaultRequestContext = normalizeCloudDocumentRequestContext(
-		{ workspaceId, ownerUserId },
+		{ workspaceId, ownerUserId, boardId },
 		workspaceId,
 	);
 	const resolveRequestContext = (): CanvasCloudDocumentRequestContext => {
@@ -218,7 +221,7 @@ export function createCanvasCloudDocumentPersistenceAdapter({
 	const resetKnownStateForContext = (
 		context: CanvasCloudDocumentRequestContext,
 	): void => {
-		const contextKey = `${context.workspaceId}:${context.ownerUserId ?? ""}`;
+		const contextKey = `${context.workspaceId}:${context.ownerUserId ?? ""}:${context.boardId ?? ""}`;
 		if (contextKey === knownContextKey) {
 			return;
 		}
@@ -232,6 +235,9 @@ export function createCanvasCloudDocumentPersistenceAdapter({
 		url.searchParams.set("workspaceId", context.workspaceId);
 		if (context.ownerUserId) {
 			url.searchParams.set("ownerUserId", context.ownerUserId);
+		}
+		if (context.boardId) {
+			url.searchParams.set("boardId", context.boardId);
 		}
 		return url.toString();
 	};
@@ -281,6 +287,7 @@ export function createCanvasCloudDocumentPersistenceAdapter({
 			const requestPayload = {
 				workspaceId: requestContext.workspaceId,
 				ownerUserId,
+				scopeRootBoardId: requestContext.boardId ?? undefined,
 				baseVersion: knownVersion ?? 0,
 				document: JSON.parse(serializeCanvasDocument(document)) as unknown,
 			};
@@ -661,6 +668,7 @@ function normalizeCloudDocumentRequestContext(
 	value: {
 		workspaceId?: unknown;
 		ownerUserId?: unknown;
+		boardId?: unknown;
 	},
 	fallbackWorkspaceId: string,
 ): CanvasCloudDocumentRequestContext {
@@ -669,9 +677,11 @@ function normalizeCloudDocumentRequestContext(
 			? value.workspaceId.trim()
 			: fallbackWorkspaceId;
 	const ownerUserId = normalizeOwnerUserIdValue(value.ownerUserId);
+	const boardId = normalizeBoardIdValue(value.boardId);
 	return {
 		workspaceId,
 		ownerUserId,
+		boardId,
 	};
 }
 
@@ -694,6 +704,15 @@ function normalizeOwnerUserIdValue(value: unknown): string | null {
 		return null;
 	}
 	return normalized;
+}
+
+function normalizeBoardIdValue(value: unknown): string | null {
+	if (typeof value !== "string") {
+		return null;
+	}
+
+	const normalized = value.trim();
+	return normalized.length > 0 ? normalized : null;
 }
 
 function parseOwnerUserIdAsNumber(value: string | null): number | undefined {

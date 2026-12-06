@@ -46,6 +46,8 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
   - Invite username autocomplete client for `GET /v1/notes/share/user-suggestions`, including response parsing and authenticated cloud-request handling.
 - `src/scripts/canvas/sharing/share-grants-client.ts`
   - Share grants API client for `POST/GET/DELETE /v1/notes/share/grants` with typed envelope parsing and explicit auth/request error surfaces, plus localhost mock-store fallback for dev UX.
+- `src/scripts/canvas/sharing/board-link-resolver-client.ts`
+  - Board-link resolver client for `GET /v1/notes/share/resolve-board-link`, including typed response parsing and explicit request error surfaces for not-found/ambiguous board ids.
 - `src/scripts/canvas/realtime/*`
   - `contracts.ts`: typed realtime protocol session/event envelope parsers (`notes-realtime.v1`) for cursor/selection/caret/leave presence payload families.
   - `session-client.ts`: authenticated realtime session negotiation client for `GET /v1/notes/realtime/session` (foundation only; no live transport wiring yet).
@@ -109,6 +111,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Breadcrumb navigation reflects board stack.
 - Canvas navigation now deep-links by board ID: the active board is mirrored to URL state (`?board=<id>`, with hash fallback support), and startup applies a requested board ID when present/readable.
 - Canvas URL state now also mirrors the active page title into `?title=<board-or-group-title>` so copied links can preserve group/home-aware preview titles.
+- Startup now resolves board-only links (`?board=<id>`) through the backend board-link resolver when owner/workspace context is absent, then hydrates against the resolved owner/workspace scope.
 - Embedded mode now emits/consumes `postMessage` URL-sync events (`notes-canvas-url-sync.v1`) so host pages (for example `darketomaly.com/tools/note`) can mirror and drive board deep-links.
 - Embedded mode now publishes current canvas page titles to the same URL-sync channel so host pages can mirror group-aware bookmark titles.
 - URL sync now also propagates optional sharing context (`ownerUserId`, `workspaceId`) so embedded hosts can preserve scoped-collaboration links while navigating boards.
@@ -213,7 +216,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - If browser/embed privacy restrictions block localStorage access, persistence gracefully falls back to in-memory storage for the active page session (no crash, but no durable local writes).
 - On startup, persistence now resolves auth state via backend session endpoint and hydrates from cloud when authenticated; otherwise it hydrates from local cache.
 - On localhost development origins (`localhost`, `127.0.0.1`, `::1`), persistence is forced to guest-local mode so local datasets remain stable while share UX uses localhost mocks.
-- Cloud document requests now honor URL-scoped context (`ownerUserId`, `workspaceId`) so shared links can hydrate scoped owner documents without requiring a separate routing surface.
+- Cloud document requests now honor active scoped context (`ownerUserId`, `workspaceId`, `boardId/scopeRootBoardId`), including server-resolved board-link context for board-only URLs.
 - Unauthenticated sessions now fail closed to no-access when a shared-link owner context (`ownerUserId`) is present, rather than loading guest-local notes beneath shared-link URLs.
 - Guest-local notes are now stored in a dedicated local bucket that is isolated from authenticated cloud-cache mirrors, so logging in/out no longer overwrites the guest-local dataset.
 - Authenticated mode now treats cloud as strict source-of-truth; if cloud workspace is empty, the canvas starts empty rather than auto-bootstrapping from local cache.

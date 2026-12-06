@@ -127,6 +127,7 @@ describe("createCanvasCloudDocumentPersistenceAdapter", () => {
 		let requestContext = {
 			workspaceId: "default",
 			ownerUserId: "42",
+			boardId: "company",
 		};
 		const fetchImpl = vi.fn(
 			async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
@@ -169,15 +170,19 @@ describe("createCanvasCloudDocumentPersistenceAdapter", () => {
 		requestContext = {
 			workspaceId: "team-space",
 			ownerUserId: "77",
+			boardId: "team-root",
 		};
 		await cloudAdapter.saveDocument(document);
 
 		expect(requests).toHaveLength(2);
 		expect(requests[0].url).toBe(
-			"https://api.test/v1/notes/document?workspaceId=default&ownerUserId=42",
+			"https://api.test/v1/notes/document?workspaceId=default&ownerUserId=42&boardId=company",
 		);
 		expect((requests[1].body as { workspaceId: string }).workspaceId).toBe("team-space");
 		expect((requests[1].body as { ownerUserId: number }).ownerUserId).toBe(77);
+		expect((requests[1].body as { scopeRootBoardId: string }).scopeRootBoardId).toBe(
+			"team-root",
+		);
 		expect((requests[1].body as { baseVersion: number }).baseVersion).toBe(0);
 	});
 

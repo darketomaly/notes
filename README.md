@@ -36,7 +36,7 @@ Visual note-making canvas app for `notes.darketomaly.com`, with local persistenc
 
 - Active board navigation now syncs into URL state as `?board=<boardId>`, and the active canvas title syncs as `?title=<boardOrGroupTitle>` (with hash fallback parsing for board compatibility).
 - Canonical public share-link contract is board/title only (`?board=<id>&title=<boardTitle>`); owner/workspace params are transport context and not part of copied public link shape.
-- Backend foundation now includes `GET /v1/notes/share/resolve-board-link?boardId=<id>` to resolve `{ workspaceId, ownerUserId, boardId, boardTitle }` from board-only links; client wiring still uses transitional owner/workspace URL context until migration completes.
+- Backend resolver `GET /v1/notes/share/resolve-board-link?boardId=<id>` is now consumed at startup when owner/workspace query context is absent, so board-only links can hydrate scoped owner documents without exposing owner context in the URL.
 - Shared-link context is now preserved via URL query (`?workspaceId=<id>&ownerUserId=<id>`) so scoped collaborations can hydrate the correct owner workspace.
 - On startup, the canvas applies a requested board ID when the board exists and is readable.
 - Embedded mode publishes/consumes `postMessage` URL-sync events under `notes-canvas-url-sync.v1` so host pages (like `darketomaly.com/tools/note`) can mirror and drive board links.
@@ -61,7 +61,7 @@ Visual note-making canvas app for `notes.darketomaly.com`, with local persistenc
   - logged in: cloud as strict source of truth; empty cloud stays empty
   - localhost development origins are forced to guest-local persistence mode so local testing does not depend on cloud auth/session state
   - auth/network failures: falls back to local notes and shows source status
-  - cloud document requests now include URL-scoped owner/workspace context when present (`ownerUserId`, `workspaceId`)
+  - cloud document requests now include active scoped context when present (`ownerUserId`, `workspaceId`, `boardId/scopeRootBoardId`), including backend-resolved board-link context
   - auth switching: guest-local notes remain isolated from account cloud/mirror notes
   - scoped access hydration: cloud access/scope envelopes now flow into a board-aware permission gate that restricts mutations to editable scopes
   - runtime auth refresh: focus/visibility and periodic checks detect auth-context changes and rehydrate only on context switch, so login/logout updates apply without manual reload or camera snapback

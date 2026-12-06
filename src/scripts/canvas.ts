@@ -113,6 +113,10 @@ import {
 	createNotesShareGrantsClient,
 	type NotesShareGrant,
 } from "./canvas/sharing/share-grants-client";
+import {
+	NotesBoardLinkResolverRequestError,
+	createNotesBoardLinkResolverClient,
+} from "./canvas/sharing/board-link-resolver-client";
 
 interface ConnectionDraft {
 	fixedItemId: string;
@@ -506,6 +510,7 @@ export function initCanvas(): void {
 		requestContextProvider: () => ({
 			workspaceId: activePersistenceContext.workspaceId,
 			ownerUserId: activePersistenceContext.ownerUserId,
+			boardId: resolveCloudScopeRootBoardId(),
 		}),
 	});
 	const persistenceAdapter = createAuthAwareCanvasDocumentPersistenceAdapter({
@@ -549,6 +554,8 @@ export function initCanvas(): void {
 	let isRefreshingAuthContext = false;
 	let queuedAuthContextRefresh = false;
 	let lastHydratedAuthContextKey: string | null = null;
+	let resolvedBoardLinkContextBoardId: string | null = null;
+	let failedBoardLinkContextBoardId: string | null = null;
 	let authStateRefreshIntervalHandle: ReturnType<typeof setInterval> | null = null;
 
 	const scrollbarsControls = createCanvasScrollbarsControls({
@@ -581,6 +588,7 @@ export function initCanvas(): void {
 	});
 	const userSuggestionsClient = createNotesUserSuggestionsClient();
 	const shareGrantsClient = createNotesShareGrantsClient();
+	const boardLinkResolverClient = createNotesBoardLinkResolverClient();
 	let shareCollaboratorPopoverControls: ReturnType<
 		typeof createShareCollaboratorPopoverControls
 	> | null = null;
@@ -975,6 +983,24 @@ export function initCanvas(): void {
 		return canEditBoardById(currentBoard().id);
 	}
 
+	function resolveCloudScopeRootBoardId(): string | null {
+		if (!hasExternalOwnerContext()) {
+			return null;
+		}
+
+		const pendingBoardId = pendingBoardIdFromUrl?.trim();
+		if (pendingBoardId && pendingBoardId.length > 0) {
+			return pendingBoardId;
+		}
+
+		if (!hasCompletedInitialPersistenceHydration) {
+			return null;
+		}
+
+		const rootBoard = canvasState.getBoardStack()[0];
+		return rootBoard?.id ?? null;
+	}
+
 	function resolveShareWorkspaceId(): string {
 		const workspaceId = permissionsController.getAccessState().workspaceId;
 		if (typeof workspaceId !== "string") {
@@ -1219,6 +1245,8 @@ export function initCanvas(): void {
 		}
 
 		activePersistenceContext = nextPersistenceContext;
+		resolvedBoardLinkContextBoardId = null;
+		failedBoardLinkContextBoardId = null;
 		lastShareCollaboratorsScopeKey = null;
 		urlStateController.replacePersistenceContext({
 			workspaceId: activePersistenceContext.workspaceId,
@@ -1259,9 +1287,71 @@ export function initCanvas(): void {
 				pendingBoardIdFromUrl = null;
 				syncCurrentBoardIdToUrl();
 				renderBoard();
+			} else if (!hasExternalOwnerContext()) {
+				scheduleAuthContextRefresh();
 			}
 		} finally {
 			isApplyingBoardIdFromUrl = false;
+		}
+	}
+
+	async function resolveBoardLinkContextFromPendingBoardIdIfNeeded(): Promise<boolean> {
+		if (isLocalhostShareDevMode || hasExternalOwnerContext()) {
+			return false;
+		}
+
+		const requestedBoardId = pendingBoardIdFromUrl?.trim() ?? "";
+		if (requestedBoardId.length === 0) {
+			return false;
+		}
+		if (
+			requestedBoardId === resolvedBoardLinkContextBoardId ||
+			requestedBoardId === failedBoardLinkContextBoardId
+		) {
+			return false;
+		}
+		if (requestedBoardId === currentBoard().id && canReadBoardById(requestedBoardId)) {
+			return false;
+		}
+
+		try {
+			const resolvedBoardLink = await boardLinkResolverClient.resolveBoardLink({
+				boardId: requestedBoardId,
+			});
+			resolvedBoardLinkContextBoardId = requestedBoardId;
+			failedBoardLinkContextBoardId = null;
+
+			const nextPersistenceContext = resolvePersistenceContext({
+				workspaceId: resolvedBoardLink.workspaceId,
+				ownerUserId: String(resolvedBoardLink.ownerUserId),
+			});
+			if (
+				nextPersistenceContext.workspaceId === activePersistenceContext.workspaceId &&
+				nextPersistenceContext.ownerUserId === activePersistenceContext.ownerUserId
+			) {
+				return false;
+			}
+
+			activePersistenceContext = nextPersistenceContext;
+			lastShareCollaboratorsScopeKey = null;
+			shareInviteControls.close();
+			shareCollaboratorPopoverControls?.close();
+			shareCollaboratorsController.clear();
+			return true;
+		} catch (error) {
+			if (
+				error instanceof NotesBoardLinkResolverRequestError &&
+				(error.code === "board_not_found" ||
+					error.code === "board_id_not_unique" ||
+					error.code === "invalid_board_id")
+			) {
+				failedBoardLinkContextBoardId = requestedBoardId;
+			}
+			console.error(
+				`Failed to resolve board-link context for board "${requestedBoardId}".`,
+				error,
+			);
+			return false;
 		}
 	}
 
@@ -3973,6 +4063,7 @@ export function initCanvas(): void {
 
 		isRefreshingAuthContext = true;
 		try {
+			const resolvedBoardContext = await resolveBoardLinkContextFromPendingBoardIdIfNeeded();
 			const session = await persistenceSessionClient.getSession();
 			if (!session.authenticated && hasExternalOwnerContext()) {
 				lastHydratedAuthContextKey = getAuthContextKey(session);
@@ -3982,6 +4073,7 @@ export function initCanvas(): void {
 			const nextAuthContextKey = getAuthContextKey(session);
 			const shouldHydrate =
 				forceHydrate ||
+				resolvedBoardContext ||
 				lastHydratedAuthContextKey === null ||
 				nextAuthContextKey !== lastHydratedAuthContextKey;
 

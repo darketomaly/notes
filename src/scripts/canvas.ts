@@ -94,6 +94,7 @@ import { createTextToolbarController } from "./canvas/text-toolbar";
 import { createShareInviteControls } from "./canvas/share-invite-controls";
 import { createCanvasStatusPillController } from "./canvas/status-pill";
 import { createNotesUserSuggestionsClient } from "./canvas/sharing/user-suggestions-client";
+import { createShareCollaboratorsController } from "./canvas/share-collaborators";
 
 interface ConnectionDraft {
 	fixedItemId: string;
@@ -137,6 +138,7 @@ interface DomRefs {
 	deleteSelectionAction: HTMLButtonElement;
 	boardBreadcrumbs: HTMLElement;
 	shareToolbar: HTMLElement;
+	shareCollaborators: HTMLElement;
 	shareInviteButton: HTMLButtonElement;
 	shareInvitePopover: HTMLElement;
 	shareInviteTokenInput: HTMLElement;
@@ -188,6 +190,7 @@ export function initCanvas(): void {
 	const deleteSelectionAction = document.getElementById("delete-selection-action");
 	const boardBreadcrumbs = document.getElementById("board-breadcrumbs");
 	const shareToolbar = document.getElementById("share-toolbar");
+	const shareCollaborators = document.getElementById("share-collaborators");
 	const shareInviteButton = document.getElementById("share-invite-button");
 	const shareInvitePopover = document.getElementById("share-invite-popover");
 	const shareInviteTokenInput = document.getElementById("share-invite-token-input");
@@ -232,6 +235,7 @@ export function initCanvas(): void {
 		!(deleteSelectionAction instanceof HTMLButtonElement) ||
 		!(boardBreadcrumbs instanceof HTMLElement) ||
 		!(shareToolbar instanceof HTMLElement) ||
+		!(shareCollaborators instanceof HTMLElement) ||
 		!(shareInviteButton instanceof HTMLButtonElement) ||
 		!(shareInvitePopover instanceof HTMLElement) ||
 		!(shareInviteTokenInput instanceof HTMLElement) ||
@@ -284,6 +288,7 @@ export function initCanvas(): void {
 		deleteSelectionAction,
 		boardBreadcrumbs,
 		shareToolbar,
+		shareCollaborators,
 		shareInviteButton,
 		shareInvitePopover,
 		shareInviteTokenInput,
@@ -444,6 +449,9 @@ export function initCanvas(): void {
 		defaultHideAfterMs: STATUS_PILL_HIDE_DELAY_MS,
 	});
 	const userSuggestionsClient = createNotesUserSuggestionsClient();
+	const shareCollaboratorsController = createShareCollaboratorsController({
+		container: dom.shareCollaborators,
+	});
 	const shareInviteControls = createShareInviteControls({
 		shareToolbar: dom.shareToolbar,
 		inviteButton: dom.shareInviteButton,
@@ -465,6 +473,7 @@ export function initCanvas(): void {
 						},
 					}),
 				);
+				shareCollaboratorsController.addInvitees(invitees);
 				statusPillController.show({
 					message: invitees.length === 1 ? "Invite sent." : "Invites sent.",
 					tone: "success",

@@ -14,13 +14,14 @@ Visual note-making canvas app for `notes.darketomaly.com`, with local persistenc
 
 ## Sharing UX foundation (invite surface)
 
-- Added a top-right share header with a circular **+** invite button and placeholder collaborator area.
+- Added a top-right share header with a circular **+** invite button and invited-collaborator avatar cluster.
 - Added an invite popover with GitHub-username invite input plus **Invite**/**Cancel** actions.
 - Clicking an autocomplete suggestion inserts a removable username chip inside the input field.
 - Invite input now provides username autocomplete suggestions from backend-proxied public GitHub user search while typing.
 - On localhost development origins (`localhost`, `127.0.0.1`, `::1`), invite autocomplete falls back to local mock GitHub-style suggestions so local builds still show typeahead without cloud auth.
 - Pressing **Tab** accepts the latest (top) suggestion into the invite chip list.
 - Pressing **Arrow Up/Down** cycles the highlighted suggestion, and **Enter** accepts the highlighted suggestion into the invite chip list.
+- Successful invite submits now add invited GitHub usernames to the header as circular profile avatars (with `+N` overflow for large sets).
 - Invite parsing is client-side only for now (trim + empty filtering + case-insensitive dedupe), and submit emits an internal canvas event for future invitation API wiring.
 - Invite submit outcomes reuse the existing top-right status pill: success shows a green-check message and failures show a red-cross message.
 

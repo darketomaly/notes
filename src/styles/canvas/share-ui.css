@@ -19,6 +19,49 @@
 	min-height: 2rem;
 }
 
+.share-collaborators[aria-hidden="true"] {
+	display: none;
+}
+
+.share-collaborators-list {
+	display: flex;
+	align-items: center;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.share-collaborators-item {
+	display: inline-flex;
+	align-items: center;
+}
+
+.share-collaborators-item + .share-collaborators-item {
+	margin-left: -0.3rem;
+}
+
+.share-collaborators-avatar,
+.share-collaborators-overflow {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 1.65rem;
+	height: 1.65rem;
+	border: 1px solid #3b3d42;
+	border-radius: 999px;
+	background: #1a1d23;
+	color: #f3f6ff;
+	font-size: 0.68rem;
+	font-weight: 700;
+	letter-spacing: 0.01em;
+	box-shadow: 0 0 0 1px rgba(9, 10, 13, 0.75);
+}
+
+.share-collaborators-avatar {
+	display: block;
+	object-fit: cover;
+}
+
 .share-invite-button {
 	appearance: none;
 	display: inline-flex;

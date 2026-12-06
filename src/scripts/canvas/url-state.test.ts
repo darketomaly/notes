@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+	buildPublicBoardShareUrl,
 	buildUrlWithBoardId,
 	buildUrlWithPersistenceContext,
 	buildUrlWithPageTitle,
@@ -115,6 +116,28 @@ describe("buildUrlWithPersistenceContext", () => {
 				{ workspaceId: null, ownerUserId: null },
 			),
 		).toBe("https://notes.darketomaly.com/?board=board-99");
+	});
+});
+
+describe("buildPublicBoardShareUrl", () => {
+	it("keeps only board/title sharing context and strips owner/workspace params", () => {
+		expect(
+			buildPublicBoardShareUrl(
+				"https://notes.darketomaly.com/?board=old&title=Old&workspaceId=team&ownerUserId=42",
+				"board-99",
+				"Notes | Company",
+			),
+		).toBe("https://notes.darketomaly.com/?board=board-99&title=Notes+%7C+Company");
+	});
+
+	it("preserves hash fragments while stripping owner/workspace params", () => {
+		expect(
+			buildPublicBoardShareUrl(
+				"https://notes.darketomaly.com/?workspaceId=team&ownerUserId=42#tools",
+				"board-99",
+				"Company",
+			),
+		).toBe("https://notes.darketomaly.com/?board=board-99&title=Company#tools");
 	});
 });
 

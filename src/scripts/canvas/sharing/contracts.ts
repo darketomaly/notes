@@ -81,6 +81,13 @@ export interface RevokeNotesShareGrantResponse {
 	grant: NotesShareGrant;
 }
 
+export interface ResolveNotesBoardLinkResponse {
+	workspaceId: string;
+	ownerUserId: number;
+	boardId: string;
+	boardTitle: string;
+}
+
 export interface NotesApiErrorResponse {
 	error: string;
 	message: string;
@@ -324,6 +331,29 @@ export function parseRevokeNotesShareGrantResponse(
 	}
 
 	return { grant };
+}
+
+export function parseResolveNotesBoardLinkResponse(
+	value: unknown,
+): ResolveNotesBoardLinkResponse | null {
+	if (!isRecord(value)) {
+		return null;
+	}
+
+	const workspaceId = parseNonEmptyString(value.workspaceId);
+	const ownerUserId = parsePositiveInteger(value.ownerUserId);
+	const boardId = parseNonEmptyString(value.boardId);
+	const boardTitle = parseNonEmptyString(value.boardTitle);
+	if (!workspaceId || ownerUserId === null || !boardId || !boardTitle) {
+		return null;
+	}
+
+	return {
+		workspaceId,
+		ownerUserId,
+		boardId,
+		boardTitle,
+	};
 }
 
 export function parseNotesApiErrorResponse(value: unknown): NotesApiErrorResponse | null {

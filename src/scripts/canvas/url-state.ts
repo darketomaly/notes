@@ -162,6 +162,31 @@ export function buildUrlWithPersistenceContext(
 	return url.toString();
 }
 
+export function buildPublicBoardShareUrl(
+	href: string,
+	boardId: string,
+	pageTitle: string,
+	boardQueryParam = DEFAULT_BOARD_QUERY_PARAM,
+	titleQueryParam = DEFAULT_TITLE_QUERY_PARAM,
+	workspaceQueryParam = DEFAULT_WORKSPACE_QUERY_PARAM,
+	ownerQueryParam = DEFAULT_OWNER_QUERY_PARAM,
+): string {
+	const normalizedBoardId = normalizeBoardId(boardId);
+	if (!normalizedBoardId) {
+		return href;
+	}
+
+	const url = new URL(href);
+	url.searchParams.set(boardQueryParam, normalizedBoardId);
+	const normalizedTitle = normalizePageTitle(pageTitle);
+	if (normalizedTitle) {
+		url.searchParams.set(titleQueryParam, normalizedTitle);
+	}
+	url.searchParams.delete(workspaceQueryParam);
+	url.searchParams.delete(ownerQueryParam);
+	return url.toString();
+}
+
 export function createCanvasUrlStateController({
 	boardQueryParam = DEFAULT_BOARD_QUERY_PARAM,
 	titleQueryParam = DEFAULT_TITLE_QUERY_PARAM,

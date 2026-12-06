@@ -5,6 +5,7 @@ import {
 	parseNotesEffectiveAccess,
 	parseNotesApiErrorResponse,
 	parseNotesInvitation,
+	parseResolveNotesBoardLinkResponse,
 	parseNotesShareGrant,
 	parseNotesShareScope,
 	parseRevokeNotesShareGrantResponse,
@@ -227,5 +228,29 @@ describe("sharing contracts", () => {
 			message: "You do not have read access to that board scope.",
 		});
 		expect(parseNotesApiErrorResponse({ error: "forbidden" })).toBeNull();
+	});
+
+	it("parses board-link resolver responses", () => {
+		expect(
+			parseResolveNotesBoardLinkResponse({
+				workspaceId: "workspace-1",
+				ownerUserId: 10,
+				boardId: "board-company",
+				boardTitle: "Company",
+			}),
+		).toEqual({
+			workspaceId: "workspace-1",
+			ownerUserId: 10,
+			boardId: "board-company",
+			boardTitle: "Company",
+		});
+		expect(
+			parseResolveNotesBoardLinkResponse({
+				workspaceId: "workspace-1",
+				ownerUserId: 10,
+				boardId: "board-company",
+				boardTitle: "",
+			}),
+		).toBeNull();
 	});
 });

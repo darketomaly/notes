@@ -64,7 +64,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - `src/scripts/canvas/state.ts`
   - Canonical canvas state boundary for board-path navigation, history transaction plumbing, and document snapshot/apply hooks, including metadata timestamp updates on local state changes.
 - `src/scripts/canvas/url-state.ts`
-  - Canvas URL-state controller for board deep-link parsing/sync (`?board=<id>` with hash fallback), title query sync (`?title=<board-or-group-title>`), owner/workspace context sync (`?ownerUserId=<id>&workspaceId=<id>`), iframe parent message bridging (`notes-canvas-url-sync.v1`), and embed host URL-context sync updates.
+  - Canvas URL-state controller for board deep-link parsing/sync (`?board=<id>` with hash fallback), title query sync (`?title=<board-or-group-title>`), canonical public share-link shaping (`board` + `title` only), owner/workspace transport-context sync (`?ownerUserId=<id>&workspaceId=<id>`), iframe parent message bridging (`notes-canvas-url-sync.v1`), and embed host URL-context sync updates.
 - `src/lib/notes-seo.ts`
   - Server-rendered notes metadata resolver that derives page/social title from URL query (`title`) while preserving the fixed notes description copy.
 - `src/scripts/canvas/group-drop.ts`
@@ -247,6 +247,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - While a local note/title editor is active, remote snapshots are deferred; the newest deferred snapshot is applied after editing ends (blur/idle flush) to avoid clobbering active typing.
 - Remote-applied snapshots flow through `applyDocumentSnapshot(...)`; `document-apply` changes are excluded from autosave/rebroadcast to prevent sync ping-pong loops.
 - Sharing/invitation now uses a dedicated typed contract parser surface (`src/scripts/canvas/sharing/contracts.ts`) aligned with backend payload shapes and active invitation/access enforcement wiring.
+- Sharing contracts now also include a typed board-link resolver response envelope (`workspaceId`, `ownerUserId`, `boardId`, `boardTitle`) so board-only public links can be resolved without exposing owner context in copied URLs.
 - Cloud document envelopes now parse optional effective-access/scope payloads and propagate a normalized access state into the client permission controller during hydration/fallback flows.
 - Auth-aware cloud hydration now treats `403 forbidden` as authoritative denied access and emits a cloud-source denied access state (`canRead/canEdit = false`) for no-access UX handling.
 - Realtime protocol envelopes are validated fail-closed at the contract boundary; malformed session/event payloads are rejected before reaching canvas interaction layers.

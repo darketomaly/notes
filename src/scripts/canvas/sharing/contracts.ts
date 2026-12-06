@@ -32,6 +32,13 @@ export interface CreateNotesInvitationRequest {
 	inviteeEmail: string | null;
 }
 
+export interface CreateNotesShareGrantRequest {
+	workspaceId: string;
+	scopeRootBoardId: string;
+	role: NotesSharingRole;
+	inviteeLogin: string;
+}
+
 export interface NotesInvitation {
 	invitationId: string;
 	workspaceId: string;
@@ -44,6 +51,39 @@ export interface NotesInvitation {
 	createdAt: string;
 	respondedAt: string | null;
 	expiresAt: string | null;
+}
+
+export interface NotesShareGrant {
+	grantId: string;
+	workspaceId: string;
+	scopeRootBoardId: string;
+	role: NotesSharingRole;
+	principalUserId: number;
+	principalLogin: string;
+	principalAvatarUrl: string | null;
+	createdAt: string;
+	updatedAt: string;
+	revokedAt: string | null;
+}
+
+export interface ListNotesShareGrantsResponse {
+	workspaceId: string;
+	ownerUserId: number;
+	boardId: string;
+	grants: NotesShareGrant[];
+}
+
+export interface CreateNotesShareGrantResponse {
+	grant: NotesShareGrant;
+}
+
+export interface RevokeNotesShareGrantResponse {
+	grant: NotesShareGrant;
+}
+
+export interface NotesApiErrorResponse {
+	error: string;
+	message: string;
 }
 
 export interface NotesDocumentVersionConflictCurrent {
@@ -180,6 +220,129 @@ export function parseNotesInvitation(value: unknown): NotesInvitation | null {
 	};
 }
 
+export function parseNotesShareGrant(value: unknown): NotesShareGrant | null {
+	if (!isRecord(value)) {
+		return null;
+	}
+
+	const grantId = parsePositiveIntegerString(value.grantId);
+	const workspaceId = parseNonEmptyString(value.workspaceId);
+	const scopeRootBoardId = parseNonEmptyString(value.scopeRootBoardId);
+	const role = parseNotesSharingRole(value.role);
+	const principalUserId = parsePositiveInteger(value.principalUserId);
+	const principalLogin = parseGitHubLogin(value.principalLogin);
+	const principalAvatarUrl = parseNullableTrimmedString(value.principalAvatarUrl);
+	const createdAt = parseIsoTimestamp(value.createdAt);
+	const updatedAt = parseIsoTimestamp(value.updatedAt);
+	const revokedAt = parseNullableIsoTimestamp(value.revokedAt);
+	if (
+		!grantId ||
+		!workspaceId ||
+		!scopeRootBoardId ||
+		!role ||
+		principalUserId === null ||
+		!principalLogin ||
+		principalAvatarUrl === undefined ||
+		!createdAt ||
+		!updatedAt ||
+		revokedAt === undefined
+	) {
+		return null;
+	}
+
+	return {
+		grantId,
+		workspaceId,
+		scopeRootBoardId,
+		role,
+		principalUserId,
+		principalLogin,
+		principalAvatarUrl,
+		createdAt,
+		updatedAt,
+		revokedAt,
+	};
+}
+
+export function parseListNotesShareGrantsResponse(
+	value: unknown,
+): ListNotesShareGrantsResponse | null {
+	if (!isRecord(value)) {
+		return null;
+	}
+
+	const workspaceId = parseNonEmptyString(value.workspaceId);
+	const ownerUserId = parsePositiveInteger(value.ownerUserId);
+	const boardId = parseNonEmptyString(value.boardId);
+	const rawGrants = Array.isArray(value.grants) ? value.grants : null;
+	if (!workspaceId || ownerUserId === null || !boardId || !rawGrants) {
+		return null;
+	}
+
+	const grants: NotesShareGrant[] = [];
+	for (const entry of rawGrants) {
+		const parsedGrant = parseNotesShareGrant(entry);
+		if (!parsedGrant) {
+			continue;
+		}
+		grants.push(parsedGrant);
+	}
+
+	return {
+		workspaceId,
+		ownerUserId,
+		boardId,
+		grants,
+	};
+}
+
+export function parseCreateNotesShareGrantResponse(
+	value: unknown,
+): CreateNotesShareGrantResponse | null {
+	if (!isRecord(value)) {
+		return null;
+	}
+
+	const grant = parseNotesShareGrant(value.grant);
+	if (!grant) {
+		return null;
+	}
+
+	return { grant };
+}
+
+export function parseRevokeNotesShareGrantResponse(
+	value: unknown,
+): RevokeNotesShareGrantResponse | null {
+	if (!isRecord(value)) {
+		return null;
+	}
+
+	const grant = parseNotesShareGrant(value.grant);
+	if (!grant) {
+		return null;
+	}
+
+	return { grant };
+}
+
+export function parseNotesApiErrorResponse(value: unknown): NotesApiErrorResponse | null {
+	if (!isRecord(value)) {
+		return null;
+	}
+
+	const error = parseNonEmptyString(value.error);
+	const message = parseNonEmptyString(value.message);
+	if (!error || !message) {
+		return null;
+	}
+
+	return {
+		error,
+		message,
+	};
+}
+
 export function parseNotesDocumentVersionConflictResponse(
 	value: unknown,
 ): NotesDocumentVersionConflictResponse | null {
@@ -246,6 +409,17 @@ function parseNullableTrimmedString(value: unknown): string | null | undefined {
 	return normalized ?? undefined;
 }
 
+function parsePositiveIntegerString(value: unknown): string | null {
+	if (typeof value !== "string") {
+		return null;
+	}
+	const normalized = value.trim();
+	if (normalized.length === 0 || !/^[1-9]\d*$/.test(normalized)) {
+		return null;
+	}
+	return normalized;
+}
+
 function parseNonNegativeInteger(value: unknown): number | null {
 	if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
 		return null;
@@ -285,6 +459,30 @@ function parseNullableIsoTimestamp(value: unknown): string | null | undefined {
 	}
 	const parsedTimestamp = parseIsoTimestamp(value);
 	return parsedTimestamp === null ? undefined : parsedTimestamp;
+}
+
+function parseGitHubLogin(value: unknown): string | null {
+	if (typeof value !== "string") {
+		return null;
+	}
+
+	const normalized = value.trim();
+	if (normalized.length === 0 || normalized.length > 39) {
+		return null;
+	}
+	if (normalized.startsWith("-") || normalized.endsWith("-") || normalized.includes("--")) {
+		return null;
+	}
+	for (const character of normalized) {
+		const isAlphaNumeric =
+			(character >= "a" && character <= "z") ||
+			(character >= "A" && character <= "Z") ||
+			(character >= "0" && character <= "9");
+		if (!isAlphaNumeric && character !== "-") {
+			return null;
+		}
+	}
+	return normalized;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

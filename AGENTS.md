@@ -41,7 +41,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - `src/scripts/canvas/document.ts`
   - Canonical versioned canvas document model + serialization/parsing normalization helpers for persistence boundaries, including collaboration metadata envelope (`ownerId`, `workspaceId`, `updatedAt`, optional ACL/shared-with list).
 - `src/scripts/canvas/sharing/contracts.ts`
-  - Pre-UX typed sharing contract/parsing module for hierarchical scope (`scopeRootBoardId` descendants), effective access payloads, invitation lifecycle payloads, and optimistic concurrency conflict envelopes.
+  - Pre-UX typed sharing contract/parsing module for hierarchical scope (`scopeRootBoardId` descendants), effective access payloads, invitation lifecycle payloads, stage-3 share-grant API envelopes (create/list/revoke), generic API error envelopes, and optimistic concurrency conflict envelopes.
 - `src/scripts/canvas/sharing/user-suggestions-client.ts`
   - Invite username autocomplete client for `GET /v1/notes/share/user-suggestions`, including response parsing and authenticated cloud-request handling.
 - `src/scripts/canvas/realtime/*`
@@ -183,6 +183,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - The share header and invite popover are offset slightly left to avoid overlapping the dynamic right-edge canvas scrollbar.
 - Invite submit outcomes now reuse the top-right status pill: successful submits show a green-check success message, while failed submits show a red-cross failure message.
 - Share toolbar/popover interactions block canvas hit-through and close on outside click/Escape to match existing canvas overlay behavior.
+- Stage-3 contract freeze now defines typed share-grant request/response envelopes for GitHub-login invitations (`inviteeLogin`) plus list/revoke payload shapes, while remaining behavior-neutral until backend endpoints are wired.
 
 ### Persistence source HUD
 

@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+	parseCreateNotesShareGrantResponse,
 	parseNotesDocumentVersionConflictResponse,
 	parseNotesEffectiveAccess,
+	parseNotesApiErrorResponse,
 	parseNotesInvitation,
+	parseNotesShareGrant,
 	parseNotesShareScope,
+	parseRevokeNotesShareGrantResponse,
+	parseListNotesShareGrantsResponse,
 } from "./contracts";
 
 describe("sharing contracts", () => {
@@ -136,5 +141,91 @@ describe("sharing contracts", () => {
 			},
 		});
 		expect(parseNotesDocumentVersionConflictResponse({ error: "other" })).toBeNull();
+	});
+
+	it("parses share grant payloads for invite/list/revoke flows", () => {
+		const parsed = parseNotesShareGrant({
+			grantId: "5",
+			workspaceId: "workspace-1",
+			scopeRootBoardId: "board-company",
+			role: "editor",
+			principalUserId: 20,
+			principalLogin: "octocat",
+			principalAvatarUrl: "https://avatars.githubusercontent.com/u/20",
+			createdAt: "2026-01-02T03:04:05.000Z",
+			updatedAt: "2026-01-02T03:05:05.000Z",
+			revokedAt: null,
+		});
+
+		expect(parsed).toEqual({
+			grantId: "5",
+			workspaceId: "workspace-1",
+			scopeRootBoardId: "board-company",
+			role: "editor",
+			principalUserId: 20,
+			principalLogin: "octocat",
+			principalAvatarUrl: "https://avatars.githubusercontent.com/u/20",
+			createdAt: "2026-01-02T03:04:05.000Z",
+			updatedAt: "2026-01-02T03:05:05.000Z",
+			revokedAt: null,
+		});
+		expect(
+			parseNotesShareGrant({
+				grantId: "5",
+				workspaceId: "workspace-1",
+				scopeRootBoardId: "board-company",
+				role: "viewer",
+				principalUserId: 20,
+				principalLogin: "bad--login",
+				principalAvatarUrl: null,
+				createdAt: "2026-01-02T03:04:05.000Z",
+				updatedAt: "2026-01-02T03:05:05.000Z",
+				revokedAt: null,
+			}),
+		).toBeNull();
+	});
+
+	it("parses list/create/revoke grant response envelopes", () => {
+		const grant = {
+			grantId: "5",
+			workspaceId: "workspace-1",
+			scopeRootBoardId: "board-company",
+			role: "viewer",
+			principalUserId: 20,
+			principalLogin: "octocat",
+			principalAvatarUrl: null,
+			createdAt: "2026-01-02T03:04:05.000Z",
+			updatedAt: "2026-01-02T03:05:05.000Z",
+			revokedAt: null,
+		};
+
+		expect(
+			parseListNotesShareGrantsResponse({
+				workspaceId: "workspace-1",
+				ownerUserId: 10,
+				boardId: "board-company",
+				grants: [grant],
+			}),
+		).toEqual({
+			workspaceId: "workspace-1",
+			ownerUserId: 10,
+			boardId: "board-company",
+			grants: [grant],
+		});
+		expect(parseCreateNotesShareGrantResponse({ grant })).toEqual({ grant });
+		expect(parseRevokeNotesShareGrantResponse({ grant })).toEqual({ grant });
+	});
+
+	it("parses generic notes api error envelopes", () => {
+		expect(
+			parseNotesApiErrorResponse({
+				error: "forbidden",
+				message: "You do not have read access to that board scope.",
+			}),
+		).toEqual({
+			error: "forbidden",
+			message: "You do not have read access to that board scope.",
+		});
+		expect(parseNotesApiErrorResponse({ error: "forbidden" })).toBeNull();
 	});
 });

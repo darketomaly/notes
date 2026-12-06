@@ -9,6 +9,8 @@ Visual note-making canvas app for `notes.darketomaly.com`, with local persistenc
   - hierarchical share scopes (`scopeRootBoardId` + descendant inheritance),
   - effective access resolution payloads (`canRead`/`canEdit`, role, owner flag),
   - invitation lifecycle payloads (`pending`, `accepted`, `revoked`, `expired`),
+  - stage-3 share-grant API payloads (create/list/revoke) using GitHub-login invite targets,
+  - generic notes API error envelopes (`error`, `message`) for explicit failure handling,
   - optimistic-concurrency conflict envelopes (`error: "version_conflict"`).
 - Scoped access payloads now drive internal client-side mutation guards (read-only viewers cannot mutate canvas state).
 

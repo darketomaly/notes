@@ -772,6 +772,10 @@ export function initCanvas(): void {
 		urlStateController.replaceBoardId(currentBoard().id);
 	}
 
+	function publishCurrentPageTitleToHost(): void {
+		urlStateController.publishPageTitle(document.title);
+	}
+
 	function scheduleBoardIdFromUrlApply(): void {
 		if (isBoardIdFromUrlApplyScheduled) {
 			return;
@@ -1095,6 +1099,7 @@ export function initCanvas(): void {
 
 		const activeBoardTitle = (currentBoard().title || "Home").trim() || "Home";
 		document.title = `Notes | ${activeBoardTitle}`;
+		publishCurrentPageTitleToHost();
 	}
 
 	function canOpenCanvasMenu(eventTarget: EventTarget | null): boolean {
@@ -2581,6 +2586,7 @@ export function initCanvas(): void {
 			refreshSelectedItemUI();
 			dom.boardBreadcrumbs.replaceChildren();
 			document.title = "Notes";
+			publishCurrentPageTitleToHost();
 			shareInviteControls.close();
 			shareCollaboratorPopoverControls?.close();
 			applyCameraTransform();

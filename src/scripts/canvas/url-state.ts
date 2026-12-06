@@ -1,12 +1,13 @@
 const DEFAULT_BOARD_QUERY_PARAM = "board";
 const URL_SYNC_NAMESPACE = "notes-canvas-url-sync.v1";
 
-type UrlSyncMessageKind = "ready" | "board-changed" | "set-board";
+type UrlSyncMessageKind = "ready" | "board-changed" | "set-board" | "title-changed";
 
 interface UrlSyncMessage {
 	namespace: string;
 	kind: UrlSyncMessageKind;
 	boardId: string | null;
+	pageTitle: string | null;
 }
 
 interface CreateCanvasUrlStateControllerOptions {
@@ -17,6 +18,7 @@ interface CreateCanvasUrlStateControllerOptions {
 interface CanvasUrlStateController {
 	getInitialBoardId: () => string | null;
 	replaceBoardId: (boardId: string) => void;
+	publishPageTitle: (pageTitle: string) => void;
 	dispose: () => void;
 }
 
@@ -77,6 +79,7 @@ export function createCanvasUrlStateController({
 		return {
 			getInitialBoardId: () => null,
 			replaceBoardId: () => {},
+			publishPageTitle: () => {},
 			dispose: () => {},
 		};
 	}
@@ -87,7 +90,11 @@ export function createCanvasUrlStateController({
 	let lastSyncedBoardId = getInitialBoardId();
 
 	const isEmbedded = windowRef.parent !== windowRef;
-	const postToParent = (kind: UrlSyncMessageKind, boardId: string | null): void => {
+	const postToParent = (
+		kind: UrlSyncMessageKind,
+		boardId: string | null,
+		pageTitle: string | null = null,
+	): void => {
 		if (!isEmbedded) {
 			return;
 		}
@@ -96,6 +103,7 @@ export function createCanvasUrlStateController({
 			namespace: URL_SYNC_NAMESPACE,
 			kind,
 			boardId,
+			pageTitle,
 		};
 		windowRef.parent.postMessage(message, "*");
 	};
@@ -119,7 +127,7 @@ export function createCanvasUrlStateController({
 	};
 
 	windowRef.addEventListener("message", handleMessage);
-	postToParent("ready", lastSyncedBoardId);
+	postToParent("ready", lastSyncedBoardId, normalizePageTitle(windowRef.document.title));
 
 	return {
 		getInitialBoardId,
@@ -138,7 +146,18 @@ export function createCanvasUrlStateController({
 				windowRef.history.replaceState(windowRef.history.state, "", nextUrl);
 			}
 			lastSyncedBoardId = normalizedBoardId;
-			postToParent("board-changed", normalizedBoardId);
+			postToParent(
+				"board-changed",
+				normalizedBoardId,
+				normalizePageTitle(windowRef.document.title),
+			);
+		},
+		publishPageTitle: (pageTitle) => {
+			const normalizedPageTitle = normalizePageTitle(pageTitle);
+			if (!normalizedPageTitle) {
+				return;
+			}
+			postToParent("title-changed", lastSyncedBoardId, normalizedPageTitle);
 		},
 		dispose: () => {
 			windowRef.removeEventListener("message", handleMessage);
@@ -155,19 +174,33 @@ function parseUrlSyncMessage(value: unknown): UrlSyncMessage | null {
 	const kind = value.kind;
 	if (
 		typeof namespace !== "string" ||
-		(kind !== "ready" && kind !== "board-changed" && kind !== "set-board")
+		(kind !== "ready" &&
+			kind !== "board-changed" &&
+			kind !== "set-board" &&
+			kind !== "title-changed")
 	) {
 		return null;
 	}
 
 	const boardId = normalizeBoardId(value.boardId);
+	const pageTitle = normalizePageTitle(value.pageTitle);
 	return {
 		namespace,
 		kind,
 		boardId,
+		pageTitle,
 	};
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null;
+}
+
+function normalizePageTitle(value: unknown): string | null {
+	if (typeof value !== "string") {
+		return null;
+	}
+
+	const normalized = value.trim();
+	return normalized.length > 0 ? normalized : null;
 }

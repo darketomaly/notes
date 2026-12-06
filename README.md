@@ -36,6 +36,7 @@ Visual note-making canvas app for `notes.darketomaly.com`, with local persistenc
 
 - Active board navigation now syncs into URL state as `?board=<boardId>`, and the active canvas title syncs as `?title=<boardOrGroupTitle>` (with hash fallback parsing for board compatibility).
 - Canonical public share-link contract is board/title only (`?board=<id>&title=<boardTitle>`); owner/workspace params are transport context and not part of copied public link shape.
+- Backend foundation now includes `GET /v1/notes/share/resolve-board-link?boardId=<id>` to resolve `{ workspaceId, ownerUserId, boardId, boardTitle }` from board-only links; client wiring still uses transitional owner/workspace URL context until migration completes.
 - Shared-link context is now preserved via URL query (`?workspaceId=<id>&ownerUserId=<id>`) so scoped collaborations can hydrate the correct owner workspace.
 - On startup, the canvas applies a requested board ID when the board exists and is readable.
 - Embedded mode publishes/consumes `postMessage` URL-sync events under `notes-canvas-url-sync.v1` so host pages (like `darketomaly.com/tools/note`) can mirror and drive board links.

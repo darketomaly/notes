@@ -27,11 +27,13 @@ export interface CreateNotesShareGrantRequest {
 	scopeRootBoardId: string;
 	role: NotesSharingRole;
 	inviteeLogin: string;
+	ownerUserId?: string | null;
 }
 
 export interface RevokeNotesShareGrantRequest {
 	workspaceId: string;
 	grantId: string;
+	ownerUserId?: string | null;
 }
 
 export interface NotesShareGrantsClient {
@@ -112,14 +114,20 @@ export function createNotesShareGrantsClient({
 			return parsed.grants;
 		},
 		createGrant: async (request) => {
-			const response = await resolvedFetch(endpointUrl, {
+			const requestUrl = buildCreateUrl(endpointUrl, request.ownerUserId);
+			const response = await resolvedFetch(requestUrl, {
 				method: "POST",
 				credentials: "include",
 				cache: "no-store",
 				headers: {
 					"Content-Type": "application/json",
 				},
-				body: JSON.stringify(request),
+				body: JSON.stringify({
+					workspaceId: request.workspaceId,
+					scopeRootBoardId: request.scopeRootBoardId,
+					role: request.role,
+					inviteeLogin: request.inviteeLogin,
+				}),
 			});
 			const payload = await parseJsonPayload(response);
 			ensureSuccessfulResponse(response, payload, "Share grant create request failed.");
@@ -133,8 +141,13 @@ export function createNotesShareGrantsClient({
 			}
 			return parsed.grant;
 		},
-		revokeGrant: async ({ workspaceId, grantId }) => {
-			const requestUrl = buildRevokeUrl(endpointUrl, workspaceId, grantId);
+		revokeGrant: async ({ workspaceId, grantId, ownerUserId }) => {
+			const requestUrl = buildRevokeUrl(
+				endpointUrl,
+				workspaceId,
+				grantId,
+				ownerUserId,
+			);
 			const response = await resolvedFetch(requestUrl, {
 				method: "DELETE",
 				credentials: "include",
@@ -348,9 +361,27 @@ function buildListUrl(
 	return url.toString();
 }
 
-function buildRevokeUrl(baseUrl: string, workspaceId: string, grantId: string): string {
+function buildCreateUrl(baseUrl: string, ownerUserId: string | null | undefined): string {
+	const url = new URL(baseUrl);
+	const normalizedOwnerUserId = normalizeOptionalOwnerUserId(ownerUserId);
+	if (normalizedOwnerUserId) {
+		url.searchParams.set("ownerUserId", normalizedOwnerUserId);
+	}
+	return url.toString();
+}
+
+function buildRevokeUrl(
+	baseUrl: string,
+	workspaceId: string,
+	grantId: string,
+	ownerUserId: string | null | undefined,
+): string {
 	const url = new URL(`${baseUrl.replace(/\/$/, "")}/${encodeURIComponent(grantId)}`);
 	url.searchParams.set("workspaceId", workspaceId);
+	const normalizedOwnerUserId = normalizeOptionalOwnerUserId(ownerUserId);
+	if (normalizedOwnerUserId) {
+		url.searchParams.set("ownerUserId", normalizedOwnerUserId);
+	}
 	return url.toString();
 }
 

@@ -623,6 +623,7 @@ export function initCanvas(): void {
 			}
 
 			const workspaceId = resolveShareWorkspaceId();
+			const ownerUserId = activePersistenceContext.ownerUserId;
 			const scopeRootBoardId = currentBoard().id;
 			statusPillController.show({
 				message:
@@ -644,6 +645,7 @@ export function initCanvas(): void {
 						scopeRootBoardId,
 						role: "editor",
 						inviteeLogin,
+						ownerUserId,
 					});
 					addedCount += 1;
 				} catch (error) {
@@ -685,6 +687,7 @@ export function initCanvas(): void {
 						invitees,
 						workspaceId,
 						scopeRootBoardId,
+						ownerUserId,
 					},
 				}),
 			);
@@ -724,6 +727,7 @@ export function initCanvas(): void {
 			}
 
 			const workspaceId = resolveShareWorkspaceId();
+			const ownerUserId = activePersistenceContext.ownerUserId;
 			statusPillController.show({
 				message: "Removing access...",
 				tone: "neutral",
@@ -735,6 +739,7 @@ export function initCanvas(): void {
 				await shareGrantsClient.revokeGrant({
 					workspaceId,
 					grantId: collaborator.grantId,
+					ownerUserId,
 				});
 				dom.canvas.dispatchEvent(
 					new CustomEvent("canvas-share-collaborator-remove-access", {
@@ -742,6 +747,7 @@ export function initCanvas(): void {
 							grantId: collaborator.grantId,
 							login: collaborator.login,
 							workspaceId,
+							ownerUserId,
 						},
 					}),
 				);

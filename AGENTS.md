@@ -188,7 +188,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - On localhost development origins, share-grant add/list/remove calls also use a local mock collaborator store so invite/remove UX can be exercised without authenticated cloud sessions.
 - Pressing **Tab** while suggestions are visible accepts the latest suggestion (top candidate) into the invite chip list.
 - Pressing **Arrow Up/Down** while suggestions are visible now cycles the highlighted suggestion, and **Enter** accepts the highlighted suggestion into the invite chip list.
-- Successful invite submits now call share-grant APIs (`POST /v1/notes/share/grants`) with `editor` role and then rehydrate collaborator avatars from backend grant state for the active board scope.
+- Successful invite submits now call share-grant APIs (`POST /v1/notes/share/grants`) with `editor` role, forwarding internally resolved owner scope when available, and then rehydrate collaborator avatars from backend grant state for the active board scope.
 - Share header collaborators are now loaded from backend list-grant responses (`GET /v1/notes/share/grants`) using grant principal login/avatar payloads for readable cloud board scopes (owners and shared collaborators).
 - Automatic collaborator list refresh now waits until initial persistence hydration completes, and transient scope bootstrap errors (`invalid_board_id`/`document_not_initialized`) are suppressed from status-pill error toasts.
 - Hovering or keyboard-focusing a collaborator avatar now shows a canvas-styled tooltip with that collaborator’s GitHub username.
@@ -196,7 +196,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - The share header and invite popover are offset slightly left to avoid overlapping the dynamic right-edge canvas scrollbar.
 - Invite submit outcomes now reuse the top-right status pill: successful submits show a green-check success message, while failed submits show a red-cross failure message.
 - Share toolbar/popover interactions block canvas hit-through and close on outside click/Escape to match existing canvas overlay behavior.
-- Stage-3 share-grant client wiring is now active for owner-managed board scopes (add/list/revoke); no pending invitation acceptance UX is used.
+- Stage-3 share-grant client wiring is now active for owner-managed board scopes (add/list/revoke) using internally resolved board-owner context (not URL owner query hints); no pending invitation acceptance UX is used.
 
 ### Persistence source HUD
 

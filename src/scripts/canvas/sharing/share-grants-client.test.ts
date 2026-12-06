@@ -133,6 +133,52 @@ describe("createNotesShareGrantsClient", () => {
 		expect(grant.principalLogin).toBe("octocat");
 	});
 
+	it("creates a grant with owner scope query when ownerUserId is provided", async () => {
+		const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+			expect(String(input)).toBe(
+				"https://api.test/v1/notes/share/grants?ownerUserId=9001",
+			);
+			expect(init?.method).toBe("POST");
+			expect(init?.body).toBe(
+				JSON.stringify({
+					workspaceId: "default",
+					scopeRootBoardId: "company",
+					role: "editor",
+					inviteeLogin: "octocat",
+				}),
+			);
+			return new Response(
+				JSON.stringify({
+					grant: {
+						grantId: "22",
+						workspaceId: "default",
+						scopeRootBoardId: "company",
+						role: "editor",
+						principalUserId: 9101,
+						principalLogin: "octocat",
+						principalAvatarUrl: null,
+						createdAt: "2026-01-02T03:04:05.000Z",
+						updatedAt: "2026-01-02T03:04:05.000Z",
+						revokedAt: null,
+					},
+				}),
+				{ status: 200 },
+			);
+		});
+		const client = createNotesShareGrantsClient({
+			apiBaseUrl: "https://api.test",
+			fetchImpl,
+		});
+
+		await client.createGrant({
+			workspaceId: "default",
+			scopeRootBoardId: "company",
+			role: "editor",
+			inviteeLogin: "octocat",
+			ownerUserId: "9001",
+		});
+	});
+
 	it("revokes a grant via path id and query workspace", async () => {
 		const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
 			expect(String(input)).toBe(
@@ -165,6 +211,43 @@ describe("createNotesShareGrantsClient", () => {
 		const grant = await client.revokeGrant({
 			workspaceId: "default",
 			grantId: "22",
+		});
+		expect(grant.revokedAt).toBe("2026-01-02T03:05:05.000Z");
+	});
+
+	it("revokes a grant with owner scope query when ownerUserId is provided", async () => {
+		const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+			expect(String(input)).toBe(
+				"https://api.test/v1/notes/share/grants/22?workspaceId=default&ownerUserId=9001",
+			);
+			expect(init?.method).toBe("DELETE");
+			return new Response(
+				JSON.stringify({
+					grant: {
+						grantId: "22",
+						workspaceId: "default",
+						scopeRootBoardId: "company",
+						role: "editor",
+						principalUserId: 9101,
+						principalLogin: "octocat",
+						principalAvatarUrl: null,
+						createdAt: "2026-01-02T03:04:05.000Z",
+						updatedAt: "2026-01-02T03:05:05.000Z",
+						revokedAt: "2026-01-02T03:05:05.000Z",
+					},
+				}),
+				{ status: 200 },
+			);
+		});
+		const client = createNotesShareGrantsClient({
+			apiBaseUrl: "https://api.test",
+			fetchImpl,
+		});
+
+		const grant = await client.revokeGrant({
+			workspaceId: "default",
+			grantId: "22",
+			ownerUserId: "9001",
 		});
 		expect(grant.revokedAt).toBe("2026-01-02T03:05:05.000Z");
 	});

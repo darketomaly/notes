@@ -24,11 +24,11 @@ Visual note-making canvas app for `notes.darketomaly.com`, with local persistenc
 - On localhost development origins, share-grant add/list/remove calls also use a local mock store so invite/remove UX remains testable without authenticated backend sessions.
 - Pressing **Tab** accepts the latest (top) suggestion into the invite chip list.
 - Pressing **Arrow Up/Down** cycles the highlighted suggestion, and **Enter** accepts the highlighted suggestion into the invite chip list.
-- Successful invite submits now call `POST /v1/notes/share/grants` with role `editor` and then rehydrate collaborator avatars from backend grant state for the active board scope.
+- Successful invite submits now call `POST /v1/notes/share/grants` with role `editor`, forwarding resolved internal owner scope when available, and then rehydrate collaborator avatars from backend grant state for the active board scope.
 - Collaborator avatars are now hydrated from backend grant payloads (`principalLogin`, `principalAvatarUrl`) via `GET /v1/notes/share/grants` for readable cloud scopes (owners and shared collaborators).
 - Hovering a collaborator avatar now shows a themed tooltip with the GitHub username.
 - Clicking a collaborator avatar opens a share-style profile popover with expanded avatar and username; **Remove access** is shown only when the current user can manage sharing for that scope.
-- Share grant management is owner-scoped in the client (invite/revoke), while collaborator list reads are available to authenticated shared collaborators on readable scopes.
+- Share grant management is owner-scoped in the client (invite/revoke), and invite/list/revoke requests all derive owner scope from internally resolved board context (not URL owner query params).
 - Invite submit outcomes reuse the existing top-right status pill: success shows a green-check message and failures show a red-cross message.
 - Fully denied scopes now show a centered no-access state so permission failures are explicit.
 

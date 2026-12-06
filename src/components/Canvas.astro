@@ -55,15 +55,18 @@ import "../styles/canvas.css";
 		hidden
 	>
 		<h2 class="share-invite-title" id="share-invite-title">Invite people</h2>
-		<p class="share-invite-description">Separate emails or usernames with commas.</p>
-		<label class="share-invite-label" for="share-invite-input">Invite recipients</label>
-		<input
-			class="share-invite-input"
-			id="share-invite-input"
-			type="text"
-			autocomplete="off"
-			placeholder="you@example.com, @teammate"
-		/>
+		<p class="share-invite-description">Invite by GitHub username.</p>
+		<label class="share-invite-label" for="share-invite-input">GitHub usernames</label>
+		<div class="share-invite-token-input" id="share-invite-token-input">
+			<ul class="share-invite-chips" id="share-invite-chips" aria-label="Selected invitees"></ul>
+			<input
+				class="share-invite-input"
+				id="share-invite-input"
+				type="text"
+				autocomplete="off"
+				placeholder="@teammate"
+			/>
+		</div>
 		<ul
 			class="share-invite-suggestions"
 			id="share-invite-suggestions"

@@ -139,6 +139,8 @@ interface DomRefs {
 	shareToolbar: HTMLElement;
 	shareInviteButton: HTMLButtonElement;
 	shareInvitePopover: HTMLElement;
+	shareInviteTokenInput: HTMLElement;
+	shareInviteChips: HTMLElement;
 	shareInviteInput: HTMLInputElement;
 	shareInviteSuggestions: HTMLElement;
 	shareInviteFeedback: HTMLElement;
@@ -188,6 +190,8 @@ export function initCanvas(): void {
 	const shareToolbar = document.getElementById("share-toolbar");
 	const shareInviteButton = document.getElementById("share-invite-button");
 	const shareInvitePopover = document.getElementById("share-invite-popover");
+	const shareInviteTokenInput = document.getElementById("share-invite-token-input");
+	const shareInviteChips = document.getElementById("share-invite-chips");
 	const shareInviteInput = document.getElementById("share-invite-input");
 	const shareInviteSuggestions = document.getElementById("share-invite-suggestions");
 	const shareInviteFeedback = document.getElementById("share-invite-feedback");
@@ -230,6 +234,8 @@ export function initCanvas(): void {
 		!(shareToolbar instanceof HTMLElement) ||
 		!(shareInviteButton instanceof HTMLButtonElement) ||
 		!(shareInvitePopover instanceof HTMLElement) ||
+		!(shareInviteTokenInput instanceof HTMLElement) ||
+		!(shareInviteChips instanceof HTMLElement) ||
 		!(shareInviteInput instanceof HTMLInputElement) ||
 		!(shareInviteSuggestions instanceof HTMLElement) ||
 		!(shareInviteFeedback instanceof HTMLElement) ||
@@ -280,6 +286,8 @@ export function initCanvas(): void {
 		shareToolbar,
 		shareInviteButton,
 		shareInvitePopover,
+		shareInviteTokenInput,
+		shareInviteChips,
 		shareInviteInput,
 		shareInviteSuggestions,
 		shareInviteFeedback,
@@ -440,6 +448,8 @@ export function initCanvas(): void {
 		shareToolbar: dom.shareToolbar,
 		inviteButton: dom.shareInviteButton,
 		invitePopover: dom.shareInvitePopover,
+		inviteTokenInput: dom.shareInviteTokenInput,
+		inviteChips: dom.shareInviteChips,
 		inviteInput: dom.shareInviteInput,
 		inviteSuggestions: dom.shareInviteSuggestions,
 		inviteFeedback: dom.shareInviteFeedback,

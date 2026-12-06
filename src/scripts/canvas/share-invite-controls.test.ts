@@ -1,51 +1,73 @@
 import { describe, expect, it } from "vitest";
 import {
-	applyInviteSuggestion,
-	getActiveInviteSuggestionQuery,
+	appendSuggestedInvitee,
+	mergeInviteRecipients,
+	normalizeGitHubLogin,
 	parseInviteRecipients,
-} from "./share-invite-controls";
+} from "./share-invite-chips";
+import { getActiveInviteSuggestionQuery } from "./share-invite-suggestions";
 
-describe("parseInviteRecipients", () => {
-	it("splits comma-separated recipients and trims whitespace", () => {
-		expect(parseInviteRecipients("alice@example.com, @bob , carol")).toEqual([
-			"alice@example.com",
-			"@bob",
-			"carol",
-		]);
+describe("normalizeGitHubLogin", () => {
+	it("normalizes @-prefixed usernames", () => {
+		expect(normalizeGitHubLogin(" @darketomaly ")).toBe("darketomaly");
 	});
 
-	it("drops empty entries and de-duplicates case-insensitively", () => {
-		expect(parseInviteRecipients("alice@example.com, ,ALICE@example.com, @Bob, @bob")).toEqual([
-			"alice@example.com",
-			"@Bob",
+	it("rejects invalid usernames", () => {
+		expect(normalizeGitHubLogin("bad.user")).toBeNull();
+		expect(normalizeGitHubLogin("-bad")).toBeNull();
+		expect(normalizeGitHubLogin("bad-")).toBeNull();
+		expect(normalizeGitHubLogin("bad--name")).toBeNull();
+	});
+});
+
+describe("parseInviteRecipients", () => {
+	it("parses comma-separated GitHub usernames", () => {
+		expect(parseInviteRecipients("@alice, bob , carol")).toEqual(["alice", "bob", "carol"]);
+	});
+
+	it("drops invalid and duplicate usernames", () => {
+		expect(parseInviteRecipients("@alice, bad.user,ALICE,@ALICE,bob")).toEqual([
+			"alice",
+			"bob",
 		]);
 	});
 });
 
 describe("getActiveInviteSuggestionQuery", () => {
-	it("extracts the active token from a comma-separated invite input", () => {
-		expect(getActiveInviteSuggestionQuery("alice@example.com, dark")).toBe("dark");
+	it("extracts the active token from comma-separated input", () => {
+		expect(getActiveInviteSuggestionQuery("alice, @dar")).toBe("dar");
 	});
 
-	it("supports @-prefixed active tokens", () => {
-		expect(getActiveInviteSuggestionQuery("alice@example.com, @dark")).toBe("dark");
-	});
-
-	it("returns null when the active token is empty", () => {
-		expect(getActiveInviteSuggestionQuery("alice@example.com, ")).toBeNull();
+	it("returns null for invalid or empty active tokens", () => {
+		expect(getActiveInviteSuggestionQuery("alice, ")).toBeNull();
+		expect(getActiveInviteSuggestionQuery("alice, bad.user")).toBeNull();
 	});
 });
 
-describe("applyInviteSuggestion", () => {
-	it("replaces the active token with the suggested login", () => {
-		expect(applyInviteSuggestion("alice@example.com, da", "darketomaly")).toBe(
-			"alice@example.com, darketomaly",
-		);
+describe("mergeInviteRecipients", () => {
+	it("merges typed usernames into selected invitees without duplicates", () => {
+		expect(mergeInviteRecipients(["alice"], " @alice, bob ").invitees).toEqual(["alice", "bob"]);
 	});
 
-	it("preserves leading spacing on the active token", () => {
-		expect(applyInviteSuggestion("alice@example.com,   da", "darketomaly")).toBe(
-			"alice@example.com,   darketomaly",
-		);
+	it("reports invalid typed usernames", () => {
+		const merged = mergeInviteRecipients(["alice"], "bob,bad.user");
+		expect(merged.invitees).toEqual(["alice", "bob"]);
+		expect(merged.hasInvalid).toBe(true);
+	});
+});
+
+describe("appendSuggestedInvitee", () => {
+	it("adds suggestion without mutating existing invitees", () => {
+		const existing = ["alice"];
+		expect(appendSuggestedInvitee(existing, "bob")).toEqual(["alice", "bob"]);
+		expect(existing).toEqual(["alice"]);
+	});
+
+	it("does not duplicate existing invitees", () => {
+		expect(appendSuggestedInvitee(["alice"], "@ALICE")).toEqual(["alice"]);
+	});
+
+	it("ignores invalid suggestions", () => {
+		expect(appendSuggestedInvitee(["alice"], "bad.user")).toEqual(["alice"]);
 	});
 });

@@ -39,6 +39,38 @@ describe("createNotesUserSuggestionsClient", () => {
 		expect(fetchMock).toHaveBeenCalledTimes(1);
 	});
 
+	it("returns localhost mock suggestions when localhost override is enabled", async () => {
+		const fetchMock = vi.fn();
+		const client = createNotesUserSuggestionsClient({
+			apiBaseUrl: "https://api.example.com",
+			fetchImpl: fetchMock,
+			isLocalhostOverride: true,
+		});
+
+		const suggestions = await client.searchUsers("@dark", { limit: 3 });
+		expect(suggestions).toEqual([
+			{
+				userId: expect.any(Number),
+				login: "dark",
+				avatarUrl: null,
+				profileUrl: "https://github.com/dark",
+			},
+			{
+				userId: expect.any(Number),
+				login: "dark-dev",
+				avatarUrl: null,
+				profileUrl: "https://github.com/dark-dev",
+			},
+			{
+				userId: expect.any(Number),
+				login: "dark-notes",
+				avatarUrl: null,
+				profileUrl: "https://github.com/dark-notes",
+			},
+		]);
+		expect(fetchMock).not.toHaveBeenCalled();
+	});
+
 	it("returns no suggestions for short queries without a fetch call", async () => {
 		const fetchMock = vi.fn();
 		const client = createNotesUserSuggestionsClient({

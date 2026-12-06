@@ -68,7 +68,11 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - `src/scripts/canvas/text-toolbar.ts`
   - Rich-text bold toolbar behavior for note editing.
 - `src/scripts/canvas/share-invite-controls.ts`
-  - Share header invite-button/popover controller (open/close interactions, comma-separated recipient parsing, username autocomplete rendering, Tab-to-accept latest suggestion, and submit event emission for future backend wiring).
+  - Share header invite-button/popover orchestrator (open/close interactions, submit lifecycle, and routing between invite chips + suggestion controllers).
+- `src/scripts/canvas/share-invite-chips.ts`
+  - Invite-chip token model + DOM renderer for GitHub username normalization, dedupe/merge, append/remove, and removable chip rendering.
+- `src/scripts/canvas/share-invite-suggestions.ts`
+  - Invite suggestion query + request controller (debounced lookup, selected-user filtering, suggestion list rendering, click/Tab acceptance, and abort/hide lifecycle).
 - `src/scripts/canvas/status-pill.ts`
   - Reusable top-right status pill controller (show/hide lifecycle, timed fade-out, and tone/icon variants used by both persistence-source and share-invite outcomes).
 - `src/scripts/canvas/keyboard-shortcuts.ts`
@@ -153,10 +157,12 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 ### Sharing UX (invite surface pre-backend)
 
 - A top-right share header now renders a circular **+ invite** button and reserved collaborator slot area for future avatar chips.
-- Clicking the invite button opens an anchored popover that prompts comma-separated invite recipients, with **Invite** and **Cancel** actions.
-- Invite input normalizes/filters comma-separated recipients client-side (trimmed, empty entries dropped, case-insensitive dedupe) and emits a canvas submit event for future API integration.
+- Clicking the invite button opens an anchored popover that prompts **GitHub usernames** only, with **Invite** and **Cancel** actions.
+- Selecting an autocomplete suggestion now inserts a removable username chip inside the invite input field; chip remove buttons support quick de-selection.
+- Typed usernames are normalized/filtered client-side (trimmed, optional `@` prefix handling, invalid-token rejection, case-insensitive dedupe) and emitted on submit for future API integration.
 - While typing a username token in the invite input, the client now queries backend-proxied GitHub suggestions and displays autocomplete candidates in the popover.
-- Pressing **Tab** while suggestions are visible accepts the latest suggestion (top candidate) into the active comma-separated token.
+- On localhost development origins (`localhost`, `127.0.0.1`, `::1`), invite autocomplete uses deterministic local mock GitHub-style suggestions so local builds stay testable without authenticated cloud sessions.
+- Pressing **Tab** while suggestions are visible accepts the latest suggestion (top candidate) into the invite chip list.
 - Invite submit outcomes now reuse the top-right status pill: successful submits show a green-check success message, while failed submits show a red-cross failure message.
 - Share toolbar/popover interactions block canvas hit-through and close on outside click/Escape to match existing canvas overlay behavior.
 

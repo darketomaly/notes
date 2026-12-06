@@ -1,9 +1,18 @@
-import type { NotesUserSuggestion, NotesUserSuggestionsClient } from "./sharing/user-suggestions-client";
+import {
+	appendSuggestedInvitee,
+	mergeInviteRecipients,
+	removeInvitee,
+	renderInviteChips,
+} from "./share-invite-chips";
+import { createShareInviteSuggestionsController } from "./share-invite-suggestions";
+import type { NotesUserSuggestionsClient } from "./sharing/user-suggestions-client";
 
 interface CreateShareInviteControlsOptions {
 	shareToolbar: HTMLElement;
 	inviteButton: HTMLButtonElement;
 	invitePopover: HTMLElement;
+	inviteTokenInput: HTMLElement;
+	inviteChips: HTMLElement;
 	inviteInput: HTMLInputElement;
 	inviteSuggestions: HTMLElement;
 	inviteFeedback: HTMLElement;
@@ -18,47 +27,12 @@ interface ShareInviteControls {
 	close: () => void;
 }
 
-const INVITE_SUGGESTIONS_DEBOUNCE_MS = 140;
-const INVITE_SUGGESTIONS_LIMIT = 5;
-
-export function parseInviteRecipients(input: string): string[] {
-	const uniqueInvitees = new Map<string, string>();
-	for (const segment of input.split(",")) {
-		const invitee = segment.trim();
-		if (!invitee) {
-			continue;
-		}
-		const normalizedInvitee = invitee.toLowerCase();
-		if (!uniqueInvitees.has(normalizedInvitee)) {
-			uniqueInvitees.set(normalizedInvitee, invitee);
-		}
-	}
-	return Array.from(uniqueInvitees.values());
-}
-
-export function getActiveInviteSuggestionQuery(input: string): string | null {
-	const segments = input.split(",");
-	const activeSegment = segments.length > 0 ? segments[segments.length - 1] : input;
-	const normalized = activeSegment.trim().replace(/^@/, "").trim();
-	return normalized.length > 0 ? normalized : null;
-}
-
-export function applyInviteSuggestion(input: string, login: string): string {
-	const segments = input.split(",");
-	if (segments.length === 0) {
-		return login;
-	}
-
-	const activeSegment = segments[segments.length - 1] ?? "";
-	const leadingWhitespace = activeSegment.match(/^\s*/)?.[0] ?? "";
-	segments[segments.length - 1] = `${leadingWhitespace}${login}`;
-	return segments.join(",");
-}
-
 export function createShareInviteControls({
 	shareToolbar,
 	inviteButton,
 	invitePopover,
+	inviteTokenInput,
+	inviteChips,
 	inviteInput,
 	inviteSuggestions,
 	inviteFeedback,
@@ -69,10 +43,7 @@ export function createShareInviteControls({
 }: CreateShareInviteControlsOptions): ShareInviteControls {
 	let isOpen = false;
 	let isSubmitting = false;
-	let visibleSuggestions: NotesUserSuggestion[] = [];
-	let suggestionsRequestId = 0;
-	let suggestionsRequestAbortController: AbortController | null = null;
-	let suggestionsDebounceHandle: ReturnType<typeof setTimeout> | null = null;
+	let selectedInvitees: string[] = [];
 
 	const setFeedback = (message: string, isError: boolean): void => {
 		inviteFeedback.textContent = message;
@@ -82,134 +53,41 @@ export function createShareInviteControls({
 	const clearFeedback = (): void => {
 		setFeedback("", false);
 		inviteInput.classList.remove("is-invalid");
+		inviteTokenInput.classList.remove("is-invalid");
 	};
 
-	const clearSuggestionRequest = (): void => {
-		if (suggestionsDebounceHandle !== null) {
-			clearTimeout(suggestionsDebounceHandle);
-			suggestionsDebounceHandle = null;
-		}
-		if (suggestionsRequestAbortController !== null) {
-			suggestionsRequestAbortController.abort();
-			suggestionsRequestAbortController = null;
-		}
+	const renderSelectedInvitees = (): void => {
+		renderInviteChips(inviteChips, selectedInvitees);
 	};
 
-	const hideSuggestions = (): void => {
-		visibleSuggestions = [];
-		inviteSuggestions.replaceChildren();
-		inviteSuggestions.hidden = true;
-		inviteInput.removeAttribute("aria-activedescendant");
-	};
-
-	const renderSuggestions = (suggestions: NotesUserSuggestion[]): void => {
-		inviteSuggestions.replaceChildren();
-		if (suggestions.length === 0) {
-			inviteSuggestions.hidden = true;
-			inviteInput.removeAttribute("aria-activedescendant");
+	const removeInviteeFromSelection = (candidate: string): void => {
+		const nextInvitees = removeInvitee(selectedInvitees, candidate);
+		if (nextInvitees.length === selectedInvitees.length) {
 			return;
 		}
-
-		const fragments = document.createDocumentFragment();
-		suggestions.forEach((suggestion, index) => {
-			const suggestionId = `share-invite-suggestion-${suggestion.userId}-${index}`;
-			const item = document.createElement("li");
-			item.className = "share-invite-suggestion-item";
-			item.setAttribute("role", "option");
-			item.id = suggestionId;
-			if (index === 0) {
-				item.classList.add("is-latest");
-				inviteInput.setAttribute("aria-activedescendant", suggestionId);
-			}
-
-			const action = document.createElement("button");
-			action.className = "share-invite-suggestion-action";
-			action.type = "button";
-			action.dataset.login = suggestion.login;
-			action.setAttribute("aria-label", `Use ${suggestion.login}`);
-
-			if (suggestion.avatarUrl) {
-				const avatar = document.createElement("img");
-				avatar.className = "share-invite-suggestion-avatar";
-				avatar.src = suggestion.avatarUrl;
-				avatar.alt = "";
-				avatar.decoding = "async";
-				action.appendChild(avatar);
-			} else {
-				const avatarFallback = document.createElement("span");
-				avatarFallback.className = "share-invite-suggestion-avatar-fallback";
-				avatarFallback.textContent = suggestion.login.charAt(0).toUpperCase();
-				action.appendChild(avatarFallback);
-			}
-
-			const label = document.createElement("span");
-			label.className = "share-invite-suggestion-login";
-			label.textContent = suggestion.login;
-			action.appendChild(label);
-
-			item.appendChild(action);
-			fragments.appendChild(item);
-		});
-
-		inviteSuggestions.appendChild(fragments);
-		inviteSuggestions.hidden = false;
+		selectedInvitees = nextInvitees;
+		renderSelectedInvitees();
 	};
 
-	const applySuggestion = (login: string): void => {
-		inviteInput.value = applyInviteSuggestion(inviteInput.value, login);
-		hideSuggestions();
-		queueMicrotask(() => {
-			inviteInput.focus();
-			inviteInput.setSelectionRange(inviteInput.value.length, inviteInput.value.length);
-		});
-	};
-
-	const requestSuggestions = (): void => {
-		clearSuggestionRequest();
-		const query = getActiveInviteSuggestionQuery(inviteInput.value);
-		if (!query || !isOpen || isSubmitting) {
-			hideSuggestions();
-			return;
-		}
-
-		suggestionsDebounceHandle = setTimeout(() => {
-			suggestionsDebounceHandle = null;
-			const requestId = suggestionsRequestId + 1;
-			suggestionsRequestId = requestId;
-
-			suggestionsRequestAbortController = new AbortController();
-			void userSuggestionsClient
-				.searchUsers(query, {
-					limit: INVITE_SUGGESTIONS_LIMIT,
-					signal: suggestionsRequestAbortController.signal,
-				})
-				.then((suggestions) => {
-					if (requestId !== suggestionsRequestId || !isOpen || isSubmitting) {
-						return;
-					}
-					visibleSuggestions = suggestions;
-					renderSuggestions(suggestions);
-				})
-				.catch((error: unknown) => {
-					if (requestId !== suggestionsRequestId) {
-						return;
-					}
-					const errorName =
-						error instanceof Error && typeof error.name === "string" ? error.name : "";
-					if (errorName === "AbortError") {
-						return;
-					}
-					console.error("Failed to load invite username suggestions.", error);
-					visibleSuggestions = [];
-					hideSuggestions();
-				})
-				.finally(() => {
-					if (requestId === suggestionsRequestId) {
-						suggestionsRequestAbortController = null;
-					}
-				});
-		}, INVITE_SUGGESTIONS_DEBOUNCE_MS);
-	};
+	const suggestionsController = createShareInviteSuggestionsController({
+		inviteInput,
+		inviteSuggestions,
+		userSuggestionsClient,
+		getSelectedInvitees: () => selectedInvitees,
+		isEnabled: () => isOpen && !isSubmitting,
+		onSuggestionAccepted: (login) => {
+			selectedInvitees = appendSuggestedInvitee(selectedInvitees, login);
+			renderSelectedInvitees();
+			inviteInput.value = "";
+			clearFeedback();
+			queueMicrotask(() => {
+				inviteInput.focus();
+			});
+		},
+		onLookupError: (error) => {
+			console.error("Failed to load invite username suggestions.", error);
+		},
+	});
 
 	const close = (): void => {
 		if (!isOpen || isSubmitting) {
@@ -219,8 +97,8 @@ export function createShareInviteControls({
 		invitePopover.hidden = true;
 		inviteButton.setAttribute("aria-expanded", "false");
 		inviteButton.classList.remove("is-active");
-		clearSuggestionRequest();
-		hideSuggestions();
+		suggestionsController.clearSuggestionRequest();
+		suggestionsController.hideSuggestions();
 		clearFeedback();
 	};
 
@@ -231,8 +109,8 @@ export function createShareInviteControls({
 		inviteCancelAction.disabled = submitting;
 		inviteButton.disabled = submitting;
 		if (submitting) {
-			clearSuggestionRequest();
-			hideSuggestions();
+			suggestionsController.clearSuggestionRequest();
+			suggestionsController.hideSuggestions();
 		}
 	};
 
@@ -245,10 +123,9 @@ export function createShareInviteControls({
 		inviteButton.setAttribute("aria-expanded", "true");
 		inviteButton.classList.add("is-active");
 		clearFeedback();
-		requestSuggestions();
+		suggestionsController.requestSuggestions();
 		queueMicrotask(() => {
 			inviteInput.focus();
-			inviteInput.select();
 		});
 	};
 
@@ -256,10 +133,23 @@ export function createShareInviteControls({
 		if (isSubmitting) {
 			return;
 		}
-		const invitees = parseInviteRecipients(inviteInput.value);
-		if (invitees.length === 0) {
-			setFeedback("Enter at least one invite recipient.", true);
+		const merged = mergeInviteRecipients(selectedInvitees, inviteInput.value);
+		if (merged.hasInvalid) {
+			setFeedback("Use GitHub usernames only.", true);
 			inviteInput.classList.add("is-invalid");
+			inviteTokenInput.classList.add("is-invalid");
+			inviteInput.focus();
+			return;
+		}
+
+		selectedInvitees = merged.invitees;
+		renderSelectedInvitees();
+		inviteInput.value = "";
+
+		if (selectedInvitees.length === 0) {
+			setFeedback("Enter at least one GitHub username.", true);
+			inviteInput.classList.add("is-invalid");
+			inviteTokenInput.classList.add("is-invalid");
 			inviteInput.focus();
 			return;
 		}
@@ -267,7 +157,9 @@ export function createShareInviteControls({
 		clearFeedback();
 		setSubmittingState(true);
 		try {
-			await onInviteSubmit(invitees);
+			await onInviteSubmit(selectedInvitees);
+			selectedInvitees = [];
+			renderSelectedInvitees();
 			inviteInput.value = "";
 			setSubmittingState(false);
 			close();
@@ -275,8 +167,9 @@ export function createShareInviteControls({
 			setSubmittingState(false);
 			setFeedback("Could not send invite. Try again.", true);
 			inviteInput.classList.add("is-invalid");
+			inviteTokenInput.classList.add("is-invalid");
 			inviteInput.focus();
-			requestSuggestions();
+			suggestionsController.requestSuggestions();
 		}
 	};
 
@@ -296,6 +189,16 @@ export function createShareInviteControls({
 		open();
 	});
 
+	inviteTokenInput.addEventListener("pointerdown", (event) => {
+		const target = event.target instanceof HTMLElement ? event.target : null;
+		if (target?.closest(".share-invite-chip-remove")) {
+			return;
+		}
+		queueMicrotask(() => {
+			inviteInput.focus();
+		});
+	});
+
 	inviteCancelAction.addEventListener("click", (event) => {
 		event.preventDefault();
 		close();
@@ -308,13 +211,16 @@ export function createShareInviteControls({
 
 	inviteInput.addEventListener("input", () => {
 		clearFeedback();
-		requestSuggestions();
+		suggestionsController.requestSuggestions();
 	});
 
 	inviteInput.addEventListener("blur", () => {
 		setTimeout(() => {
-			if (!(document.activeElement instanceof HTMLElement) || !invitePopover.contains(document.activeElement)) {
-				hideSuggestions();
+			if (
+				!(document.activeElement instanceof HTMLElement) ||
+				!invitePopover.contains(document.activeElement)
+			) {
+				suggestionsController.hideSuggestions();
 			}
 		}, 0);
 	});
@@ -325,9 +231,14 @@ export function createShareInviteControls({
 			close();
 			return;
 		}
-		if (event.key === "Tab" && visibleSuggestions.length > 0) {
+		if (event.key === "Tab" && suggestionsController.acceptLatestSuggestion()) {
 			event.preventDefault();
-			applySuggestion(visibleSuggestions[0].login);
+			return;
+		}
+		if (event.key === "Backspace" && inviteInput.value.trim().length === 0 && selectedInvitees.length > 0) {
+			event.preventDefault();
+			const lastInvitee = selectedInvitees[selectedInvitees.length - 1];
+			removeInviteeFromSelection(lastInvitee);
 			return;
 		}
 		if (event.key === "Enter") {
@@ -336,20 +247,24 @@ export function createShareInviteControls({
 		}
 	});
 
-	inviteSuggestions.addEventListener("pointerdown", (event) => {
-		event.preventDefault();
-	});
-	inviteSuggestions.addEventListener("click", (event) => {
-		const target = event.target instanceof HTMLElement ? event.target : null;
-		const action = target?.closest(".share-invite-suggestion-action");
-		if (!(action instanceof HTMLButtonElement)) {
+	inviteChips.addEventListener("click", (event) => {
+		if (isSubmitting) {
 			return;
 		}
-		const login = action.dataset.login;
+		const target = event.target instanceof HTMLElement ? event.target : null;
+		const removeAction = target?.closest(".share-invite-chip-remove");
+		if (!(removeAction instanceof HTMLButtonElement)) {
+			return;
+		}
+		const login = removeAction.dataset.login;
 		if (!login) {
 			return;
 		}
-		applySuggestion(login);
+		removeInviteeFromSelection(login);
+		suggestionsController.requestSuggestions();
+		queueMicrotask(() => {
+			inviteInput.focus();
+		});
 	});
 
 	return {

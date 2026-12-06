@@ -23,6 +23,7 @@ Visual note-making canvas app for `notes.darketomaly.com`, with local persistenc
 - Pressing **Arrow Up/Down** cycles the highlighted suggestion, and **Enter** accepts the highlighted suggestion into the invite chip list.
 - Successful invite submits now add invited GitHub usernames to the header as circular profile avatars (with `+N` overflow for large sets).
 - Hovering a collaborator avatar now shows a themed tooltip with the GitHub username.
+- Clicking a collaborator avatar opens a share-style profile popover with expanded avatar, username, and a **Remove access** action.
 - Invite parsing is client-side only for now (trim + empty filtering + case-insensitive dedupe), and submit emits an internal canvas event for future invitation API wiring.
 - Invite submit outcomes reuse the existing top-right status pill: success shows a green-check message and failures show a red-cross message.
 

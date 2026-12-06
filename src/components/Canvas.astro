@@ -89,6 +89,32 @@ import "../styles/canvas.css";
 		</div>
 	</div>
 	<div
+		class="share-collaborator-popover"
+		id="share-collaborator-popover"
+		role="dialog"
+		aria-modal="false"
+		aria-labelledby="share-collaborator-username"
+		hidden
+	>
+		<div class="share-collaborator-profile">
+			<img
+				class="share-collaborator-profile-avatar"
+				id="share-collaborator-profile-avatar"
+				src=""
+				alt=""
+				loading="lazy"
+				decoding="async"
+			/>
+			<div class="share-collaborator-profile-meta">
+				<p class="share-collaborator-profile-label">GitHub collaborator</p>
+				<p class="share-collaborator-profile-username" id="share-collaborator-username"></p>
+			</div>
+		</div>
+		<button class="share-collaborator-remove-action" id="share-collaborator-remove-action" type="button">
+			Remove access
+		</button>
+	</div>
+	<div
 		class="canvas-source-status"
 		id="canvas-source-status"
 		role="status"

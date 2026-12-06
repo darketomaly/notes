@@ -1,0 +1,106 @@
+import type { ShareCollaboratorProfile } from "./share-collaborators";
+
+interface CreateShareCollaboratorPopoverControlsOptions {
+	shareToolbar: HTMLElement;
+	popover: HTMLElement;
+	profileAvatar: HTMLImageElement;
+	profileUsername: HTMLElement;
+	removeAccessAction: HTMLButtonElement;
+	onRemoveAccess: (collaborator: ShareCollaboratorProfile) => void | Promise<void>;
+}
+
+interface ShareCollaboratorPopoverControls {
+	open: (collaborator: ShareCollaboratorProfile) => void;
+	close: () => void;
+	handleDocumentPointerDown: (target: EventTarget | null) => void;
+}
+
+export function createShareCollaboratorPopoverControls({
+	shareToolbar,
+	popover,
+	profileAvatar,
+	profileUsername,
+	removeAccessAction,
+	onRemoveAccess,
+}: CreateShareCollaboratorPopoverControlsOptions): ShareCollaboratorPopoverControls {
+	let isOpen = false;
+	let isRemoving = false;
+	let activeCollaborator: ShareCollaboratorProfile | null = null;
+
+	const syncRemovingState = (): void => {
+		removeAccessAction.disabled = isRemoving || activeCollaborator === null;
+	};
+
+	const renderActiveCollaborator = (): void => {
+		const collaborator = activeCollaborator;
+		if (!collaborator) {
+			profileAvatar.src = "";
+			profileAvatar.alt = "";
+			profileUsername.textContent = "";
+			profileUsername.removeAttribute("title");
+			syncRemovingState();
+			return;
+		}
+
+		profileAvatar.src = collaborator.avatarUrl;
+		profileAvatar.alt = `${collaborator.login} avatar`;
+		profileUsername.textContent = collaborator.login;
+		profileUsername.title = collaborator.login;
+		syncRemovingState();
+	};
+
+	const close = (): void => {
+		if (!isOpen || isRemoving) {
+			return;
+		}
+		isOpen = false;
+		popover.hidden = true;
+		activeCollaborator = null;
+		renderActiveCollaborator();
+	};
+
+	removeAccessAction.addEventListener("click", (event) => {
+		event.preventDefault();
+		if (isRemoving || !activeCollaborator) {
+			return;
+		}
+
+		isRemoving = true;
+		syncRemovingState();
+		void onRemoveAccess(activeCollaborator)
+			.then(() => {
+				isRemoving = false;
+				syncRemovingState();
+				close();
+			})
+			.catch(() => {
+				isRemoving = false;
+				syncRemovingState();
+			});
+	});
+
+	return {
+		open: (collaborator) => {
+			activeCollaborator = collaborator;
+			renderActiveCollaborator();
+			isOpen = true;
+			popover.hidden = false;
+			queueMicrotask(() => {
+				removeAccessAction.focus();
+			});
+		},
+		close,
+		handleDocumentPointerDown: (target) => {
+			if (!isOpen) {
+				return;
+			}
+			if (
+				target instanceof Node &&
+				(shareToolbar.contains(target) || popover.contains(target))
+			) {
+				return;
+			}
+			close();
+		},
+	};
+}

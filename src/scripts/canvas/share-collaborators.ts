@@ -11,11 +11,13 @@ export interface ShareCollaboratorProfile {
 interface CreateShareCollaboratorsControllerOptions {
 	container: HTMLElement;
 	maxVisible?: number;
+	onCollaboratorActivate?: (collaborator: ShareCollaboratorProfile) => void;
 }
 
 interface ShareCollaboratorsController {
 	addInvitees: (invitees: string[]) => void;
 	setInvitees: (invitees: string[]) => void;
+	removeCollaborator: (login: string) => void;
 	clear: () => void;
 }
 
@@ -42,6 +44,7 @@ export function dedupeCollaboratorLogins(logins: string[]): string[] {
 export function createShareCollaboratorsController({
 	container,
 	maxVisible = DEFAULT_MAX_VISIBLE_COLLABORATORS,
+	onCollaboratorActivate,
 }: CreateShareCollaboratorsControllerOptions): ShareCollaboratorsController {
 	let collaborators: ShareCollaboratorProfile[] = [];
 
@@ -63,10 +66,12 @@ export function createShareCollaboratorsController({
 			const item = document.createElement("li");
 			item.className = "share-collaborators-item";
 
-			const avatarTrigger = document.createElement("span");
+			const avatarTrigger = document.createElement("button");
 			avatarTrigger.className = "share-collaborators-avatar-trigger";
-			avatarTrigger.tabIndex = 0;
+			avatarTrigger.type = "button";
+			avatarTrigger.dataset.login = collaborator.login;
 			avatarTrigger.setAttribute("aria-label", collaborator.login);
+			avatarTrigger.setAttribute("aria-haspopup", "dialog");
 
 			const avatar = document.createElement("img");
 			avatar.className = "share-collaborators-avatar";
@@ -113,12 +118,41 @@ export function createShareCollaboratorsController({
 		render();
 	};
 
+	container.addEventListener("click", (event) => {
+		const target = event.target instanceof HTMLElement ? event.target : null;
+		const trigger = target?.closest(".share-collaborators-avatar-trigger");
+		if (!(trigger instanceof HTMLButtonElement)) {
+			return;
+		}
+
+		const login = trigger.dataset.login;
+		if (!login) {
+			return;
+		}
+
+		const collaborator = collaborators.find(
+			(candidate) => candidate.login.toLowerCase() === login.toLowerCase(),
+		);
+		if (!collaborator) {
+			return;
+		}
+
+		onCollaboratorActivate?.(collaborator);
+	});
+
 	return {
 		addInvitees: (invitees) => {
 			assignInvitees([...collaborators.map((collaborator) => collaborator.login), ...invitees]);
 		},
 		setInvitees: (invitees) => {
 			assignInvitees(invitees);
+		},
+		removeCollaborator: (login) => {
+			assignInvitees(
+				collaborators
+					.map((collaborator) => collaborator.login)
+					.filter((candidate) => candidate.toLowerCase() !== login.toLowerCase()),
+			);
 		},
 		clear: () => {
 			collaborators = [];

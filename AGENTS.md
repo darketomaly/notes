@@ -19,7 +19,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 ## Current architecture map
 
 - `src/components/Canvas.astro`
-  - Canvas shell and static UI elements (layers, toolbars, share header/invite popover, context menu, scrollbars, persistence-source status HUD).
+  - Canvas shell and static UI elements (layers, toolbars, share header/invite + collaborator popovers, context menu, scrollbars, persistence-source status HUD).
 - `src/scripts/canvas.ts`
   - Composition root: wires modules, board state, item rendering, top-level event plumbing, and startup auth-aware document hydration.
 - `src/scripts/canvas/model.ts`
@@ -75,6 +75,8 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
   - Invite suggestion query + request controller (debounced lookup, selected-user filtering, suggestion list rendering, click/Tab acceptance, and abort/hide lifecycle).
 - `src/scripts/canvas/share-collaborators.ts`
   - Share-header collaborator avatar controller for invited GitHub usernames (normalized dedupe, GitHub avatar URL mapping, compact circle-avatar rendering with overflow count, and hover/focus username tooltip rendering).
+- `src/scripts/canvas/share-collaborator-popover-controls.ts`
+  - Collaborator profile popover controller for avatar click/focus actions (profile card rendering, outside-click close behavior, and remove-access action lifecycle).
 - `src/scripts/canvas/status-pill.ts`
   - Reusable top-right status pill controller (show/hide lifecycle, timed fade-out, and tone/icon variants used by both persistence-source and share-invite outcomes).
 - `src/scripts/canvas/keyboard-shortcuts.ts`
@@ -168,6 +170,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Pressing **Arrow Up/Down** while suggestions are visible now cycles the highlighted suggestion, and **Enter** accepts the highlighted suggestion into the invite chip list.
 - Successful invite submits now add invited GitHub usernames to the share header as circular profile avatars (with compact overflow count when many invitees exist).
 - Hovering or keyboard-focusing a collaborator avatar now shows a canvas-styled tooltip with that collaborator’s GitHub username.
+- Clicking a collaborator avatar opens a share-style popover with expanded profile avatar, username, and a **Remove access** action; removing access updates the header list and emits a canvas event for backend wiring.
 - The share header and invite popover are offset slightly left to avoid overlapping the dynamic right-edge canvas scrollbar.
 - Invite submit outcomes now reuse the top-right status pill: successful submits show a green-check success message, while failed submits show a red-cross failure message.
 - Share toolbar/popover interactions block canvas hit-through and close on outside click/Escape to match existing canvas overlay behavior.

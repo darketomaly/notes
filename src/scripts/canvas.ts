@@ -95,6 +95,7 @@ import { createShareInviteControls } from "./canvas/share-invite-controls";
 import { createCanvasStatusPillController } from "./canvas/status-pill";
 import { createNotesUserSuggestionsClient } from "./canvas/sharing/user-suggestions-client";
 import { createShareCollaboratorsController } from "./canvas/share-collaborators";
+import { createShareCollaboratorPopoverControls } from "./canvas/share-collaborator-popover-controls";
 
 interface ConnectionDraft {
 	fixedItemId: string;
@@ -148,6 +149,10 @@ interface DomRefs {
 	shareInviteFeedback: HTMLElement;
 	shareInviteSubmitAction: HTMLButtonElement;
 	shareInviteCancelAction: HTMLButtonElement;
+	shareCollaboratorPopover: HTMLElement;
+	shareCollaboratorProfileAvatar: HTMLImageElement;
+	shareCollaboratorUsername: HTMLElement;
+	shareCollaboratorRemoveAction: HTMLButtonElement;
 	connectionsCameraLayer: SVGGElement;
 	connectionsPermanent: SVGGElement;
 	connectionPreview: SVGLineElement;
@@ -200,6 +205,10 @@ export function initCanvas(): void {
 	const shareInviteFeedback = document.getElementById("share-invite-feedback");
 	const shareInviteSubmitAction = document.getElementById("share-invite-submit-action");
 	const shareInviteCancelAction = document.getElementById("share-invite-cancel-action");
+	const shareCollaboratorPopover = document.getElementById("share-collaborator-popover");
+	const shareCollaboratorProfileAvatar = document.getElementById("share-collaborator-profile-avatar");
+	const shareCollaboratorUsername = document.getElementById("share-collaborator-username");
+	const shareCollaboratorRemoveAction = document.getElementById("share-collaborator-remove-action");
 	const connectionsCameraLayer = document.getElementById("connections-camera-layer");
 	const connectionsPermanent = document.getElementById("connections-permanent");
 	const connectionPreview = document.getElementById("connection-preview");
@@ -245,6 +254,10 @@ export function initCanvas(): void {
 		!(shareInviteFeedback instanceof HTMLElement) ||
 		!(shareInviteSubmitAction instanceof HTMLButtonElement) ||
 		!(shareInviteCancelAction instanceof HTMLButtonElement) ||
+		!(shareCollaboratorPopover instanceof HTMLElement) ||
+		!(shareCollaboratorProfileAvatar instanceof HTMLImageElement) ||
+		!(shareCollaboratorUsername instanceof HTMLElement) ||
+		!(shareCollaboratorRemoveAction instanceof HTMLButtonElement) ||
 		!(connectionsCameraLayer instanceof SVGGElement) ||
 		!(connectionsPermanent instanceof SVGGElement) ||
 		!(connectionPreview instanceof SVGLineElement) ||
@@ -298,6 +311,10 @@ export function initCanvas(): void {
 		shareInviteFeedback,
 		shareInviteSubmitAction,
 		shareInviteCancelAction,
+		shareCollaboratorPopover,
+		shareCollaboratorProfileAvatar,
+		shareCollaboratorUsername,
+		shareCollaboratorRemoveAction,
 		connectionsCameraLayer,
 		connectionsPermanent,
 		connectionPreview,
@@ -449,8 +466,15 @@ export function initCanvas(): void {
 		defaultHideAfterMs: STATUS_PILL_HIDE_DELAY_MS,
 	});
 	const userSuggestionsClient = createNotesUserSuggestionsClient();
+	let shareCollaboratorPopoverControls: ReturnType<
+		typeof createShareCollaboratorPopoverControls
+	> | null = null;
 	const shareCollaboratorsController = createShareCollaboratorsController({
 		container: dom.shareCollaborators,
+		onCollaboratorActivate: (collaborator) => {
+			shareInviteControls.close();
+			shareCollaboratorPopoverControls?.open(collaborator);
+		},
 	});
 	const shareInviteControls = createShareInviteControls({
 		shareToolbar: dom.shareToolbar,
@@ -464,6 +488,9 @@ export function initCanvas(): void {
 		inviteSubmitAction: dom.shareInviteSubmitAction,
 		inviteCancelAction: dom.shareInviteCancelAction,
 		userSuggestionsClient,
+		onOpen: () => {
+			shareCollaboratorPopoverControls?.close();
+		},
 		onInviteSubmit: async (invitees) => {
 			try {
 				dom.canvas.dispatchEvent(
@@ -482,6 +509,37 @@ export function initCanvas(): void {
 			} catch (error) {
 				statusPillController.show({
 					message: "Invite failed. Please try again.",
+					tone: "error",
+					icon: "cross",
+				});
+				throw error;
+			}
+		},
+	});
+	shareCollaboratorPopoverControls = createShareCollaboratorPopoverControls({
+		shareToolbar: dom.shareToolbar,
+		popover: dom.shareCollaboratorPopover,
+		profileAvatar: dom.shareCollaboratorProfileAvatar,
+		profileUsername: dom.shareCollaboratorUsername,
+		removeAccessAction: dom.shareCollaboratorRemoveAction,
+		onRemoveAccess: async (collaborator) => {
+			try {
+				dom.canvas.dispatchEvent(
+					new CustomEvent("canvas-share-collaborator-remove-access", {
+						detail: {
+							login: collaborator.login,
+						},
+					}),
+				);
+				shareCollaboratorsController.removeCollaborator(collaborator.login);
+				statusPillController.show({
+					message: "Access removed.",
+					tone: "success",
+					icon: "check",
+				});
+			} catch (error) {
+				statusPillController.show({
+					message: "Could not remove access. Try again.",
 					tone: "error",
 					icon: "cross",
 				});
@@ -746,6 +804,7 @@ export function initCanvas(): void {
 				element.closest("#zoom-menu") ||
 				element.closest("#share-toolbar") ||
 				element.closest("#share-invite-popover") ||
+				element.closest("#share-collaborator-popover") ||
 				element.closest(".canvas-vertical-scrollbar") ||
 				element.closest(".canvas-horizontal-scrollbar"),
 		);
@@ -2410,12 +2469,14 @@ export function initCanvas(): void {
 			dom.boardBreadcrumbs.replaceChildren();
 			document.title = "Notes";
 			shareInviteControls.close();
+			shareCollaboratorPopoverControls?.close();
 			applyCameraTransform();
 			return;
 		}
 		closeContextMenu();
 		hideTextToolbar();
 		shareInviteControls.close();
+		shareCollaboratorPopoverControls?.close();
 		clearOrganizerInsertPreview();
 		setActiveDropTargetOrganizer(null);
 		setActiveDropTargetGroup(null);
@@ -2577,6 +2638,7 @@ export function initCanvas(): void {
 	dom.canvas.addEventListener("contextmenu", (event) => {
 		zoomIndicatorControls.closeMenu();
 		shareInviteControls.close();
+		shareCollaboratorPopoverControls?.close();
 		contextMenuController.handleContextMenuEvent(event);
 	});
 
@@ -2625,7 +2687,11 @@ export function initCanvas(): void {
 		}
 	}
 
-	for (const shareSurface of [dom.shareToolbar, dom.shareInvitePopover]) {
+	for (const shareSurface of [
+		dom.shareToolbar,
+		dom.shareInvitePopover,
+		dom.shareCollaboratorPopover,
+	]) {
 		for (const eventName of [
 			"mousedown",
 			"auxclick",
@@ -3180,6 +3246,7 @@ export function initCanvas(): void {
 		textToolbarController.handleDocumentPointerDown(target);
 		zoomIndicatorControls.handleDocumentPointerDown(target);
 		shareInviteControls.handleDocumentPointerDown(target);
+		shareCollaboratorPopoverControls?.handleDocumentPointerDown(target);
 
 		if (
 			connectionDraft &&
@@ -3213,6 +3280,7 @@ export function initCanvas(): void {
 			closeContextMenu();
 			zoomIndicatorControls.closeMenu();
 			shareInviteControls.close();
+			shareCollaboratorPopoverControls?.close();
 			clearConnectionPreview();
 			setSingleSelectedItem(null);
 			stopMarqueeSelection();

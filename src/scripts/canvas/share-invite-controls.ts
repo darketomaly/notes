@@ -19,6 +19,7 @@ interface CreateShareInviteControlsOptions {
 	inviteSubmitAction: HTMLButtonElement;
 	inviteCancelAction: HTMLButtonElement;
 	userSuggestionsClient: NotesUserSuggestionsClient;
+	onOpen?: () => void;
 	onInviteSubmit: (invitees: string[]) => void | Promise<void>;
 }
 
@@ -39,6 +40,7 @@ export function createShareInviteControls({
 	inviteSubmitAction,
 	inviteCancelAction,
 	userSuggestionsClient,
+	onOpen,
 	onInviteSubmit,
 }: CreateShareInviteControlsOptions): ShareInviteControls {
 	let isOpen = false;
@@ -118,6 +120,7 @@ export function createShareInviteControls({
 		if (isOpen) {
 			return;
 		}
+		onOpen?.();
 		isOpen = true;
 		invitePopover.hidden = false;
 		inviteButton.setAttribute("aria-expanded", "true");

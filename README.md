@@ -94,21 +94,27 @@ Visual note-making canvas app for `notes.darketomaly.com`, with local persistenc
 
 1. Apply backend SQL migration: `src/Database/Migrations/20261130_notes_documents.sql`.
 2. Apply backend SQL migration: `src/Database/Migrations/20261201_notes_sharing_foundation.sql`.
-3. Deploy `framework-backend`.
-4. Validate backend endpoints:
+3. Apply backend SQL migration: `src/Database/Migrations/20261206_notes_sharing_stage3_data_foundation.sql`.
+4. Apply backend SQL migration: `src/Database/Migrations/20261207_notes_board_index_foundation.sql`.
+5. Deploy `framework-backend`.
+6. Validate backend endpoints:
    - `GET /v1/auth/session`
    - `GET /v1/notes/document`
    - `PUT /v1/notes/document`
-5. Deploy `framework-site` (shared auth cookie issuer).
-6. Deploy `notes`.
+   - `GET /v1/notes/share/grants?workspaceId=default&boardId=<boardId>`
+   - `GET /v1/notes/share/resolve-board-link?boardId=<boardId>`
+7. Deploy `framework-site` (shared auth cookie issuer).
+8. Deploy `notes`.
 
 ### 3) Smoke test script
 
 1. **Logged-out local persistence:** create notes while logged out, refresh, confirm local restore.
 2. **Login switch to cloud document:** log in, confirm cloud document loads without requiring a manual page refresh.
-3. **Two-tab live sync:** edit in tab A, verify tab B updates without reload.
-4. **Second device consistency:** log in on another device/browser, verify same notes load.
-5. **Logout behavior:** log out and confirm guest-local notes dataset is restored (not overwritten by account cloud cache), including when auth changes happened in another tab.
+3. **Shared board (authorized collaborator):** open a board/title share link as invited collaborator and confirm board loads with collaborator avatars visible and revoke hidden.
+4. **Shared board (unauthorized):** open the same link as non-invited account (and logged out) and confirm explicit no-access UI (no fallback to guest-local content under that URL).
+5. **Two-tab live sync:** edit in tab A, verify tab B updates without reload.
+6. **Second device consistency:** log in on another device/browser, verify same notes load.
+7. **Logout behavior:** log out and confirm guest-local notes dataset is restored (not overwritten by account cloud cache), including when auth changes happened in another tab.
 
 ### 4) Observability checklist
 

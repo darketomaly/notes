@@ -41,7 +41,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - `src/scripts/canvas/document.ts`
   - Canonical versioned canvas document model + serialization/parsing normalization helpers for persistence boundaries, including collaboration metadata envelope (`ownerId`, `workspaceId`, `updatedAt`, optional ACL/shared-with list).
 - `src/scripts/canvas/sharing/contracts.ts`
-  - Pre-UX typed sharing contract/parsing module for hierarchical scope (`scopeRootBoardId` descendants), effective access payloads, invitation lifecycle payloads, stage-3 share-grant API envelopes (create/list/revoke), generic API error envelopes, and optimistic concurrency conflict envelopes.
+  - Typed sharing contract/parsing module for hierarchical scope (`scopeRootBoardId` descendants), effective access payloads, invitation lifecycle payloads, stage-3 share-grant API envelopes (create/list/revoke), generic API error envelopes, and optimistic concurrency conflict envelopes.
 - `src/scripts/canvas/sharing/user-suggestions-client.ts`
   - Invite username autocomplete client for `GET /v1/notes/share/user-suggestions`, including response parsing and authenticated cloud-request handling.
 - `src/scripts/canvas/sharing/share-grants-client.ts`

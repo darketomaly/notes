@@ -127,6 +127,19 @@ export function buildUrlWithoutBoardShareContext(
 	url.searchParams.delete(titleQueryParam);
 	url.searchParams.delete(workspaceQueryParam);
 	url.searchParams.delete(ownerQueryParam);
+
+	const rawHash = url.hash.startsWith("#") ? url.hash.slice(1) : url.hash;
+	if (rawHash.includes("=")) {
+		const hashQuery = rawHash.startsWith("?") ? rawHash.slice(1) : rawHash;
+		const hashParams = new URLSearchParams(hashQuery);
+		hashParams.delete(boardQueryParam);
+		hashParams.delete(titleQueryParam);
+		hashParams.delete(workspaceQueryParam);
+		hashParams.delete(ownerQueryParam);
+		const serializedHashParams = hashParams.toString();
+		url.hash = serializedHashParams.length > 0 ? serializedHashParams : "";
+	}
+
 	return url.toString();
 }
 

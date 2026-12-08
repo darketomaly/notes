@@ -108,4 +108,20 @@ describe("buildUrlWithoutBoardShareContext", () => {
 			),
 		).toBe("https://notes.darketomaly.com/#tools");
 	});
+
+	it("removes board/title and legacy owner/workspace hash query context", () => {
+		expect(
+			buildUrlWithoutBoardShareContext(
+				"https://notes.darketomaly.com/#board=company&title=Company&workspaceId=team&ownerUserId=42",
+			),
+		).toBe("https://notes.darketomaly.com/");
+	});
+
+	it("preserves non-share hash query params", () => {
+		expect(
+			buildUrlWithoutBoardShareContext(
+				"https://notes.darketomaly.com/?board=company#foo=bar&title=Company",
+			),
+		).toBe("https://notes.darketomaly.com/#foo=bar");
+	});
 });

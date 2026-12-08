@@ -141,6 +141,10 @@
 		color 140ms ease;
 }
 
+.share-invite-button[hidden] {
+	display: none;
+}
+
 .share-invite-button-icon {
 	font-size: 1.15rem;
 	line-height: 1;

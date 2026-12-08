@@ -128,7 +128,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Scoped access enforcement now blocks client-side mutations (create/edit/resize/drag/delete/duplicate/paste/connect, undo/redo, and rename) when the active board is not editable for the resolved access context.
 - Fully unreadable scopes now render a centered no-access empty state instead of exposing stale local fallback content.
 - When a shared board link resolves, the no-access empty state title now targets that board by name (for example, **No access to "Company"**) instead of only generic copy.
-- The no-access empty state now includes a **Go to Home** action that returns users to their own home context and clears shared-link URL context (`board`/`title` + legacy owner/workspace params) for both authenticated and guest sessions.
+- The no-access empty state now includes a **Go to Home** action that returns users to their own home context and clears shared-link URL context (`board`/`title` in query or hash + legacy owner/workspace params) for both authenticated and guest sessions.
 - Pressing Enter on an empty note is allowed; intentional blank lines persist after blur, while untouched single-line empty markup is normalized back to empty.
 - Groups and organizers support inline title renaming.
 - Note rich-text edits and group/organizer title renames mark document mutations on blur so autosave persists those content-only changes even without history transactions.

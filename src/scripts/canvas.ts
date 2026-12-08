@@ -448,9 +448,32 @@ export function initCanvas(): void {
 	let activePersistenceContext = resolvePersistenceContext(
 		{ workspaceId: DEFAULT_SHARE_WORKSPACE_ID, ownerUserId: null },
 	);
-	const hasExternalOwnerContext = (): boolean =>
-		typeof activePersistenceContext.ownerUserId === "string" &&
-		activePersistenceContext.ownerUserId.trim().length > 0;
+	let authenticatedSessionUserId: string | null = null;
+	const normalizeUserIdForComparison = (
+		value: string | number | null | undefined,
+	): string | null => {
+		if (typeof value === "number" && Number.isFinite(value)) {
+			const normalized = String(Math.trunc(value)).trim();
+			return normalized.length > 0 ? normalized : null;
+		}
+		if (typeof value === "string") {
+			const normalized = value.trim();
+			return normalized.length > 0 ? normalized : null;
+		}
+		return null;
+	};
+	const resolveSessionUserId = (session: CanvasCloudSession): string | null =>
+		normalizeUserIdForComparison(session.userId);
+	const hasExternalOwnerContext = (): boolean => {
+		const ownerUserId = normalizeUserIdForComparison(activePersistenceContext.ownerUserId);
+		if (!ownerUserId) {
+			return false;
+		}
+		if (!authenticatedSessionUserId) {
+			return true;
+		}
+		return ownerUserId !== authenticatedSessionUserId;
+	};
 	const createSharedLinkUnauthenticatedAccessState = (): CanvasDocumentAccessState => ({
 		source: "cloud",
 		workspaceId: activePersistenceContext.workspaceId,
@@ -1045,6 +1068,7 @@ export function initCanvas(): void {
 		const canReadDocument = permissionsController.canReadDocument();
 		dom.shareToolbar.hidden = !canReadDocument;
 		if (!canReadDocument) {
+			dom.shareInviteButton.hidden = true;
 			dom.shareInviteButton.disabled = true;
 			shareInviteControls.close();
 			shareCollaboratorPopoverControls?.close();
@@ -1053,6 +1077,7 @@ export function initCanvas(): void {
 		}
 
 		const canManageSharing = canManageSharingForCurrentBoard();
+		dom.shareInviteButton.hidden = !canManageSharing;
 		dom.shareInviteButton.disabled = !canManageSharing;
 		if (!canManageSharing) {
 			shareInviteControls.close();
@@ -1229,10 +1254,24 @@ export function initCanvas(): void {
 	}
 
 	function syncCurrentBoardIdToUrl(): void {
+		const requestedBoardId = pendingBoardIdFromUrl?.trim() ?? "";
+		if (
+			requestedBoardId.length > 0 &&
+			currentBoard().id !== requestedBoardId
+		) {
+			return;
+		}
 		urlStateController.replaceBoardId(currentBoard().id);
 	}
 
 	function publishCurrentPageTitleToHost(): void {
+		const requestedBoardId = pendingBoardIdFromUrl?.trim() ?? "";
+		if (
+			requestedBoardId.length > 0 &&
+			currentBoard().id !== requestedBoardId
+		) {
+			return;
+		}
 		urlStateController.publishPageTitle(document.title);
 	}
 
@@ -4046,6 +4085,15 @@ export function initCanvas(): void {
 		try {
 			const resolvedBoardContext = await resolveBoardLinkContextFromPendingBoardIdIfNeeded();
 			const session = await persistenceSessionClient.getSession();
+			authenticatedSessionUserId = session.authenticated
+				? resolveSessionUserId(session)
+				: null;
+			if (session.authenticated && !hasExternalOwnerContext() && activePersistenceContext.ownerUserId) {
+				activePersistenceContext = {
+					workspaceId: activePersistenceContext.workspaceId,
+					ownerUserId: null,
+				};
+			}
 			if (!session.authenticated && hasExternalOwnerContext()) {
 				lastHydratedAuthContextKey = getAuthContextKey(session);
 				applyResolvedAccessState(createSharedLinkUnauthenticatedAccessState());

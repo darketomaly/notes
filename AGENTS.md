@@ -112,6 +112,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Canvas navigation now deep-links by board ID: the active board is mirrored to URL state (`?board=<id>`, with hash fallback support), and startup applies a requested board ID when present/readable.
 - Canvas URL state now also mirrors the active page title into `?title=<board-or-group-title>` so copied links can preserve group/home-aware preview titles.
 - Startup now resolves board-only links (`?board=<id>`) through the backend board-link resolver before hydration and applies the resolved owner/workspace scope internally.
+- Shared board links now keep the pasted board/title URL stable while scoped hydration/no-access resolution runs, so auth transitions can continue from the same link.
 - Embedded mode now emits/consumes `postMessage` URL-sync events (`notes-canvas-url-sync.v1`) so host pages (for example `darketomaly.com/tools/note`) can mirror and drive board deep-links.
 - Embedded mode now publishes current canvas page titles to the same URL-sync channel so host pages can mirror group-aware bookmark titles.
 - URL sync now mirrors board/title only; owner/workspace scope is resolved server-side from board links instead of being propagated in URL-sync payloads.
@@ -179,7 +180,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 
 ### Sharing UX (invite surface)
 
-- A top-right share header now renders a circular **+ invite** button and invited-collaborator avatar cluster.
+- A top-right share header now renders invited-collaborator avatars for readable scopes, while the circular **+ invite** button is shown only when the current user can manage sharing for that board scope.
 - Clicking the invite button opens an anchored popover that prompts **GitHub usernames** only, with **Invite** and **Cancel** actions.
 - Selecting an autocomplete suggestion now inserts a removable username chip inside the invite input field; chip remove buttons support quick de-selection.
 - Typed usernames are normalized/filtered client-side (trimmed, optional `@` prefix handling, invalid-token rejection, case-insensitive dedupe) and emitted on submit for future API integration.
@@ -217,6 +218,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - On startup, persistence now resolves auth state via backend session endpoint and hydrates from cloud when authenticated; otherwise it hydrates from local cache.
 - On localhost development origins (`localhost`, `127.0.0.1`, `::1`), persistence is forced to guest-local mode so local datasets remain stable while share UX uses localhost mocks.
 - Cloud document requests now honor active scoped context (`ownerUserId`, `workspaceId`, `boardId/scopeRootBoardId`), including server-resolved board-link context for board-only URLs.
+- When a resolved shared-link owner scope matches the authenticated user, hydration drops owner-scoped board projection and loads the full owner document before deep-link navigation, preserving Home-level breadcrumbs for owners.
 - Unauthenticated sessions now fail closed to no-access when a shared-link owner scope is resolved via the board-link resolver, rather than loading guest-local notes beneath shared-link URLs.
 - Guest-local notes are now stored in a dedicated local bucket that is isolated from authenticated cloud-cache mirrors, so logging in/out no longer overwrites the guest-local dataset.
 - Authenticated mode now treats cloud as strict source-of-truth; if cloud workspace is empty, the canvas starts empty rather than auto-bootstrapping from local cache.

@@ -59,24 +59,30 @@ for (const embedded of [false, true]) {
 	}
 }
 
-test("Go to Home preserves forced hydration while an auth refresh is in flight", async ({ page, context }) => {
-	const environment = await mockNotesEnvironment(context);
-	await page.goto(`${NOTES_ORIGIN}/?${SHARED_QUERY}`);
-	await expect(page.locator("#canvas-no-access-state")).toBeVisible();
+for (const authenticated of [false, true]) {
+	test(`Go to Home does not wait for an in-flight auth refresh (${authenticated ? "authenticated" : "guest"})`, async ({ page, context }) => {
+		const environment = await mockNotesEnvironment(context, {
+			authenticated,
+			ownDocument: createOwnDocument(),
+		});
+		await page.goto(`${NOTES_ORIGIN}/?${SHARED_QUERY}`);
+		await expect(page.locator("#canvas-no-access-state")).toBeVisible();
 
-	const gate = environment.blockNextSession();
-	await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-	await gate.requested;
-	try {
-		await page.getByRole("button", { name: "Go to Home" }).click();
-	} finally {
-		gate.release();
-	}
+		const gate = environment.blockNextSession();
+		await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+		await gate.requested;
+		try {
+			await page.getByRole("button", { name: "Go to Home" }).click();
+			await expect(page.locator("#board-breadcrumbs")).toHaveText("Home", { timeout: 1_500 });
+			await expect(page.locator("#canvas-no-access-state")).toBeHidden();
+		} finally {
+			gate.release();
+		}
 
-	await expect(page.locator("#canvas-no-access-state")).toBeHidden();
-	await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
-	await expect(page).not.toHaveURL(new RegExp(`board=${SHARED_BOARD_ID}`));
-});
+		await expect(page).toHaveURL(new RegExp(`board=${OWN_HOME_ID}`));
+		await expect(page.locator("#canvas-items-layer")).toContainText("My private note");
+	});
+}
 
 test("leaving a denied board does not blacklist later explicit navigation to it", async ({ page, context }) => {
 	const environment = await mockNotesEnvironment(context);

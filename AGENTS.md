@@ -56,7 +56,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - `src/scripts/canvas/persistence.ts`
   - Persistence adapter contract (`loadDocument`/`saveDocument`) plus localStorage implementation that always round-trips through document parse/migration/normalization helpers, with in-memory fallback when localStorage access is blocked.
 - `src/scripts/canvas/cloud-persistence.ts`
-  - Cloud session probe + cloud document persistence adapter (`api.darketomaly.com`) and auth-aware composite adapter with strict cloud authority when authenticated plus local fallback on auth/network failures, including resolved access-scope metadata surfaced to canvas permission control.
+  - Cloud session probe + cloud document persistence adapter (`api.darketomaly.com`) and auth-aware composite adapter with strict cloud authority when authenticated plus local fallback on auth/network failures, including resolved access-scope metadata surfaced to canvas permission control. The composite adapter accepts verified session observations through `setSession(...)` so auth polling and persistence share the same bounded auth cache.
 - `src/scripts/canvas/permissions.ts`
   - Client-side hierarchical read/edit gatekeeper that maps scope-root access to board-descendant permissions and centralizes mutation guards.
 - `src/scripts/canvas/cloud-conflict-apply.ts`
@@ -112,6 +112,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - An always-visible house button sits to the left of the breadcrumbs, above the no-access overlay, with a **Go to your Home** tooltip/accessible name. It returns to the current user's own Home, not the shared document's root; breadcrumb links retain their existing within-document navigation.
 - Both Home controls reuse the same in-place navigation. Within the user's own document, Home uses live state (preserving unsaved edits and undo history). Leaving a shared scope finishes inline editing, flushes pending/in-flight saves to the original owner scope, and clears that scope's undo/redo history before hydrating the user's own notes. Save failures keep the user in the current scope and show an error.
 - During the Home scope transition, new edits are blocked; once the persistence context switches, outgoing autosave/tab-sync snapshots from the previously rendered document are suppressed until the user's own Home has loaded.
+- Shared-to-own Home navigation hydrates directly using the latest verified session (subject to the existing auth-cache expiry), without forcing another auth check or waiting behind background auth-refresh requests. Authenticated Home still loads fresh cloud notes; shared saves finish in their original scope before the switch.
 - Canvas navigation now deep-links by board ID: the active board is mirrored to URL state (`?board=<id>`, with hash fallback support), and startup applies a requested board ID when present/readable.
 - Canvas URL state now also mirrors the active page title into `?title=<board-or-group-title>` so copied links can preserve group/home-aware preview titles.
 - Startup now resolves board-only links (`?board=<id>`) through the backend board-link resolver before hydration and applies the resolved owner/workspace scope internally.

@@ -235,6 +235,74 @@ describe("createCanvasCloudDocumentPersistenceAdapter", () => {
 });
 
 describe("createAuthAwareCanvasDocumentPersistenceAdapter", () => {
+	it("reuses an observed session for cloud loads and saves without another auth request", async () => {
+		const document = createDocument("Cloud", "2026-01-01T00:00:00.000Z");
+		const cloudLoad = vi.fn(async () => document);
+		const cloudSave = vi.fn(async () => {});
+		const getSession = vi.fn(async () => ({ authenticated: false }));
+		const adapter = createAuthAwareCanvasDocumentPersistenceAdapter({
+			localAdapter: { loadDocument: async () => null, saveDocument: async () => {} },
+			cloudAdapter: { loadDocument: cloudLoad, saveDocument: cloudSave },
+			sessionClient: { getSession },
+		});
+
+		adapter.setSession({ authenticated: true, userId: 7 });
+		await expect(adapter.loadDocument()).resolves.toEqual(document);
+		await adapter.saveDocument(document);
+
+		expect(getSession).not.toHaveBeenCalled();
+		expect(cloudLoad).toHaveBeenCalledOnce();
+		expect(cloudSave).toHaveBeenCalledExactlyOnceWith(document);
+	});
+
+	it("uses an observed logout immediately instead of waiting for the old auth cache to expire", async () => {
+		const document = createDocument("Guest", "2026-01-01T00:00:00.000Z");
+		const localLoad = vi.fn(async () => document);
+		const localSave = vi.fn(async () => {});
+		const cloudLoad = vi.fn(async () => null);
+		const cloudSave = vi.fn(async () => {});
+		const getSession = vi.fn(async () => ({ authenticated: true, userId: 7 }));
+		const adapter = createAuthAwareCanvasDocumentPersistenceAdapter({
+			localAdapter: { loadDocument: localLoad, saveDocument: localSave },
+			cloudAdapter: { loadDocument: cloudLoad, saveDocument: cloudSave },
+			sessionClient: { getSession },
+		});
+		adapter.setSession({ authenticated: true, userId: 7 });
+
+		adapter.setSession({ authenticated: false });
+		await expect(adapter.loadDocument()).resolves.toEqual(document);
+		await adapter.saveDocument(document);
+
+		expect(getSession).not.toHaveBeenCalled();
+		expect(cloudLoad).not.toHaveBeenCalled();
+		expect(cloudSave).not.toHaveBeenCalled();
+		expect(localLoad).toHaveBeenCalledOnce();
+		expect(localSave).toHaveBeenCalledExactlyOnceWith(document);
+	});
+
+	it("still checks authentication again when an observed session expires", async () => {
+		const now = vi.spyOn(Date, "now").mockReturnValue(1_000);
+		try {
+			const guestDocument = createDocument("Guest", "2026-01-01T00:00:00.000Z");
+			const getSession = vi.fn(async () => ({ authenticated: false }));
+			const cloudLoad = vi.fn(async () => null);
+			const adapter = createAuthAwareCanvasDocumentPersistenceAdapter({
+				localAdapter: { loadDocument: async () => guestDocument, saveDocument: async () => {} },
+				cloudAdapter: { loadDocument: cloudLoad, saveDocument: async () => {} },
+				sessionClient: { getSession },
+				authCacheMs: 100,
+			});
+			adapter.setSession({ authenticated: true, userId: 7 });
+			now.mockReturnValue(1_101);
+
+			await expect(adapter.loadDocument()).resolves.toEqual(guestDocument);
+			expect(getSession).toHaveBeenCalledOnce();
+			expect(cloudLoad).not.toHaveBeenCalled();
+		} finally {
+			now.mockRestore();
+		}
+	});
+
 	it("routes load/save to local adapter when not authenticated", async () => {
 		const localLoad = vi.fn(async () => createDocument("Local", "2026-01-01T00:00:00.000Z"));
 		const localSave = vi.fn(async () => {});

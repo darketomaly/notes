@@ -1172,7 +1172,7 @@ export function initCanvas(): void {
 			shareCollaboratorPopoverControls?.close();
 			shareCollaboratorsController.clear();
 			returnToOwnHomeAfterHydration = true;
-			await refreshAuthContextAndHydrate({ forceHydrate: true });
+			await hydrateCanvasFromPersistence();
 		} finally {
 			isNavigatingToOwnHome = false;
 			dom.homeAction.disabled = false;
@@ -4159,6 +4159,7 @@ export function initCanvas(): void {
 		try {
 			const resolvedBoardContext = await resolveBoardLinkContextFromPendingBoardIdIfNeeded();
 			const session = await persistenceSessionClient.getSession();
+			persistenceAdapter.setSession(session);
 			authenticatedSessionUserId = session.authenticated
 				? resolveSessionUserId(session)
 				: null;

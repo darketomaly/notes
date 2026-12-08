@@ -31,7 +31,7 @@ for (const embedded of [false, true]) {
 
 	for (const sharedRole of ["viewer", "editor"] as const) {
 		test(`toolbar Home leaves a readable shared ${sharedRole} scope (${embedded ? "embedded" : "standalone"})`, async ({ page, context }) => {
-			await mockNotesEnvironment(context, {
+			const environment = await mockNotesEnvironment(context, {
 				authenticated: true,
 				ownDocument: createOwnDocument(),
 				sharedRole,
@@ -56,12 +56,17 @@ for (const embedded of [false, true]) {
 				throw new Error("Home and breadcrumbs must both be visible.");
 			}
 			expect(buttonBounds.x + buttonBounds.width).toBeLessThan(breadcrumbBounds.x);
+			const sessionGate = environment.blockNextSession();
 			await home.focus();
-			await home.press("Enter");
+			try {
+				await home.press("Enter");
+				await expect(canvas.locator("#board-breadcrumbs")).toHaveText("Home", { timeout: 1_500 });
+				await expect(page).toHaveURL(new RegExp(`board=${OWN_HOME_ID}`));
+				await expect(canvas.locator("#canvas-items-layer")).toContainText("My private note");
+			} finally {
+				sessionGate.release();
+			}
 
-			await expect(canvas.locator("#board-breadcrumbs")).toHaveText("Home");
-			await expect(page).toHaveURL(new RegExp(`board=${OWN_HOME_ID}`));
-			await expect(canvas.locator("#canvas-items-layer")).toContainText("My private note");
 			await expect(canvas.locator("#canvas-items-layer")).not.toContainText("Shared company note");
 			expect(navigations).toBe(1);
 			await expect(canvas.locator("#share-invite-button")).toBeVisible();

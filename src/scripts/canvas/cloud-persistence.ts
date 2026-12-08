@@ -22,6 +22,10 @@ export interface CanvasCloudSessionClient {
 	getSession: () => Promise<CanvasCloudSession>;
 }
 
+export interface AuthAwareCanvasDocumentPersistenceAdapter extends CanvasDocumentPersistenceAdapter {
+	setSession: (session: CanvasCloudSession) => void;
+}
+
 export interface CreateCanvasCloudSessionClientOptions {
 	apiBaseUrl?: string;
 	authEndpointPath?: string;
@@ -345,7 +349,7 @@ export function createAuthAwareCanvasDocumentPersistenceAdapter({
 	onRemoteDocument,
 	onDocumentLoaded,
 	onResolvedAccessState,
-}: CreateAuthAwareCanvasDocumentPersistenceAdapterOptions = {}): CanvasDocumentPersistenceAdapter {
+}: CreateAuthAwareCanvasDocumentPersistenceAdapterOptions = {}): AuthAwareCanvasDocumentPersistenceAdapter {
 	const resolvedGuestLocalAdapter = resolveGuestLocalAdapter(
 		localAdapter,
 		guestLocalAdapter,
@@ -365,6 +369,11 @@ export function createAuthAwareCanvasDocumentPersistenceAdapter({
 	const notifyResolvedAccessState = (state: CanvasDocumentAccessState): void => {
 		onResolvedAccessState?.(state);
 	};
+	const cacheSession = (session: CanvasCloudSession): ResolvedCloudSession => {
+		cachedSession = normalizeResolvedSession(session);
+		cachedSessionTimestamp = Date.now();
+		return cachedSession;
+	};
 
 	const resolveSessionState = async (): Promise<ResolvedCloudSession> => {
 		const now = Date.now();
@@ -373,9 +382,7 @@ export function createAuthAwareCanvasDocumentPersistenceAdapter({
 		}
 
 		try {
-			cachedSession = normalizeResolvedSession(await sessionClient.getSession());
-			cachedSessionTimestamp = now;
-			return cachedSession;
+			return cacheSession(await sessionClient.getSession());
 		} catch (error) {
 			onCloudSyncError?.(error);
 			if (cachedSession) {
@@ -391,14 +398,11 @@ export function createAuthAwareCanvasDocumentPersistenceAdapter({
 	};
 
 	const setUnauthenticated = (): void => {
-		cachedSession = {
-			authenticated: false,
-			userStorageKey: null,
-		};
-		cachedSessionTimestamp = Date.now();
+		cacheSession({ authenticated: false });
 	};
 
 	return {
+		setSession: cacheSession,
 		loadDocument: async () => {
 			const sessionState = await resolveSessionState();
 			if (!sessionState.authenticated) {

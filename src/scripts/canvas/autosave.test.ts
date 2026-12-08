@@ -170,6 +170,42 @@ describe("createCanvasAutosaveController", () => {
 		await vi.advanceTimersByTimeAsync(100);
 		expect(onSaveError).toHaveBeenCalledExactlyOnceWith(failure);
 	});
+
+	it("discards pending saves when authentication changes", async () => {
+		vi.useFakeTimers();
+		const saveDocument = vi.fn(async () => {});
+		const controller = createCanvasAutosaveController({
+			persistenceAdapter: createPersistenceAdapter({ saveDocument }),
+		});
+		controller.enqueueChange(createStateChange(1, "2026-01-01T00:00:00.000Z"));
+		controller.reset();
+		await vi.runAllTimersAsync();
+		await controller.flush();
+
+		expect(saveDocument).not.toHaveBeenCalled();
+	});
+
+	it("does not requeue an old scope's failed in-flight save after reset", async () => {
+		let rejectSave = (_error: Error) => {};
+		const pending = new Promise<void>((_resolve, reject) => { rejectSave = reject; });
+		const saveDocument = vi.fn(() => pending);
+		const onSaveError = vi.fn();
+		const controller = createCanvasAutosaveController({
+			persistenceAdapter: createPersistenceAdapter({ saveDocument }),
+			onSaveError,
+		});
+		controller.enqueueChange(createStateChange(1, "2026-01-01T00:00:00.000Z"));
+		const flushing = controller.flush();
+		await Promise.resolve();
+		controller.reset();
+		const failure = new Error("Previous session ended.");
+		rejectSave(failure);
+		await flushing;
+		await controller.flush();
+
+		expect(saveDocument).toHaveBeenCalledOnce();
+		expect(onSaveError).toHaveBeenCalledWith(failure);
+	});
 });
 
 function createPersistenceAdapter({

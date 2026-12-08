@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { CANVAS_DOCUMENT_VERSION, MAX_CANVAS_ZOOM } from "./document";
 import {
-	DEFAULT_LOCAL_CANVAS_DOCUMENT_STORAGE_KEY,
-	createLocalCanvasDocumentPersistenceAdapter,
+	DEFAULT_DEVELOPMENT_CANVAS_DOCUMENT_STORAGE_KEY,
+	createDevelopmentCanvasDocumentPersistenceAdapter,
 	type CanvasDocumentStorage,
 } from "./persistence";
 
@@ -25,10 +25,10 @@ function createRootBoardPayload(): Record<string, unknown> {
 	};
 }
 
-describe("createLocalCanvasDocumentPersistenceAdapter", () => {
+describe("createDevelopmentCanvasDocumentPersistenceAdapter", () => {
 	it("saves documents under the default storage key", async () => {
 		const storage = createMemoryStorage();
-		const persistenceAdapter = createLocalCanvasDocumentPersistenceAdapter({ storage });
+		const persistenceAdapter = createDevelopmentCanvasDocumentPersistenceAdapter({ storage });
 
 		await persistenceAdapter.saveDocument({
 			version: CANVAS_DOCUMENT_VERSION,
@@ -47,21 +47,21 @@ describe("createLocalCanvasDocumentPersistenceAdapter", () => {
 			},
 		});
 
-		const serialized = storage.getItem(DEFAULT_LOCAL_CANVAS_DOCUMENT_STORAGE_KEY);
+		const serialized = storage.getItem(DEFAULT_DEVELOPMENT_CANVAS_DOCUMENT_STORAGE_KEY);
 		expect(serialized).not.toBeNull();
 		expect(serialized).toContain('"version":1');
 	});
 
 	it("loads null when nothing is stored", async () => {
 		const storage = createMemoryStorage();
-		const persistenceAdapter = createLocalCanvasDocumentPersistenceAdapter({ storage });
+		const persistenceAdapter = createDevelopmentCanvasDocumentPersistenceAdapter({ storage });
 
 		await expect(persistenceAdapter.loadDocument()).resolves.toBeNull();
 	});
 
 	it("round-trips saved document snapshots", async () => {
 		const storage = createMemoryStorage();
-		const persistenceAdapter = createLocalCanvasDocumentPersistenceAdapter({ storage });
+		const persistenceAdapter = createDevelopmentCanvasDocumentPersistenceAdapter({ storage });
 
 		const documentToPersist = {
 			version: CANVAS_DOCUMENT_VERSION,
@@ -103,7 +103,7 @@ describe("createLocalCanvasDocumentPersistenceAdapter", () => {
 	it("loads through parse/migration/normalization boundary", async () => {
 		const storage = createMemoryStorage();
 		storage.setItem(
-			DEFAULT_LOCAL_CANVAS_DOCUMENT_STORAGE_KEY,
+			DEFAULT_DEVELOPMENT_CANVAS_DOCUMENT_STORAGE_KEY,
 			JSON.stringify({
 				version: 0,
 				rootBoard: createRootBoardPayload(),
@@ -111,7 +111,7 @@ describe("createLocalCanvasDocumentPersistenceAdapter", () => {
 				selectedItemIds: [],
 			}),
 		);
-		const persistenceAdapter = createLocalCanvasDocumentPersistenceAdapter({ storage });
+		const persistenceAdapter = createDevelopmentCanvasDocumentPersistenceAdapter({ storage });
 
 		const loaded = await persistenceAdapter.loadDocument();
 
@@ -131,7 +131,7 @@ describe("createLocalCanvasDocumentPersistenceAdapter", () => {
 	it("recovers malformed persisted references by normalizing on load", async () => {
 		const storage = createMemoryStorage();
 		storage.setItem(
-			DEFAULT_LOCAL_CANVAS_DOCUMENT_STORAGE_KEY,
+			DEFAULT_DEVELOPMENT_CANVAS_DOCUMENT_STORAGE_KEY,
 			JSON.stringify({
 				version: CANVAS_DOCUMENT_VERSION,
 				rootBoard: {
@@ -159,7 +159,7 @@ describe("createLocalCanvasDocumentPersistenceAdapter", () => {
 				},
 			}),
 		);
-		const persistenceAdapter = createLocalCanvasDocumentPersistenceAdapter({ storage });
+		const persistenceAdapter = createDevelopmentCanvasDocumentPersistenceAdapter({ storage });
 
 		const loaded = await persistenceAdapter.loadDocument();
 
@@ -181,8 +181,8 @@ describe("createLocalCanvasDocumentPersistenceAdapter", () => {
 
 	it("returns null when stored payload is malformed", async () => {
 		const storage = createMemoryStorage();
-		storage.setItem(DEFAULT_LOCAL_CANVAS_DOCUMENT_STORAGE_KEY, "{not valid json");
-		const persistenceAdapter = createLocalCanvasDocumentPersistenceAdapter({ storage });
+		storage.setItem(DEFAULT_DEVELOPMENT_CANVAS_DOCUMENT_STORAGE_KEY, "{not valid json");
+		const persistenceAdapter = createDevelopmentCanvasDocumentPersistenceAdapter({ storage });
 
 		await expect(persistenceAdapter.loadDocument()).resolves.toBeNull();
 	});
@@ -197,7 +197,7 @@ describe("createLocalCanvasDocumentPersistenceAdapter", () => {
 		});
 
 		try {
-			const persistenceAdapter = createLocalCanvasDocumentPersistenceAdapter();
+			const persistenceAdapter = createDevelopmentCanvasDocumentPersistenceAdapter();
 			const documentToPersist = {
 				version: CANVAS_DOCUMENT_VERSION,
 				rootBoard: {

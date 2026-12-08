@@ -1,6 +1,6 @@
 # notes
 
-Visual note-making canvas app for `notes.darketomaly.com`, with local persistence, cloud account sync, and multi-tab sync.
+Visual note-making canvas app for `notes.darketomaly.com`, with authenticated cloud persistence and multi-tab sync.
 
 ## Sharing model and contracts
 
@@ -56,18 +56,18 @@ Visual note-making canvas app for `notes.darketomaly.com`, with local persistenc
 - **Auth issuer:** `framework-site` (`darketomaly.com`) creates the shared session cookie.
 - **Cloud storage API:** `framework-backend` (`api.darketomaly.com`) stores and versions per-user note documents.
 - **Client behavior (`notes`):**
-  - logged out: guest-local persistence (`localStorage`) only
+  - logged out: the access screen shows **Please log in to view your cloud notes**; viewing/editing and Home navigation are blocked
   - logged in: cloud as strict source of truth; empty cloud stays empty
-  - localhost development origins are forced to guest-local persistence mode so local testing does not depend on cloud auth/session state
-  - auth/network failures: falls back to local notes and shows source status
+  - localhost development origins simulate a signed-in account with an isolated development document store and sharing mocks, without real auth/document API calls
+  - auth/network failures: fail closed with login/error messaging; no local-document or account-cache fallbacks
   - cloud document requests now include active scoped context when present (`ownerUserId`, `workspaceId`, `boardId/scopeRootBoardId`), including backend-resolved board-link context
-  - auth switching: guest-local notes remain isolated from account cloud/mirror notes
+  - auth switching: previous-account rendering, history, queued saves, and deferred updates are cleared; old local/guest/account-cache buckets are ignored
   - scoped access hydration: cloud access/scope envelopes now flow into a board-aware permission gate that restricts mutations to editable scopes
   - runtime auth refresh: focus/visibility and periodic checks detect auth-context changes and rehydrate only on context switch, so login/logout updates apply without manual reload or camera snapback
-  - top-right status pill animates in/out with `Loaded cloud notes` / `Loaded local notes`, and is also reused for invite outcome messages
+  - top-right status pill shows `Loaded cloud notes` / `Loaded development notes`, and is also reused for invite outcomes and explicit save failures
   - cloud `403` responses fail closed into a denied-access state (no fallback to local guest/cache snapshots)
-  - restricted embeds: if `localStorage` access is blocked, client falls back to in-memory cache for the page session
-  - tab sync: same-origin BroadcastChannel/storage-event replication scoped by active `workspaceId` + `ownerUserId/self` context
+  - restricted embeds: production persistence does not depend on browser document storage; only localhost development storage can fall back to memory
+  - tab sync: same-origin BroadcastChannel/storage-event replication scoped by workspace, authenticated user, and owner/self context
 
 ## Commands
 
@@ -79,6 +79,8 @@ Visual note-making canvas app for `notes.darketomaly.com`, with local persistenc
 | `npm run test` | Run Vitest suite |
 | `npm run build` | Build production bundle |
 | `npm run preview` | Preview latest build |
+
+Open the dev/preview server at `localhost`, `127.0.0.1`, or `[::1]` to test note functionality without an account or deployment. Development notes persist across reloads in `notes.canvas.document.development`, are separate from old local notes, and never sync to real cloud accounts. Non-loopback hostnames always require real authentication.
 
 ## Production rollout checklist (framework-site + framework-backend + notes)
 
@@ -108,13 +110,13 @@ Visual note-making canvas app for `notes.darketomaly.com`, with local persistenc
 
 ### 3) Smoke test script
 
-1. **Logged-out local persistence:** create notes while logged out, refresh, confirm local restore.
+1. **Logged-out access:** confirm the login-required screen appears, existing browser notes remain hidden, and the canvas cannot be edited.
 2. **Login switch to cloud document:** log in, confirm cloud document loads without requiring a manual page refresh.
 3. **Shared board (authorized collaborator):** open a board/title share link as invited collaborator and confirm board loads with collaborator avatars visible and revoke hidden.
-4. **Shared board (unauthorized):** open the same link as non-invited account (and logged out) and confirm explicit no-access UI (no fallback to guest-local content under that URL).
+4. **Shared board (unauthorized):** confirm a non-invited account sees no-access UI; logged-out visitors see the login screen and keep their shared link for later login.
 5. **Two-tab live sync:** edit in tab A, verify tab B updates without reload.
 6. **Second device consistency:** log in on another device/browser, verify same notes load.
-7. **Logout behavior:** log out and confirm guest-local notes dataset is restored (not overwritten by account cloud cache), including when auth changes happened in another tab.
+7. **Logout behavior:** confirm the login-required screen replaces private notes and clears outgoing queued saves/history, including when auth changes in another tab.
 
 ### 4) Observability checklist
 
@@ -128,11 +130,11 @@ Visual note-making canvas app for `notes.darketomaly.com`, with local persistenc
   - optimistic concurrency conflicts (`409 version_conflict`)
 - **notes client**
   - browser-console cloud sync/save/load errors
-  - auth probe failures and fallback frequency
+  - auth probe failures and cloud-load/save errors
 
 ### 5) Rollback plan
 
 1. If backend sync is degraded, keep `framework-site` auth live and roll back `framework-backend` to last healthy release.
-2. If needed, roll back `notes` to previous build (local persistence continues to work).
+2. If needed, roll back `notes` to the last healthy authenticated-cloud build.
 3. Keep session-secret compatibility (`AUTH_SESSION_SECRET`) unchanged during rollback.
 4. Re-run smoke test script after rollback confirmation.

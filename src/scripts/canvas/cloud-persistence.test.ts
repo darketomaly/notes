@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { CANVAS_DOCUMENT_VERSION, type CanvasDocumentV1 } from "./document";
 import {
+	CanvasCloudAuthError,
 	CanvasCloudConflictError,
 	CanvasCloudRequestError,
 	createAuthAwareCanvasDocumentPersistenceAdapter,
@@ -10,6 +11,13 @@ import {
 } from "./cloud-persistence";
 
 describe("createCanvasCloudSessionClient", () => {
+	it("treats a 401 session response as logged out", async () => {
+		const client = createCanvasCloudSessionClient({
+			fetchImpl: async () => new Response(null, { status: 401 }),
+		});
+		await expect(client.getSession()).resolves.toEqual({ authenticated: false });
+	});
+
 	it("reads authenticated session payload from backend endpoint", async () => {
 		const fetchImpl = vi.fn(async () =>
 			new Response(JSON.stringify({ authenticated: true }), { status: 200 }),
@@ -235,13 +243,55 @@ describe("createCanvasCloudDocumentPersistenceAdapter", () => {
 });
 
 describe("createAuthAwareCanvasDocumentPersistenceAdapter", () => {
+	it.each(["load", "save"] as const)("requires login after a cloud %s returns 401", async (operation) => {
+		const failure = new CanvasCloudAuthError();
+		const onResolvedAccessState = vi.fn();
+		const adapter = createAuthAwareCanvasDocumentPersistenceAdapter({
+			cloudAdapter: {
+				loadDocument: async () => { throw failure; },
+				saveDocument: async () => { throw failure; },
+			},
+			sessionClient: createSessionClient(true),
+			onResolvedAccessState,
+		});
+		if (operation === "load") {
+			await expect(adapter.loadDocument()).resolves.toBeNull();
+		} else {
+			await expect(
+				adapter.saveDocument(createDocument("Edit", "2026-01-01T00:00:00.000Z")),
+			).rejects.toBe(failure);
+		}
+		expect(onResolvedAccessState).toHaveBeenCalledWith(expect.objectContaining({
+			canRead: false,
+			canEdit: false,
+			unavailableReason: "login-required",
+		}));
+	});
+
+	it("ignores an in-flight cloud snapshot after the observed session changes", async () => {
+		let releaseLoad = (_document: CanvasDocumentV1) => {};
+		const loading = new Promise<CanvasDocumentV1>((resolve) => { releaseLoad = resolve; });
+		const onResolvedAccessState = vi.fn();
+		const adapter = createAuthAwareCanvasDocumentPersistenceAdapter({
+			cloudAdapter: { loadDocument: () => loading, saveDocument: async () => {} },
+			onResolvedAccessState,
+		});
+		adapter.setSession({ authenticated: true, userId: 7 });
+		const pending = adapter.loadDocument();
+		await Promise.resolve();
+		adapter.setSession({ authenticated: false });
+		releaseLoad(createDocument("Previous user", "2026-01-01T00:00:00.000Z"));
+
+		await expect(pending).rejects.toThrow("session changed");
+		expect(onResolvedAccessState).not.toHaveBeenCalled();
+	});
+
 	it("reuses an observed session for cloud loads and saves without another auth request", async () => {
 		const document = createDocument("Cloud", "2026-01-01T00:00:00.000Z");
 		const cloudLoad = vi.fn(async () => document);
 		const cloudSave = vi.fn(async () => {});
 		const getSession = vi.fn(async () => ({ authenticated: false }));
 		const adapter = createAuthAwareCanvasDocumentPersistenceAdapter({
-			localAdapter: { loadDocument: async () => null, saveDocument: async () => {} },
 			cloudAdapter: { loadDocument: cloudLoad, saveDocument: cloudSave },
 			sessionClient: { getSession },
 		});
@@ -256,38 +306,31 @@ describe("createAuthAwareCanvasDocumentPersistenceAdapter", () => {
 	});
 
 	it("uses an observed logout immediately instead of waiting for the old auth cache to expire", async () => {
-		const document = createDocument("Guest", "2026-01-01T00:00:00.000Z");
-		const localLoad = vi.fn(async () => document);
-		const localSave = vi.fn(async () => {});
+		const document = createDocument("Cloud", "2026-01-01T00:00:00.000Z");
 		const cloudLoad = vi.fn(async () => null);
 		const cloudSave = vi.fn(async () => {});
 		const getSession = vi.fn(async () => ({ authenticated: true, userId: 7 }));
 		const adapter = createAuthAwareCanvasDocumentPersistenceAdapter({
-			localAdapter: { loadDocument: localLoad, saveDocument: localSave },
 			cloudAdapter: { loadDocument: cloudLoad, saveDocument: cloudSave },
 			sessionClient: { getSession },
 		});
 		adapter.setSession({ authenticated: true, userId: 7 });
 
 		adapter.setSession({ authenticated: false });
-		await expect(adapter.loadDocument()).resolves.toEqual(document);
-		await adapter.saveDocument(document);
+		await expect(adapter.loadDocument()).resolves.toBeNull();
+		await expect(adapter.saveDocument(document)).rejects.toBeInstanceOf(CanvasCloudAuthError);
 
 		expect(getSession).not.toHaveBeenCalled();
 		expect(cloudLoad).not.toHaveBeenCalled();
 		expect(cloudSave).not.toHaveBeenCalled();
-		expect(localLoad).toHaveBeenCalledOnce();
-		expect(localSave).toHaveBeenCalledExactlyOnceWith(document);
 	});
 
 	it("still checks authentication again when an observed session expires", async () => {
 		const now = vi.spyOn(Date, "now").mockReturnValue(1_000);
 		try {
-			const guestDocument = createDocument("Guest", "2026-01-01T00:00:00.000Z");
 			const getSession = vi.fn(async () => ({ authenticated: false }));
 			const cloudLoad = vi.fn(async () => null);
 			const adapter = createAuthAwareCanvasDocumentPersistenceAdapter({
-				localAdapter: { loadDocument: async () => guestDocument, saveDocument: async () => {} },
 				cloudAdapter: { loadDocument: cloudLoad, saveDocument: async () => {} },
 				sessionClient: { getSession },
 				authCacheMs: 100,
@@ -295,7 +338,7 @@ describe("createAuthAwareCanvasDocumentPersistenceAdapter", () => {
 			adapter.setSession({ authenticated: true, userId: 7 });
 			now.mockReturnValue(1_101);
 
-			await expect(adapter.loadDocument()).resolves.toEqual(guestDocument);
+			await expect(adapter.loadDocument()).resolves.toBeNull();
 			expect(getSession).toHaveBeenCalledOnce();
 			expect(cloudLoad).not.toHaveBeenCalled();
 		} finally {
@@ -303,43 +346,38 @@ describe("createAuthAwareCanvasDocumentPersistenceAdapter", () => {
 		}
 	});
 
-	it("routes load/save to local adapter when not authenticated", async () => {
-		const localLoad = vi.fn(async () => createDocument("Local", "2026-01-01T00:00:00.000Z"));
-		const localSave = vi.fn(async () => {});
+	it("requires login for load/save when not authenticated", async () => {
 		const cloudLoad = vi.fn(async () => createDocument("Cloud", "2026-01-01T00:00:00.000Z"));
 		const cloudSave = vi.fn(async () => {});
 		const onResolvedAccessState = vi.fn();
 		const adapter = createAuthAwareCanvasDocumentPersistenceAdapter({
-			localAdapter: { loadDocument: localLoad, saveDocument: localSave },
 			cloudAdapter: { loadDocument: cloudLoad, saveDocument: cloudSave },
 			sessionClient: createSessionClient(false),
 			onResolvedAccessState,
 		});
 
-		await adapter.loadDocument();
-		await adapter.saveDocument(createDocument("Write", "2026-01-01T00:00:00.000Z"));
+		await expect(adapter.loadDocument()).resolves.toBeNull();
+		await expect(
+			adapter.saveDocument(createDocument("Write", "2026-01-01T00:00:00.000Z")),
+		).rejects.toBeInstanceOf(CanvasCloudAuthError);
 
-		expect(localLoad).toHaveBeenCalledTimes(1);
-		expect(localSave).toHaveBeenCalledTimes(1);
 		expect(cloudLoad).toHaveBeenCalledTimes(0);
 		expect(cloudSave).toHaveBeenCalledTimes(0);
-		expect(onResolvedAccessState).toHaveBeenCalledTimes(1);
 		expect(onResolvedAccessState).toHaveBeenCalledWith(
 			expect.objectContaining({
-				source: "local",
-				canRead: true,
-				canEdit: true,
+				source: "cloud",
+				canRead: false,
+				canEdit: false,
+				unavailableReason: "login-required",
 			}),
 		);
 	});
 
-	it("routes to cloud when authenticated and refreshes local cache", async () => {
+	it("routes only to cloud when authenticated", async () => {
 		const cloudDocument = createDocument("Cloud", "2026-01-01T00:00:00.000Z");
-		const localSave = vi.fn(async () => {});
 		const cloudLoad = vi.fn(async () => cloudDocument);
 		const cloudSave = vi.fn(async () => {});
 		const adapter = createAuthAwareCanvasDocumentPersistenceAdapter({
-			localAdapter: { loadDocument: async () => null, saveDocument: localSave },
 			cloudAdapter: { loadDocument: cloudLoad, saveDocument: cloudSave },
 			sessionClient: createSessionClient(true),
 		});
@@ -350,7 +388,6 @@ describe("createAuthAwareCanvasDocumentPersistenceAdapter", () => {
 		expect(loaded).toEqual(cloudDocument);
 		expect(cloudLoad).toHaveBeenCalledTimes(1);
 		expect(cloudSave).toHaveBeenCalledTimes(1);
-		expect(localSave).toHaveBeenCalledTimes(2);
 	});
 
 	it("forwards scoped cloud access state through auth-aware loads", async () => {
@@ -370,7 +407,6 @@ describe("createAuthAwareCanvasDocumentPersistenceAdapter", () => {
 			}),
 		};
 		const adapter = createAuthAwareCanvasDocumentPersistenceAdapter({
-			localAdapter: { loadDocument: async () => null, saveDocument: async () => {} },
 			cloudAdapter,
 			sessionClient: createSessionClient(true),
 			onResolvedAccessState,
@@ -390,21 +426,10 @@ describe("createAuthAwareCanvasDocumentPersistenceAdapter", () => {
 	});
 
 	it("keeps empty cloud as empty when authenticated (strict cloud source of truth)", async () => {
-		const guestLoad = vi.fn(async () => createDocument("Guest local", "2026-01-01T00:00:00.000Z"));
-		const guestSave = vi.fn(async () => {});
-		const cloudCacheLoad = vi.fn(async () =>
-			createDocument("Cloud cache", "2026-01-01T00:00:00.000Z"),
-		);
-		const cloudCacheSave = vi.fn(async () => {});
 		const cloudLoad = vi.fn(async () => null);
 		const cloudSave = vi.fn(async () => {});
 		const onDocumentLoaded = vi.fn();
 		const adapter = createAuthAwareCanvasDocumentPersistenceAdapter({
-			guestLocalAdapter: { loadDocument: guestLoad, saveDocument: guestSave },
-			cloudCacheAdapter: {
-				loadDocument: cloudCacheLoad,
-				saveDocument: cloudCacheSave,
-			},
 			cloudAdapter: { loadDocument: cloudLoad, saveDocument: cloudSave },
 			sessionClient: createSessionClient(true),
 			onDocumentLoaded,
@@ -415,32 +440,18 @@ describe("createAuthAwareCanvasDocumentPersistenceAdapter", () => {
 		expect(loaded).toBeNull();
 		expect(cloudLoad).toHaveBeenCalledTimes(1);
 		expect(cloudSave).toHaveBeenCalledTimes(0);
-		expect(cloudCacheLoad).toHaveBeenCalledTimes(0);
-		expect(cloudCacheSave).toHaveBeenCalledTimes(0);
-		expect(guestLoad).toHaveBeenCalledTimes(0);
-		expect(guestSave).toHaveBeenCalledTimes(0);
 		expect(onDocumentLoaded).toHaveBeenCalledTimes(1);
 		expect(onDocumentLoaded).toHaveBeenCalledWith("cloud");
 	});
 
-	it("falls back to local load and reports local source when cloud load fails", async () => {
-		const cloudCachedDocument = createDocument("Cloud cache", "2026-01-01T00:00:02.000Z");
-		const guestDocument = createDocument("Guest local", "2026-01-01T00:00:01.000Z");
+	it("fails closed and reports the error when cloud load fails", async () => {
 		const cloudLoad = vi.fn(async () => {
 			throw new Error("network timeout");
 		});
-		const cloudCacheLoad = vi.fn(async () => cloudCachedDocument);
 		const onDocumentLoaded = vi.fn();
 		const onCloudSyncError = vi.fn();
+		const onResolvedAccessState = vi.fn();
 		const adapter = createAuthAwareCanvasDocumentPersistenceAdapter({
-			guestLocalAdapter: {
-				loadDocument: async () => guestDocument,
-				saveDocument: async () => {},
-			},
-			cloudCacheAdapter: {
-				loadDocument: cloudCacheLoad,
-				saveDocument: async () => {},
-			},
 			cloudAdapter: {
 				loadDocument: cloudLoad,
 				saveDocument: async () => {},
@@ -448,23 +459,22 @@ describe("createAuthAwareCanvasDocumentPersistenceAdapter", () => {
 			sessionClient: createSessionClient(true),
 			onDocumentLoaded,
 			onCloudSyncError,
+			onResolvedAccessState,
 		});
 
-		const loaded = await adapter.loadDocument();
+		await expect(adapter.loadDocument()).rejects.toThrow("network timeout");
 
-		expect(loaded).toEqual(cloudCachedDocument);
 		expect(cloudLoad).toHaveBeenCalledTimes(1);
-		expect(cloudCacheLoad).toHaveBeenCalledTimes(1);
 		expect(onCloudSyncError).toHaveBeenCalledTimes(1);
-		expect(onDocumentLoaded).toHaveBeenCalledTimes(1);
-		expect(onDocumentLoaded).toHaveBeenCalledWith("local");
+		expect(onDocumentLoaded).not.toHaveBeenCalled();
+		expect(onResolvedAccessState).toHaveBeenCalledWith(expect.objectContaining({
+			canRead: false,
+			canEdit: false,
+			unavailableReason: "load-failed",
+		}));
 	});
 
 	it("fails closed with denied access state when cloud load is forbidden", async () => {
-		const guestLoad = vi.fn(async () => createDocument("Guest local", "2026-01-01T00:00:01.000Z"));
-		const cloudCacheLoad = vi.fn(async () =>
-			createDocument("Cloud cache", "2026-01-01T00:00:02.000Z"),
-		);
 		const cloudLoad = vi.fn(async () => {
 			throw new CanvasCloudRequestError(403, "forbidden");
 		});
@@ -472,8 +482,6 @@ describe("createAuthAwareCanvasDocumentPersistenceAdapter", () => {
 		const onResolvedAccessState = vi.fn();
 		const onCloudSyncError = vi.fn();
 		const adapter = createAuthAwareCanvasDocumentPersistenceAdapter({
-			guestLocalAdapter: { loadDocument: guestLoad, saveDocument: async () => {} },
-			cloudCacheAdapter: { loadDocument: cloudCacheLoad, saveDocument: async () => {} },
 			cloudAdapter: { loadDocument: cloudLoad, saveDocument: async () => {} },
 			sessionClient: createSessionClient(true),
 			onDocumentLoaded,
@@ -485,9 +493,7 @@ describe("createAuthAwareCanvasDocumentPersistenceAdapter", () => {
 
 		expect(loaded).toBeNull();
 		expect(cloudLoad).toHaveBeenCalledTimes(1);
-		expect(cloudCacheLoad).toHaveBeenCalledTimes(0);
-		expect(guestLoad).toHaveBeenCalledTimes(0);
-		expect(onDocumentLoaded).toHaveBeenCalledWith("cloud");
+		expect(onDocumentLoaded).not.toHaveBeenCalled();
 		expect(onCloudSyncError).toHaveBeenCalledTimes(0);
 		expect(onResolvedAccessState).toHaveBeenCalledWith(
 			expect.objectContaining({
@@ -499,48 +505,35 @@ describe("createAuthAwareCanvasDocumentPersistenceAdapter", () => {
 		);
 	});
 
-	it("does not revive stale cloud cache after cloud was observed empty", async () => {
-		let cloudLoadCount = 0;
-		const cloudLoad = vi.fn(async () => {
-			cloudLoadCount += 1;
-			if (cloudLoadCount === 1) {
-				return null;
-			}
-			throw new Error("network timeout");
-		});
-		const cloudCacheLoad = vi.fn(async () =>
-			createDocument("Stale cache", "2026-01-01T00:00:00.000Z"),
-		);
-		const guestDocument = createDocument("Guest local", "2026-01-01T00:00:01.000Z");
+	it("does not trust an expired authenticated session when the session check fails", async () => {
+		const cloudLoad = vi.fn(async () => null);
+		const onResolvedAccessState = vi.fn();
 		const adapter = createAuthAwareCanvasDocumentPersistenceAdapter({
-			guestLocalAdapter: {
-				loadDocument: async () => guestDocument,
-				saveDocument: async () => {},
-			},
-			cloudCacheAdapter: {
-				loadDocument: cloudCacheLoad,
-				saveDocument: async () => {},
-			},
 			cloudAdapter: {
 				loadDocument: cloudLoad,
 				saveDocument: async () => {},
 			},
-			sessionClient: createSessionClient(true),
+			sessionClient: { getSession: async () => { throw new Error("session unavailable"); } },
+			authCacheMs: 0,
+			onResolvedAccessState,
 		});
+		adapter.setSession({ authenticated: true, userId: 7 });
 
-		await expect(adapter.loadDocument()).resolves.toBeNull();
-		await expect(adapter.loadDocument()).resolves.toEqual(guestDocument);
-		expect(cloudCacheLoad).toHaveBeenCalledTimes(0);
+		await expect(adapter.loadDocument()).rejects.toThrow("session unavailable");
+		expect(cloudLoad).not.toHaveBeenCalled();
+		expect(onResolvedAccessState).toHaveBeenCalledWith(expect.objectContaining({
+			canRead: false,
+			canEdit: false,
+			unavailableReason: "load-failed",
+		}));
 	});
 
-	it("falls back to local cache save when cloud save fails temporarily", async () => {
-		const localSave = vi.fn(async () => {});
+	it("rejects failed cloud saves instead of silently saving locally", async () => {
 		const cloudSave = vi.fn(async () => {
 			throw new Error("network timeout");
 		});
 		const onCloudSyncError = vi.fn();
 		const adapter = createAuthAwareCanvasDocumentPersistenceAdapter({
-			localAdapter: { loadDocument: async () => null, saveDocument: localSave },
 			cloudAdapter: { loadDocument: async () => null, saveDocument: cloudSave },
 			sessionClient: createSessionClient(true),
 			onCloudSyncError,
@@ -548,24 +541,21 @@ describe("createAuthAwareCanvasDocumentPersistenceAdapter", () => {
 
 		await expect(
 			adapter.saveDocument(createDocument("Write", "2026-01-01T00:00:03.000Z")),
-		).resolves.toBeUndefined();
+		).rejects.toThrow("network timeout");
 
 		expect(cloudSave).toHaveBeenCalledTimes(1);
-		expect(localSave).toHaveBeenCalledTimes(1);
 		expect(onCloudSyncError).toHaveBeenCalledTimes(1);
 	});
 
 	it("retries cloud save after conflict when local document is deterministically newer", async () => {
 		const localDocument = createDocument("Local newer", "2026-01-01T00:00:10.000Z");
 		const remoteOlderDocument = createDocument("Remote older", "2026-01-01T00:00:05.000Z");
-		const localSave = vi.fn(async () => {});
 		const cloudSave = vi
 			.fn(async () => {})
 			.mockRejectedValueOnce(new CanvasCloudConflictError(2, remoteOlderDocument))
 			.mockResolvedValueOnce(undefined);
 		const onRemoteDocument = vi.fn();
 		const adapter = createAuthAwareCanvasDocumentPersistenceAdapter({
-			localAdapter: { loadDocument: async () => null, saveDocument: localSave },
 			cloudAdapter: { loadDocument: async () => remoteOlderDocument, saveDocument: cloudSave },
 			sessionClient: createSessionClient(true),
 			onRemoteDocument,
@@ -574,21 +564,17 @@ describe("createAuthAwareCanvasDocumentPersistenceAdapter", () => {
 		await adapter.saveDocument(localDocument);
 
 		expect(cloudSave).toHaveBeenCalledTimes(2);
-		expect(localSave).toHaveBeenCalledTimes(1);
-		expect(localSave).toHaveBeenCalledWith(localDocument);
 		expect(onRemoteDocument).toHaveBeenCalledTimes(0);
 	});
 
 	it("applies remote conflict snapshot when remote document is newer", async () => {
 		const localDocument = createDocument("Local older", "2026-01-01T00:00:01.000Z");
 		const remoteNewerDocument = createDocument("Remote newer", "2026-01-01T00:00:08.000Z");
-		const localSave = vi.fn(async () => {});
 		const cloudSave = vi.fn(async () => {
 			throw new CanvasCloudConflictError(3, remoteNewerDocument);
 		});
 		const onRemoteDocument = vi.fn(async () => {});
 		const adapter = createAuthAwareCanvasDocumentPersistenceAdapter({
-			localAdapter: { loadDocument: async () => null, saveDocument: localSave },
 			cloudAdapter: { loadDocument: async () => remoteNewerDocument, saveDocument: cloudSave },
 			sessionClient: createSessionClient(true),
 			onRemoteDocument,
@@ -597,29 +583,17 @@ describe("createAuthAwareCanvasDocumentPersistenceAdapter", () => {
 		await adapter.saveDocument(localDocument);
 
 		expect(cloudSave).toHaveBeenCalledTimes(1);
-		expect(localSave).toHaveBeenCalledTimes(1);
-		expect(localSave).toHaveBeenCalledWith(remoteNewerDocument);
 		expect(onRemoteDocument).toHaveBeenCalledTimes(1);
 		expect(onRemoteDocument).toHaveBeenCalledWith(remoteNewerDocument);
 	});
 
-	it("keeps guest-local notes isolated from authenticated cloud cache across logout", async () => {
-		const guestDocument = createDocument("Guest local", "2026-01-01T00:00:00.000Z");
+	it("locks the document after logout instead of loading guest notes", async () => {
 		const cloudDocument = createDocument("Account cloud", "2026-01-01T00:00:05.000Z");
 		let isAuthenticated = true;
 
-		const guestLoad = vi.fn(async () => guestDocument);
-		const guestSave = vi.fn(async () => {});
-		const cloudCacheLoad = vi.fn(async () => null);
-		const cloudCacheSave = vi.fn(async () => {});
 		const cloudLoad = vi.fn(async () => cloudDocument);
 		const cloudSave = vi.fn(async () => {});
 		const adapter = createAuthAwareCanvasDocumentPersistenceAdapter({
-			guestLocalAdapter: { loadDocument: guestLoad, saveDocument: guestSave },
-			cloudCacheAdapter: {
-				loadDocument: cloudCacheLoad,
-				saveDocument: cloudCacheSave,
-			},
 			cloudAdapter: { loadDocument: cloudLoad, saveDocument: cloudSave },
 			sessionClient: {
 				getSession: async () => ({ authenticated: isAuthenticated, userId: "49377081" }),
@@ -631,13 +605,11 @@ describe("createAuthAwareCanvasDocumentPersistenceAdapter", () => {
 		await adapter.saveDocument(createDocument("Account edit", "2026-01-01T00:00:06.000Z"));
 
 		isAuthenticated = false;
-		const loadedGuest = await adapter.loadDocument();
+		const loadedAfterLogout = await adapter.loadDocument();
 
 		expect(loadedCloud).toEqual(cloudDocument);
-		expect(loadedGuest).toEqual(guestDocument);
-		expect(guestSave).toHaveBeenCalledTimes(0);
-		expect(cloudCacheLoad).toHaveBeenCalledTimes(0);
-		expect(cloudCacheSave).toHaveBeenCalledTimes(2);
+		expect(loadedAfterLogout).toBeNull();
+		expect(cloudLoad).toHaveBeenCalledOnce();
 	});
 });
 

@@ -5,6 +5,23 @@ import {
 } from "./access-state-ui";
 
 describe("resolveCanvasAccessStateUiViewModel", () => {
+	it("reuses the access screen with login copy and no Home escape when signed out", () => {
+		const snapshot = createSnapshot({
+			canRead: false,
+			canEdit: false,
+			isCurrentBoardReadable: false,
+			currentBoardTitle: "Company",
+		});
+		snapshot.accessState.unavailableReason = "login-required";
+
+		expect(resolveCanvasAccessStateUiViewModel(snapshot)).toEqual({
+			showNoAccessState: true,
+			showHomeAction: false,
+			noAccessTitle: "Please log in to view your cloud notes",
+			noAccessDescription: expect.any(String),
+		});
+	});
+
 	it("keeps canvas visible for readable scopes regardless of editability", () => {
 		const viewModel = resolveCanvasAccessStateUiViewModel(
 			createSnapshot({

@@ -52,6 +52,10 @@
 	cursor: pointer;
 }
 
+.canvas-no-access-home-action[hidden] {
+	display: none;
+}
+
 .canvas-no-access-home-action:hover,
 .canvas-no-access-home-action:focus-visible {
 	border-color: #5f79ad;

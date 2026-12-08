@@ -7,11 +7,7 @@ import {
 	parseNotesEffectiveAccess,
 	type NotesEffectiveAccess,
 } from "./sharing/contracts";
-import {
-	createLocalCanvasDocumentPersistenceAdapter,
-	DEFAULT_LOCAL_CANVAS_DOCUMENT_STORAGE_KEY,
-	type CanvasDocumentPersistenceAdapter,
-} from "./persistence";
+import type { CanvasDocumentPersistenceAdapter } from "./persistence";
 
 export interface CanvasCloudSession {
 	authenticated: boolean;
@@ -43,9 +39,6 @@ export interface CreateCanvasCloudDocumentPersistenceAdapterOptions {
 }
 
 export interface CreateAuthAwareCanvasDocumentPersistenceAdapterOptions {
-	localAdapter?: CanvasDocumentPersistenceAdapter;
-	guestLocalAdapter?: CanvasDocumentPersistenceAdapter;
-	cloudCacheAdapter?: CanvasDocumentPersistenceAdapter;
 	cloudAdapter?: CanvasDocumentPersistenceAdapter;
 	sessionClient?: CanvasCloudSessionClient;
 	authCacheMs?: number;
@@ -63,7 +56,8 @@ interface CloudDocumentEnvelope {
 	document: unknown;
 }
 
-export type CanvasDocumentAccessSource = "cloud" | "local";
+export type CanvasDocumentAccessSource = "cloud" | "development";
+export type CanvasDocumentUnavailableReason = "loading" | "login-required" | "load-failed";
 
 export interface CanvasDocumentAccessState {
 	source: CanvasDocumentAccessSource;
@@ -73,6 +67,7 @@ export interface CanvasDocumentAccessState {
 	canEdit: boolean;
 	scopeBoardId: string | null;
 	effectiveScopeRootBoardIds: string[];
+	unavailableReason?: CanvasDocumentUnavailableReason;
 }
 
 export interface CanvasCloudDocumentRequestContext {
@@ -98,15 +93,7 @@ const DEFAULT_SESSION_ENDPOINT_PATH = "/v1/auth/session";
 const DEFAULT_DOCUMENT_ENDPOINT_PATH = "/v1/notes/document";
 const DEFAULT_WORKSPACE_ID = "default";
 const DEFAULT_AUTH_CACHE_MS = 15_000;
-const DEFAULT_GUEST_LOCAL_STORAGE_KEY = "notes.canvas.document.guest";
-const DEFAULT_CLOUD_CACHE_STORAGE_KEY_PREFIX = "notes.canvas.document.account";
-
-interface ResolvedCloudSession {
-	authenticated: boolean;
-	userStorageKey: string | null;
-}
-
-export type CanvasDocumentLoadSource = "local" | "cloud";
+export type CanvasDocumentLoadSource = CanvasDocumentAccessSource;
 
 export class CanvasCloudAuthError extends Error {
 	constructor(message = "Cloud session is not authenticated.") {
@@ -151,18 +138,18 @@ export function createFullCanvasDocumentAccessState(
 	};
 }
 
-function createDeniedCanvasDocumentAccessState(
-	source: CanvasDocumentAccessSource,
-	workspaceId: string | null = null,
+export function createDeniedCanvasDocumentAccessState(
+	unavailableReason?: CanvasDocumentUnavailableReason,
 ): CanvasDocumentAccessState {
 	return {
-		source,
-		workspaceId,
+		source: "cloud",
+		workspaceId: null,
 		isWorkspaceOwner: false,
 		canRead: false,
 		canEdit: false,
 		scopeBoardId: null,
 		effectiveScopeRootBoardIds: [],
+		...(unavailableReason ? { unavailableReason } : {}),
 	};
 }
 
@@ -181,6 +168,9 @@ export function createCanvasCloudSessionClient({
 				credentials: "include",
 				cache: "no-store",
 			});
+			if (response.status === 401) {
+				return { authenticated: false };
+			}
 			if (!response.ok) {
 				throw new CanvasCloudRequestError(
 					response.status,
@@ -339,9 +329,6 @@ export function createCanvasCloudDocumentPersistenceAdapter({
 }
 
 export function createAuthAwareCanvasDocumentPersistenceAdapter({
-	localAdapter,
-	guestLocalAdapter,
-	cloudCacheAdapter,
 	cloudAdapter = createCanvasCloudDocumentPersistenceAdapter(),
 	sessionClient = createCanvasCloudSessionClient(),
 	authCacheMs = DEFAULT_AUTH_CACHE_MS,
@@ -350,297 +337,160 @@ export function createAuthAwareCanvasDocumentPersistenceAdapter({
 	onDocumentLoaded,
 	onResolvedAccessState,
 }: CreateAuthAwareCanvasDocumentPersistenceAdapterOptions = {}): AuthAwareCanvasDocumentPersistenceAdapter {
-	const resolvedGuestLocalAdapter = resolveGuestLocalAdapter(
-		localAdapter,
-		guestLocalAdapter,
-	);
-	const resolveCloudCacheAdapter = createCloudCacheAdapterResolver(
-		localAdapter,
-		cloudCacheAdapter,
-	);
-	let cachedSession: ResolvedCloudSession | null = null;
+	let cachedSession: CanvasCloudSession | null = null;
 	let cachedSessionTimestamp = 0;
-	const knownEmptyCloudSessionKeys = new Set<string>();
-	const knownCloudAccessBySessionStorageKey = new Map<string, CanvasDocumentAccessState>();
+	let sessionRevision = 0;
 
-	const notifyDocumentLoaded = (source: CanvasDocumentLoadSource): void => {
-		onDocumentLoaded?.(source);
-	};
 	const notifyResolvedAccessState = (state: CanvasDocumentAccessState): void => {
 		onResolvedAccessState?.(state);
 	};
-	const cacheSession = (session: CanvasCloudSession): ResolvedCloudSession => {
-		cachedSession = normalizeResolvedSession(session);
+	const cacheSession = (session: CanvasCloudSession): CanvasCloudSession => {
+		if (
+			!cachedSession ||
+			cachedSession.authenticated !== session.authenticated ||
+			String(cachedSession.userId ?? "") !== String(session.userId ?? "")
+		) {
+			sessionRevision += 1;
+			cachedSession = { ...session };
+		}
 		cachedSessionTimestamp = Date.now();
 		return cachedSession;
 	};
 
-	const resolveSessionState = async (): Promise<ResolvedCloudSession> => {
+	const resolveSessionState = async (): Promise<CanvasCloudSession> => {
 		const now = Date.now();
 		if (cachedSession && now - cachedSessionTimestamp < authCacheMs) {
 			return cachedSession;
 		}
 
+		const revision = sessionRevision;
 		try {
-			return cacheSession(await sessionClient.getSession());
-		} catch (error) {
-			onCloudSyncError?.(error);
-			if (cachedSession) {
+			const session = await sessionClient.getSession();
+			if (revision !== sessionRevision && cachedSession) {
 				return cachedSession;
 			}
-			cachedSession = {
-				authenticated: false,
-				userStorageKey: null,
-			};
-			cachedSessionTimestamp = now;
-			return cachedSession;
+			return cacheSession(session);
+		} catch (error) {
+			if (revision !== sessionRevision && cachedSession) {
+				return cachedSession;
+			}
+			cachedSession = null;
+			sessionRevision += 1;
+			notifyResolvedAccessState(createDeniedCanvasDocumentAccessState("load-failed"));
+			onCloudSyncError?.(error);
+			throw error;
 		}
 	};
 
 	const setUnauthenticated = (): void => {
 		cacheSession({ authenticated: false });
+		notifyResolvedAccessState(createDeniedCanvasDocumentAccessState("login-required"));
+	};
+	const assertCurrentSession = (revision: number): void => {
+		if (revision !== sessionRevision) {
+			throw new CanvasCloudAuthError("Cloud session changed during the request.");
+		}
 	};
 
 	return {
 		setSession: cacheSession,
 		loadDocument: async () => {
 			const sessionState = await resolveSessionState();
-			if (!sessionState.authenticated) {
-				const guestDocument = await resolvedGuestLocalAdapter.loadDocument();
-				notifyResolvedAccessState(createFullCanvasDocumentAccessState("local"));
-				notifyDocumentLoaded("local");
-				return guestDocument;
+			if (sessionState !== cachedSession) {
+				throw new CanvasCloudAuthError("Cloud session changed during the request.");
 			}
-			const resolvedCloudCacheAdapter = resolveCloudCacheAdapter(sessionState);
-			const sessionStorageKey = resolveSessionStorageKey(sessionState);
+			if (!sessionState.authenticated) {
+				setUnauthenticated();
+				return null;
+			}
+			const revision = sessionRevision;
 
 			try {
 				const cloudDocument = await cloudAdapter.loadDocument();
+				assertCurrentSession(revision);
 				const cloudAccessState = resolveCloudAdapterAccessState(cloudAdapter);
 				const resolvedAccessState =
 					cloudAccessState ??
 					createFullCanvasDocumentAccessState("cloud");
-				knownCloudAccessBySessionStorageKey.set(
-					sessionStorageKey,
-					resolvedAccessState,
-				);
 				notifyResolvedAccessState(resolvedAccessState);
-				if (cloudDocument) {
-					knownEmptyCloudSessionKeys.delete(sessionStorageKey);
-					await resolvedCloudCacheAdapter.saveDocument(cloudDocument);
-					notifyDocumentLoaded("cloud");
-					return cloudDocument;
-				}
-				knownEmptyCloudSessionKeys.add(sessionStorageKey);
-				notifyDocumentLoaded("cloud");
-				return null;
+				onDocumentLoaded?.(resolvedAccessState.source);
+				return cloudDocument;
 			} catch (error) {
+				assertCurrentSession(revision);
 				if (error instanceof CanvasCloudAuthError) {
 					setUnauthenticated();
-					const guestDocument = await resolvedGuestLocalAdapter.loadDocument();
-					notifyResolvedAccessState(createFullCanvasDocumentAccessState("local"));
-					notifyDocumentLoaded("local");
-					return guestDocument;
+					return null;
 				}
 				if (
 					error instanceof CanvasCloudRequestError &&
 					error.status === 403
 				) {
-					const deniedAccessState = createDeniedCanvasDocumentAccessState(
-						"cloud",
-					);
-					knownCloudAccessBySessionStorageKey.set(
-						sessionStorageKey,
-						deniedAccessState,
-					);
-					knownEmptyCloudSessionKeys.add(sessionStorageKey);
-					notifyResolvedAccessState(deniedAccessState);
-					notifyDocumentLoaded("cloud");
+					notifyResolvedAccessState(createDeniedCanvasDocumentAccessState());
 					return null;
 				}
 
+				notifyResolvedAccessState(createDeniedCanvasDocumentAccessState("load-failed"));
 				onCloudSyncError?.(error);
-				if (!knownEmptyCloudSessionKeys.has(sessionStorageKey)) {
-					const cloudCachedDocument = await resolvedCloudCacheAdapter.loadDocument();
-					if (cloudCachedDocument) {
-						const knownCloudAccessState = knownCloudAccessBySessionStorageKey.get(
-							sessionStorageKey,
-						);
-						notifyResolvedAccessState(
-							knownCloudAccessState ??
-								createFullCanvasDocumentAccessState("cloud"),
-						);
-						notifyDocumentLoaded("local");
-						return cloudCachedDocument;
-					}
-				}
-				const guestDocument = await resolvedGuestLocalAdapter.loadDocument();
-				notifyResolvedAccessState(createFullCanvasDocumentAccessState("local"));
-				notifyDocumentLoaded("local");
-				return guestDocument;
+				throw error;
 			}
 		},
 		saveDocument: async (document) => {
 			const sessionState = await resolveSessionState();
-			if (!sessionState.authenticated) {
-				await resolvedGuestLocalAdapter.saveDocument(document);
-				return;
+			if (sessionState !== cachedSession) {
+				throw new CanvasCloudAuthError("Cloud session changed during the request.");
 			}
-			const resolvedCloudCacheAdapter = resolveCloudCacheAdapter(sessionState);
-			const sessionStorageKey = resolveSessionStorageKey(sessionState);
+			if (!sessionState.authenticated) {
+				setUnauthenticated();
+				throw new CanvasCloudAuthError();
+			}
+			const revision = sessionRevision;
 
-			let pendingDocument: CanvasDocumentV1 = document;
-			for (let attempt = 0; attempt < 3; attempt += 1) {
-				try {
-					await cloudAdapter.saveDocument(pendingDocument);
-					knownEmptyCloudSessionKeys.delete(sessionStorageKey);
-					await resolvedCloudCacheAdapter.saveDocument(pendingDocument);
-					return;
-				} catch (error) {
-					if (error instanceof CanvasCloudAuthError) {
-						setUnauthenticated();
-						await resolvedGuestLocalAdapter.saveDocument(pendingDocument);
+			try {
+				for (let attempt = 0; attempt < 3; attempt += 1) {
+					try {
+						assertCurrentSession(revision);
+						await cloudAdapter.saveDocument(document);
+						assertCurrentSession(revision);
 						return;
-					}
-
-					if (error instanceof CanvasCloudConflictError) {
-						const currentDocument = await resolveCloudConflictDocument(
-							error,
-							cloudAdapter,
-							onCloudSyncError,
-						);
+					} catch (error) {
+						assertCurrentSession(revision);
+						if (!(error instanceof CanvasCloudConflictError)) {
+							throw error;
+						}
+						const currentDocument =
+							error.currentDocument ?? await cloudAdapter.loadDocument();
+						assertCurrentSession(revision);
 						if (!currentDocument) {
-							await resolvedCloudCacheAdapter.saveDocument(pendingDocument);
 							throw error;
 						}
 
 						const conflictResolution = compareDocumentsFreshness(
-							pendingDocument,
+							document,
 							currentDocument,
 						);
 						if (conflictResolution > 0) {
 							continue;
 						}
 
-						await resolvedCloudCacheAdapter.saveDocument(currentDocument);
 						await onRemoteDocument?.(currentDocument);
 						return;
 					}
-
-					await resolvedCloudCacheAdapter.saveDocument(pendingDocument);
-					onCloudSyncError?.(error);
-					return;
 				}
-			}
 
-			await resolvedCloudCacheAdapter.saveDocument(pendingDocument);
-			onCloudSyncError?.(
-				new Error("Cloud conflict resolution exhausted retry budget."),
-			);
+				throw new Error("Cloud conflict resolution exhausted retry budget.");
+			} catch (error) {
+				assertCurrentSession(revision);
+				if (error instanceof CanvasCloudAuthError) {
+					setUnauthenticated();
+				} else if (error instanceof CanvasCloudRequestError && error.status === 403) {
+					notifyResolvedAccessState(createDeniedCanvasDocumentAccessState());
+				} else {
+					onCloudSyncError?.(error);
+				}
+				throw error;
+			}
 		},
 	};
-}
-
-function resolveGuestLocalAdapter(
-	localAdapter: CanvasDocumentPersistenceAdapter | undefined,
-	guestLocalAdapter: CanvasDocumentPersistenceAdapter | undefined,
-): CanvasDocumentPersistenceAdapter {
-	if (guestLocalAdapter) {
-		return guestLocalAdapter;
-	}
-
-	if (localAdapter) {
-		return localAdapter;
-	}
-
-	const guestPrimaryAdapter = createLocalCanvasDocumentPersistenceAdapter({
-		storageKey: DEFAULT_GUEST_LOCAL_STORAGE_KEY,
-	});
-	const legacyGuestAdapter = createLocalCanvasDocumentPersistenceAdapter({
-		storageKey: DEFAULT_LOCAL_CANVAS_DOCUMENT_STORAGE_KEY,
-	});
-
-	return {
-		loadDocument: async () => {
-			const guestDocument = await guestPrimaryAdapter.loadDocument();
-			if (guestDocument) {
-				return guestDocument;
-			}
-
-			const legacyGuestDocument = await legacyGuestAdapter.loadDocument();
-			if (!legacyGuestDocument) {
-				return null;
-			}
-
-			await guestPrimaryAdapter.saveDocument(legacyGuestDocument);
-			return legacyGuestDocument;
-		},
-		saveDocument: async (document) => {
-			await guestPrimaryAdapter.saveDocument(document);
-		},
-	};
-}
-
-function createCloudCacheAdapterResolver(
-	localAdapter: CanvasDocumentPersistenceAdapter | undefined,
-	cloudCacheAdapter: CanvasDocumentPersistenceAdapter | undefined,
-): (session: ResolvedCloudSession) => CanvasDocumentPersistenceAdapter {
-	if (cloudCacheAdapter) {
-		return () => cloudCacheAdapter;
-	}
-	if (localAdapter) {
-		return () => localAdapter;
-	}
-
-	const cacheByUserStorageKey = new Map<string, CanvasDocumentPersistenceAdapter>();
-	return (session) => {
-		const userStorageKey = sanitizeStorageKeySegment(
-			session.userStorageKey ?? "anonymous",
-		);
-		const existingAdapter = cacheByUserStorageKey.get(userStorageKey);
-		if (existingAdapter) {
-			return existingAdapter;
-		}
-
-		const adapter = createLocalCanvasDocumentPersistenceAdapter({
-			storageKey: `${DEFAULT_CLOUD_CACHE_STORAGE_KEY_PREFIX}.${userStorageKey}`,
-		});
-		cacheByUserStorageKey.set(userStorageKey, adapter);
-		return adapter;
-	};
-}
-
-function resolveSessionStorageKey(session: ResolvedCloudSession): string {
-	return sanitizeStorageKeySegment(session.userStorageKey ?? "anonymous");
-}
-
-function normalizeResolvedSession(session: CanvasCloudSession): ResolvedCloudSession {
-	const authenticated = session.authenticated === true;
-	if (!authenticated) {
-		return { authenticated: false, userStorageKey: null };
-	}
-
-	const normalizedUserId = normalizeUserStorageKey(session.userId);
-	return {
-		authenticated: true,
-		userStorageKey: normalizedUserId,
-	};
-}
-
-function normalizeUserStorageKey(value: string | number | null | undefined): string | null {
-	if (typeof value === "number" && Number.isFinite(value)) {
-		return String(value);
-	}
-	if (typeof value !== "string") {
-		return null;
-	}
-
-	const trimmed = value.trim();
-	return trimmed.length > 0 ? trimmed : null;
-}
-
-function sanitizeStorageKeySegment(value: string): string {
-	return value.replace(/[^A-Za-z0-9._-]/g, "_");
 }
 
 function resolveCanvasFetch(fetchImpl: CanvasFetch | undefined): CanvasFetch {
@@ -933,23 +783,6 @@ function parseNullableNonEmptyString(value: unknown): string | null | undefined 
 	}
 	const normalized = value.trim();
 	return normalized.length > 0 ? normalized : null;
-}
-
-async function resolveCloudConflictDocument(
-	conflictError: CanvasCloudConflictError,
-	cloudAdapter: CanvasDocumentPersistenceAdapter,
-	onCloudSyncError: ((error: unknown) => void) | undefined,
-): Promise<CanvasDocumentV1 | null> {
-	if (conflictError.currentDocument) {
-		return conflictError.currentDocument;
-	}
-
-	try {
-		return await cloudAdapter.loadDocument();
-	} catch (error) {
-		onCloudSyncError?.(error);
-		return null;
-	}
 }
 
 function compareDocumentsFreshness(

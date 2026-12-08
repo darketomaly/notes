@@ -52,15 +52,15 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
   - `contracts.ts`: typed realtime protocol session/event envelope parsers (`notes-realtime.v1`) for cursor/selection/caret/leave presence payload families.
   - `session-client.ts`: authenticated realtime session negotiation client for `GET /v1/notes/realtime/session` (foundation only; no live transport wiring yet).
 - `src/scripts/canvas/autosave.ts`
-  - Debounced autosave coordinator that consumes state-boundary change events and persists the newest snapshot with revision/timestamp race guards; explicit `flush()` drains pending/in-flight saves before persistence-scope switches and retains failed snapshots for retry.
+  - Debounced autosave coordinator with revision/timestamp race guards; `flush()` drains pending/in-flight saves and retains failures for retry, while `reset()` discards queued work from an outgoing auth scope without reviving failed in-flight snapshots.
 - `src/scripts/canvas/persistence.ts`
-  - Persistence adapter contract (`loadDocument`/`saveDocument`) plus localStorage implementation that always round-trips through document parse/migration/normalization helpers, with in-memory fallback when localStorage access is blocked.
+  - Persistence adapter contract (`loadDocument`/`saveDocument`) plus the localhost-only development document adapter, isolated in `notes.canvas.document.development` and round-tripped through document parsing/normalization (in-memory development fallback if storage is blocked).
 - `src/scripts/canvas/cloud-persistence.ts`
-  - Cloud session probe + cloud document persistence adapter (`api.darketomaly.com`) and auth-aware composite adapter with strict cloud authority when authenticated plus local fallback on auth/network failures, including resolved access-scope metadata surfaced to canvas permission control. The composite adapter accepts verified session observations through `setSession(...)` so auth polling and persistence share the same bounded auth cache.
+  - Cloud session probe, cloud document API adapter (`api.darketomaly.com`), and auth-required persistence boundary with no guest/cache fallback. Exposes loading/login/error access states, accepts verified sessions through `setSession(...)`, rejects stale-session responses, and preserves bounded conflict resolution with explicit save failures.
 - `src/scripts/canvas/permissions.ts`
   - Client-side hierarchical read/edit gatekeeper that maps scope-root access to board-descendant permissions and centralizes mutation guards.
 - `src/scripts/canvas/cloud-conflict-apply.ts`
-  - Deferred remote-apply controller for cloud conflict snapshots so server-winner documents can be queued during active inline editing and flushed when idle.
+  - Deferred remote-apply controller for cloud conflict snapshots, flushed when editing idles and explicitly reset when auth scopes change.
 - `src/scripts/canvas/tab-sync.ts`
   - Multi-tab sync coordinator (BroadcastChannel + storage-event fallback) that propagates local document snapshots and applies fresher remote snapshots with self/duplicate guards.
 - `src/scripts/canvas/state.ts`
@@ -86,7 +86,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - `src/scripts/canvas/share-collaborator-popover-controls.ts`
   - Collaborator profile popover controller for avatar click/focus actions (profile card rendering, outside-click close behavior, and remove-access action lifecycle).
 - `src/scripts/canvas/access-state-ui.ts`
-  - Access-state HUD controller for no-access empty-state messaging and shared no-access home-navigation action wiring.
+  - Shared access screen controller for loading, login-required, cloud-load failure, and no-access messaging; Home actions are only available for authenticated permission denials, never as a login bypass.
 - `src/scripts/canvas/status-pill.ts`
   - Reusable top-right status pill controller (show/hide lifecycle, timed fade-out, and tone/icon variants used by both persistence-source and share-invite outcomes).
 - `src/scripts/canvas/keyboard-shortcuts.ts`
@@ -134,10 +134,11 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Notes support rich-text content editing and bold formatting via floating toolbar.
 - Scoped access enforcement now blocks client-side mutations (create/edit/resize/drag/delete/duplicate/paste/connect, undo/redo, and rename) when the active board is not editable for the resolved access context.
 - Fully unreadable scopes now render a centered no-access empty state instead of exposing stale local fallback content.
+- Production notes always require authentication. Logged-out users (including shared-link visitors and expired document sessions) see **Please log in to view your cloud notes** in the existing access screen, with no canvas editing or Home escape; the same screen also distinguishes loading and cloud-load errors. Sharing controls stay hidden until readable access resolves.
 - When a shared board link resolves, the no-access empty state title now targets that board by name (for example, **No access to "Company"**) instead of only generic copy.
-- The no-access empty state's **Go to Home** action clears shared-link context (`board`/`title` in query/hash, direct hash board tokens, and legacy owner/workspace params) in place, hydrates the user's own document, and opens its Home board (or a new empty Home when there is no document). Existing guest/cloud notes are preserved.
+- The authenticated no-access empty state's **Go to Home** action clears shared-link context (`board`/`title` in query/hash, direct hash board tokens, and legacy owner/workspace params) in place, hydrates the user's own cloud document, and opens its Home board (or a new empty Home when there is no cloud document).
 - **Go to Home must not reload the iframe**: a reload's `ready` handshake can make the host replay the denied shared board before its URL is updated. The existing canvas instead publishes its own Home ID/title through normal URL sync after hydration; explicit later navigation back to a shared board remains allowed.
-- Forced Home hydration survives an already-running auth refresh; queued refreshes preserve the force-hydrate flag. Browser regressions in `tests/no-access-home.e2e.ts` cover the actual click, host handshake, authenticated/guest persistence, and delayed auth refresh rather than only URL helpers.
+- Forced Home hydration survives an already-running auth refresh; queued refreshes preserve the force-hydrate flag. Browser regressions in `tests/no-access-home.e2e.ts` cover the actual click, host handshake, cloud persistence, and delayed auth refresh rather than only URL helpers.
 - Pressing Enter on an empty note is allowed; intentional blank lines persist after blur, while untouched single-line empty markup is normalized back to empty.
 - Groups and organizers support inline title renaming.
 - Note rich-text edits and group/organizer title renames mark document mutations on blur so autosave persists those content-only changes even without history transactions.
@@ -211,7 +212,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 
 ### Persistence source HUD
 
-- Top-right source status pill briefly fades in/out to report current hydration source: **Loaded cloud notes** or **Loaded local notes**.
+- Top-right source status pill reports **Loaded cloud notes**, or **Loaded development notes** on localhost. No production local-notes mode exists.
 - The same status pill surface is now shared with invite outcome notifications, rather than duplicating toast/message UI.
 
 ### Realtime collaboration foundation (pre-UX transport)
@@ -224,33 +225,31 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 
 - Canvas local state is autosaved through the state boundary using a debounced queue, so frequent edits coalesce into fewer writes.
 - Non-editable sessions (for example scoped viewers) suppress autosave + tab-sync publication for local navigation-only changes, preventing unauthorized cloud writes from client state churn.
-- If browser/embed privacy restrictions block localStorage access, persistence gracefully falls back to in-memory storage for the active page session (no crash, but no durable local writes).
-- On startup, persistence now resolves auth state via backend session endpoint and hydrates from cloud when authenticated; otherwise it hydrates from local cache.
-- On localhost development origins (`localhost`, `127.0.0.1`, `::1`), persistence is forced to guest-local mode so local datasets remain stable while share UX uses localhost mocks.
+- Access starts denied while the session is checked. Production hydration and saves require a verified authenticated session; logged-out users never load or save guest-local notes.
+- On localhost development origins (`localhost`, `127.0.0.1`, `::1`), the client simulates an authenticated development account and uses a separate development document store plus existing share mocks, with no real auth/document API requests. This is the only browser-backed document adapter.
 - Cloud document requests now honor active scoped context (`ownerUserId`, `workspaceId`, `boardId/scopeRootBoardId`), including server-resolved board-link context for board-only URLs.
 - When a resolved shared-link owner scope matches the authenticated user, hydration drops owner-scoped board projection and loads the full owner document before deep-link navigation, preserving Home-level breadcrumbs for owners.
-- Unauthenticated sessions now fail closed to no-access when a shared-link owner scope is resolved via the board-link resolver, rather than loading guest-local notes beneath shared-link URLs.
-- Guest-local notes are now stored in a dedicated local bucket that is isolated from authenticated cloud-cache mirrors, so logging in/out no longer overwrites the guest-local dataset.
+- Shared-link board/title URLs remain intact while logged out and resolve normally after login.
+- Legacy guest documents, account mirrors, and the old unscoped local bucket are ignored, never imported or used as cloud fallbacks.
 - Authenticated mode now treats cloud as strict source-of-truth; if cloud workspace is empty, the canvas starts empty rather than auto-bootstrapping from local cache.
 - Runtime auth/session changes (for example login/logout in another tab while notes stays open, including embedded iframe usage) now trigger periodic + focus/visibility auth-context checks; canvas re-hydration runs only when auth context actually changes, so camera pan/scroll state is not repeatedly reset.
-- Cloud persistence failures fall back to local cached snapshots, so temporary network/backend issues do not block editing.
+- Cloud load/session failures fail closed with explicit error messaging. Save failures reject and show an error rather than reporting local success; pending edits remain in memory for retry within the same auth scope.
+- Logout/account transitions clear queued autosaves, undo/redo, deferred conflict snapshots, and rendered private content; stale-session loads/conflict retries cannot revive or save the previous account's notes.
 - Cloud `403 forbidden` hydration now fails closed as an explicit no-access state (no fallback to local guest/cache snapshots).
 - Cloud save conflicts (`409 version_conflict`) now resolve deterministically by comparing document freshness (`metadata.updatedAt`, then stable serialized tie-break); local-winner conflicts retry bounded cloud saves, server-winner conflicts queue/apply the server snapshot.
 - Invalid persisted payloads fail closed (ignored load) while parseable-but-messy payloads are normalized through migration/normalization helpers before apply.
 - Open tabs now sync snapshots peer-to-peer (same-origin) so edits in one tab apply live in other tabs.
-- Tab-sync envelopes are now scoped by active persistence context (`workspaceId` + `ownerUserId/self`) so owner and shared-link canvases do not cross-apply snapshots.
+- Tab-sync envelopes are scoped by workspace, authenticated user, and owner/self context; deferred snapshots are rechecked against that scope before apply.
 
 ### Persistence contract
 
 - Canonical document snapshots now include collaboration-ready metadata (`ownerId`, `workspaceId`, `updatedAt`) and an optional ACL shared-with list shape for future auth + sharing integration.
 - This metadata is normalized at the document boundary and has no current UI/auth behavior change yet.
 - Document parsing now routes through explicit migration hooks before normalization, so future schema upgrades can add version-step migrations without touching UI modules.
-- Local persistence now has an async adapter boundary (`loadDocument`/`saveDocument`) with a localStorage-backed implementation in `src/scripts/canvas/persistence.ts`.
-- The local adapter persists serialized documents and always loads through `parseCanvasDocument(...)`, so migration + normalization rules are consistently applied to stored payloads.
+- The async persistence contract remains `loadDocument`/`saveDocument`. Only the localhost development adapter serializes documents into browser storage, using the same `parseCanvasDocument(...)` boundary as cloud documents.
 - Cloud persistence uses `GET/PUT https://api.darketomaly.com/v1/notes/document` with optimistic base-version writes and `GET https://api.darketomaly.com/v1/auth/session` for credentialed auth-state routing.
-- Auth-aware persistence uses local storage as a fallback layer while treating cloud snapshots as canonical when authenticated.
-- Auth-aware persistence now uses separate local buckets for guest-local notes vs authenticated per-account cloud cache mirrors.
-- Empty-cloud responses are preserved as empty in authenticated mode; local fallback is only used for auth/session/network failure paths.
+- Auth-aware persistence has no local-document/cache dependencies. Auth checks and document `401` responses revoke read/edit access; `403` responses retain the authenticated no-access UX.
+- Empty-cloud responses hydrate a fresh empty Home, never previously rendered content or a browser cache.
 - Cloud conflict server snapshots are routed through the same `applyDocumentSnapshot(...)` remote path and deferred while inline editors are active, then flushed once editing idles.
 - Canvas startup now attempts document hydration via the auth-aware persistence adapter and applies loaded documents through `canvasState.applyDocumentSnapshot(...)`.
 - Hydration restores board path, current selection, metadata, and camera transform via the state boundary/camera controls (single canonical apply path).
@@ -264,7 +263,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Sharing/invitation now uses a dedicated typed contract parser surface (`src/scripts/canvas/sharing/contracts.ts`) aligned with backend payload shapes and active invitation/access enforcement wiring.
 - Sharing contracts now also include a typed board-link resolver response envelope (`workspaceId`, `ownerUserId`, `boardId`, `boardTitle`) so board-only public links can be resolved without exposing owner context in copied URLs.
 - Backend now exposes a board-link resolver endpoint (`GET /v1/notes/share/resolve-board-link?boardId=<id>`) backed by a board index table, and frontend startup/navigation consumes it for board-driven scoped hydration without URL owner/workspace context.
-- Cloud document envelopes now parse optional effective-access/scope payloads and propagate a normalized access state into the client permission controller during hydration/fallback flows.
+- Cloud document envelopes parse optional effective-access/scope payloads and propagate a normalized access state into the client permission controller during hydration.
 - Auth-aware cloud hydration now treats `403 forbidden` as authoritative denied access and emits a cloud-source denied access state (`canRead/canEdit = false`) for no-access UX handling.
 - Realtime protocol envelopes are validated fail-closed at the contract boundary; malformed session/event payloads are rejected before reaching canvas interaction layers.
 - `CANVAS_DOCUMENT_VERSION` in `src/scripts/canvas/document.ts` is a **schema** version, not an edit/version-history counter.
@@ -285,6 +284,7 @@ Do not leave `AGENTS.md` stale.
 
 ## Development
 
+- Open the dev or preview server at `localhost`, `127.0.0.1`, or `[::1]` to edit notes as a simulated signed-in account without deploying or logging in. Development notes survive reloads in their own browser bucket and never sync to a real account. Other hostnames always use real authentication and cloud persistence.
 - `npm run test` runs unit tests. `npm run test:e2e` builds and runs isolated Playwright browser regressions against a local server with mocked API responses (no real accounts/database); Windows uses installed Edge, and other platforms require `npx playwright install chromium`.
 
 When starting the dev server, use background mode:

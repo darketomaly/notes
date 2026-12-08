@@ -3,6 +3,10 @@ import {
 	serializeCanvasDocument,
 	type CanvasDocumentV1,
 } from "./document";
+import {
+	createFullCanvasDocumentAccessState,
+	type CanvasDocumentAccessState,
+} from "./cloud-persistence";
 
 export interface CanvasDocumentPersistenceAdapter {
 	loadDocument: () => Promise<CanvasDocumentV1 | null>;
@@ -14,18 +18,20 @@ export interface CanvasDocumentStorage {
 	setItem: (key: string, value: string) => void;
 }
 
-export interface CreateLocalCanvasDocumentPersistenceAdapterOptions {
+export interface CreateDevelopmentCanvasDocumentPersistenceAdapterOptions {
 	storage?: CanvasDocumentStorage;
 	storageKey?: string;
 }
 
-export const DEFAULT_LOCAL_CANVAS_DOCUMENT_STORAGE_KEY = "notes.canvas.document";
+export const DEFAULT_DEVELOPMENT_CANVAS_DOCUMENT_STORAGE_KEY = "notes.canvas.document.development";
 const inMemoryFallbackStorage = createInMemoryCanvasDocumentStorage();
 
-export function createLocalCanvasDocumentPersistenceAdapter({
+export function createDevelopmentCanvasDocumentPersistenceAdapter({
 	storage,
-	storageKey = DEFAULT_LOCAL_CANVAS_DOCUMENT_STORAGE_KEY,
-}: CreateLocalCanvasDocumentPersistenceAdapterOptions = {}): CanvasDocumentPersistenceAdapter {
+	storageKey = DEFAULT_DEVELOPMENT_CANVAS_DOCUMENT_STORAGE_KEY,
+}: CreateDevelopmentCanvasDocumentPersistenceAdapterOptions = {}): CanvasDocumentPersistenceAdapter & {
+	getLastAccessState: () => CanvasDocumentAccessState;
+} {
 	const resolvedStorage = resolveCanvasDocumentStorage(storage);
 
 	return {
@@ -39,6 +45,7 @@ export function createLocalCanvasDocumentPersistenceAdapter({
 		saveDocument: async (document) => {
 			resolvedStorage.setItem(storageKey, serializeCanvasDocument(document));
 		},
+		getLastAccessState: () => createFullCanvasDocumentAccessState("development"),
 	};
 }
 

@@ -292,6 +292,30 @@ describe("createCanvasTabSyncController", () => {
 		expect(appliedTitles).toEqual([]);
 		expect(storage.writes).toHaveLength(1);
 	});
+
+	it("discards deferred snapshots after the authenticated sync scope changes", () => {
+		const broadcastChannel = new FakeBroadcastChannel();
+		const appliedTitles: string[] = [];
+		let scopeKey = "workspace:user-7:self";
+		const controller = createCanvasTabSyncController({
+			onRemoteDocument: (document) => { appliedTitles.push(document.rootBoard.title); },
+			getScopeKey: () => scopeKey,
+			shouldDeferRemoteDocumentApply: () => true,
+			storageEventTarget: new FakeStorageEventTarget(),
+			createBroadcastChannel: () => broadcastChannel,
+		});
+		broadcastChannel.emit(createEnvelope({
+			tabId: "other-tab",
+			sequence: 1,
+			updatedAt: "2026-01-01T00:00:00.000Z",
+			title: "Previous user's notes",
+			scopeKey,
+		}));
+		scopeKey = "workspace:user-8:self";
+
+		expect(controller.flushDeferredRemoteDocument()).toBe(false);
+		expect(appliedTitles).toEqual([]);
+	});
 });
 
 function createEnvelope({

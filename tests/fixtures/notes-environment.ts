@@ -79,7 +79,7 @@ function createRequestGate() {
 export async function mockNotesEnvironment(
 	context: BrowserContext,
 	{
-		authenticated = false,
+		authenticated = true,
 		ownDocument = null,
 		sharedRole = null,
 	}: {
@@ -88,6 +88,8 @@ export async function mockNotesEnvironment(
 		sharedRole?: "viewer" | "editor" | null;
 	} = {},
 ) {
+	let isAuthenticated = authenticated;
+	let sessionUserId = 7;
 	let nextSessionGate: RequestGate | null = null;
 	let nextSaveGate: RequestGate | null = null;
 	let nextOwnLoadGate: RequestGate | null = null;
@@ -106,13 +108,6 @@ export async function mockNotesEnvironment(
 			includesDescendants: true,
 		}],
 	};
-	if (!authenticated && ownDocument) {
-		await context.addInitScript(({ origin, document }) => {
-			if (location.origin === origin) {
-				localStorage.setItem("notes.canvas.document.guest", JSON.stringify(document));
-			}
-		}, { origin: NOTES_ORIGIN, document: ownDocument });
-	}
 	await context.route("**/*", async (route) => {
 		const url = new URL(route.request().url());
 		if (url.origin === NOTES_ORIGIN) {
@@ -168,7 +163,12 @@ export async function mockNotesEnvironment(
 					gate.started();
 					await gate.wait;
 				}
-				await route.fulfill({ json: { authenticated, user: authenticated ? { id: 7 } : null } });
+				await route.fulfill({
+					json: {
+						authenticated: isAuthenticated,
+						user: isAuthenticated ? { id: sessionUserId } : null,
+					},
+				});
 				return;
 			}
 			if (url.pathname === "/v1/notes/share/resolve-board-link") {
@@ -191,7 +191,7 @@ export async function mockNotesEnvironment(
 				return;
 			}
 			if (url.pathname === "/v1/notes/document") {
-				expect(authenticated).toBe(true);
+				expect(isAuthenticated).toBe(true);
 				if (route.request().method() === "PUT") {
 					const payload: unknown = route.request().postDataJSON();
 					if (!payload || typeof payload !== "object") {
@@ -269,6 +269,13 @@ export async function mockNotesEnvironment(
 	});
 
 	return {
+		setSession: (authenticated: boolean, userId = 7) => {
+			isAuthenticated = authenticated;
+			sessionUserId = userId;
+		},
+		setOwnDocument: (document: CanvasDocumentV1 | null) => {
+			ownDocument = document;
+		},
 		getSharedResolveCount: () => sharedResolveCount,
 		getCloudWrites: () => cloudWrites,
 		blockNextSession: () => {

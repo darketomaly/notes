@@ -2,13 +2,14 @@ import type { CanvasDocumentAccessState } from "./cloud-persistence";
 import type { Board } from "./model";
 
 const DEFAULT_ACCESS_STATE: CanvasDocumentAccessState = {
-	source: "local",
+	source: "cloud",
 	workspaceId: null,
-	isWorkspaceOwner: true,
-	canRead: true,
-	canEdit: true,
+	isWorkspaceOwner: false,
+	canRead: false,
+	canEdit: false,
 	scopeBoardId: null,
 	effectiveScopeRootBoardIds: [],
+	unavailableReason: "loading",
 };
 
 export interface CanvasPermissionsController {
@@ -86,6 +87,7 @@ function normalizeAccessState(state: CanvasDocumentAccessState): CanvasDocumentA
 		canEdit,
 		scopeBoardId: normalizedScopeBoardId,
 		effectiveScopeRootBoardIds: normalizedScopeRootBoardIds,
+		...(state.unavailableReason ? { unavailableReason: state.unavailableReason } : {}),
 	};
 }
 
@@ -99,6 +101,7 @@ function areAccessStatesEqual(
 		left.isWorkspaceOwner !== right.isWorkspaceOwner ||
 		left.canRead !== right.canRead ||
 		left.canEdit !== right.canEdit ||
+		left.unavailableReason !== right.unavailableReason ||
 		left.scopeBoardId !== right.scopeBoardId ||
 		left.effectiveScopeRootBoardIds.length !== right.effectiveScopeRootBoardIds.length
 	) {

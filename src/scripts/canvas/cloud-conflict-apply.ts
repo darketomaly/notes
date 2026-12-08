@@ -4,6 +4,7 @@ export interface CanvasCloudConflictApplyController {
 	queueRemoteDocument: (document: CanvasDocumentV1) => void;
 	flushDeferredRemoteDocumentIfIdle: () => boolean;
 	hasDeferredRemoteDocument: () => boolean;
+	reset: () => void;
 }
 
 export interface CreateCanvasCloudConflictApplyControllerOptions {
@@ -48,6 +49,9 @@ export function createCanvasCloudConflictApplyController({
 			return true;
 		},
 		hasDeferredRemoteDocument: () => deferredRemoteDocument !== null,
+		reset: () => {
+			deferredRemoteDocument = null;
+		},
 	};
 }
 

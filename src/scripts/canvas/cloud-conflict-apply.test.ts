@@ -3,6 +3,21 @@ import { CANVAS_DOCUMENT_VERSION, type CanvasDocumentV1 } from "./document";
 import { createCanvasCloudConflictApplyController } from "./cloud-conflict-apply";
 
 describe("createCanvasCloudConflictApplyController", () => {
+	it("discards deferred documents when the authenticated scope is reset", () => {
+		let isEditing = true;
+		const applied: CanvasDocumentV1[] = [];
+		const controller = createCanvasCloudConflictApplyController({
+			shouldDeferApply: () => isEditing,
+			applyDocument: (document) => { applied.push(document); },
+		});
+		controller.queueRemoteDocument(createDocument("Previous user", "2026-01-01T00:00:00.000Z"));
+		controller.reset();
+		isEditing = false;
+
+		expect(controller.flushDeferredRemoteDocumentIfIdle()).toBe(false);
+		expect(applied).toEqual([]);
+	});
+
 	it("applies remote document immediately when no inline editor is active", () => {
 		const appliedTitles: string[] = [];
 		const controller = createCanvasCloudConflictApplyController({

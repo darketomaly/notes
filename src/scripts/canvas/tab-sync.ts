@@ -190,6 +190,9 @@ export function createCanvasTabSyncController({
 
 			const envelopeToApply = deferredRemoteEnvelope;
 			deferredRemoteEnvelope = null;
+			if (envelopeToApply.scopeKey !== resolveScopeKey()) {
+				return false;
+			}
 			const deferredMarker = createFreshnessMarker(envelopeToApply);
 			if (
 				lastAppliedMarker &&

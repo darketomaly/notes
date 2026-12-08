@@ -10,24 +10,22 @@ import {
 } from "./fixtures/notes-environment";
 
 for (const embedded of [false, true]) {
-	for (const authenticated of [false, true]) {
-		test(`toolbar Home is usable over the no-access overlay (${embedded ? "embedded" : "standalone"}, ${authenticated ? "authenticated" : "guest"})`, async ({ page, context }) => {
-			await mockNotesEnvironment(context, { authenticated, ownDocument: createOwnDocument() });
-			await page.goto(embedded
-				? `${HOST_ORIGIN}/tools/note?${SHARED_QUERY}`
-				: `${NOTES_ORIGIN}/?${SHARED_QUERY}`);
-			const canvas = embedded ? page.frameLocator("iframe") : page;
-			await expect(canvas.locator("#canvas-no-access-state")).toBeVisible();
-			const home = canvas.getByRole("button", { name: "Go to your Home", exact: true });
-			await expect(home).toBeVisible();
-			await home.click();
-			await expect(canvas.locator("#canvas-no-access-state")).toBeHidden();
-			await expect(canvas.locator("#board-breadcrumbs")).toHaveText("Home");
-			await expect(page).toHaveURL(new RegExp(`board=${OWN_HOME_ID}`));
-			await expect(canvas.locator("#canvas-items-layer")).toContainText("My private note");
-			await expect(home).toBeVisible();
-		});
-	}
+	test(`toolbar Home is usable over the no-access overlay (${embedded ? "embedded" : "standalone"})`, async ({ page, context }) => {
+		await mockNotesEnvironment(context, { ownDocument: createOwnDocument() });
+		await page.goto(embedded
+			? `${HOST_ORIGIN}/tools/note?${SHARED_QUERY}`
+			: `${NOTES_ORIGIN}/?${SHARED_QUERY}`);
+		const canvas = embedded ? page.frameLocator("iframe") : page;
+		await expect(canvas.locator("#canvas-no-access-title")).toHaveText('No access to "Company"');
+		const home = canvas.getByRole("button", { name: "Go to your Home", exact: true });
+		await expect(home).toBeVisible();
+		await home.click();
+		await expect(canvas.locator("#canvas-no-access-state")).toBeHidden();
+		await expect(canvas.locator("#board-breadcrumbs")).toHaveText("Home");
+		await expect(page).toHaveURL(new RegExp(`board=${OWN_HOME_ID}`));
+		await expect(canvas.locator("#canvas-items-layer")).toContainText("My private note");
+		await expect(home).toBeVisible();
+	});
 
 	for (const sharedRole of ["viewer", "editor"] as const) {
 		test(`toolbar Home leaves a readable shared ${sharedRole} scope (${embedded ? "embedded" : "standalone"})`, async ({ page, context }) => {
@@ -149,29 +147,25 @@ test("shared content cannot be edited or saved under the own scope while Home is
 	await expect(page.locator(".note-editor")).toHaveAttribute("contenteditable", "true");
 });
 
-for (const authenticated of [false, true]) {
-	test(`own Home keeps live nested edits and undo history (${authenticated ? "authenticated" : "guest"})`, async ({ page, context }) => {
-		await mockNotesEnvironment(context, { authenticated, ownDocument: createOwnDocument() });
-		await page.goto(`${NOTES_ORIGIN}/`);
-		await expect(page.locator("#board-breadcrumbs")).toHaveText("Home/Child");
-		await page.locator("#canvas").dblclick({ position: { x: 300, y: 250 } });
-		await page.locator(".note-editor").fill("New child note");
+test("own Home keeps live nested edits and undo history", async ({ page, context }) => {
+	await mockNotesEnvironment(context, { ownDocument: createOwnDocument() });
+	await page.goto(`${NOTES_ORIGIN}/`);
+	await expect(page.locator("#board-breadcrumbs")).toHaveText("Home/Child");
+	await page.locator("#canvas").dblclick({ position: { x: 300, y: 250 } });
+	await page.locator(".note-editor").fill("New child note");
 
-		const home = page.getByRole("button", { name: "Go to your Home", exact: true });
-		await home.click();
-		await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
-		if (authenticated) {
-			await expect(page.locator("#share-invite-button")).toBeVisible();
-		}
-		await page.locator(".group-item").dblclick();
-		await expect(page.locator(".note-editor")).toHaveText("New child note");
-		await home.click();
-		await home.press("Control+z");
-		await expect(page.locator("#board-breadcrumbs")).toHaveText("Home/Child");
-		await expect(page.locator(".note")).toHaveCount(0);
-		await home.click();
-		await home.dblclick();
-		await expect(page.locator(".note")).toHaveCount(1);
-		await expect(page.locator(".note-editor")).toHaveText("My private note");
-	});
-}
+	const home = page.getByRole("button", { name: "Go to your Home", exact: true });
+	await home.click();
+	await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
+	await expect(page.locator("#share-invite-button")).toBeVisible();
+	await page.locator(".group-item").dblclick();
+	await expect(page.locator(".note-editor")).toHaveText("New child note");
+	await home.click();
+	await home.press("Control+z");
+	await expect(page.locator("#board-breadcrumbs")).toHaveText("Home/Child");
+	await expect(page.locator(".note")).toHaveCount(0);
+	await home.click();
+	await home.dblclick();
+	await expect(page.locator(".note")).toHaveCount(1);
+	await expect(page.locator(".note-editor")).toHaveText("My private note");
+});

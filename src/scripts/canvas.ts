@@ -78,13 +78,14 @@ import { createCanvasCloudConflictApplyController } from "./canvas/cloud-conflic
 import {
 	createAuthAwareCanvasDocumentPersistenceAdapter,
 	createCanvasCloudDocumentPersistenceAdapter,
-	createFullCanvasDocumentAccessState,
+	createDeniedCanvasDocumentAccessState,
 	createCanvasCloudSessionClient,
 	type CanvasDocumentLoadSource,
 	type CanvasDocumentAccessState,
 	type CanvasCloudSessionClient,
 	type CanvasCloudSession,
 } from "./canvas/cloud-persistence";
+import { createDevelopmentCanvasDocumentPersistenceAdapter } from "./canvas/persistence";
 import {
 	createCanvasDocumentSnapshot,
 	serializeCanvasDocument,
@@ -424,12 +425,10 @@ export function initCanvas(): void {
 	const isLocalhostShareDevMode = isLocalhostHostname(window.location.hostname);
 	const persistenceSessionClient: CanvasCloudSessionClient = isLocalhostShareDevMode
 		? {
-				getSession: async () => ({ authenticated: false }),
+				getSession: async () => ({ authenticated: true, userId: "localhost-development" }),
 			}
 		: sessionClient;
-	const permissionsController = createCanvasPermissionsController(
-		createFullCanvasDocumentAccessState("local"),
-	);
+	const permissionsController = createCanvasPermissionsController();
 	let pendingBoardIdFromUrl: string | null = null;
 	let isApplyingBoardIdFromUrl = false;
 	let isBoardIdFromUrlApplyScheduled = false;
@@ -485,15 +484,6 @@ export function initCanvas(): void {
 		}
 		return ownerUserId !== authenticatedSessionUserId;
 	};
-	const createSharedLinkUnauthenticatedAccessState = (): CanvasDocumentAccessState => ({
-		source: "cloud",
-		workspaceId: activePersistenceContext.workspaceId,
-		isWorkspaceOwner: false,
-		canRead: false,
-		canEdit: false,
-		scopeBoardId: null,
-		effectiveScopeRootBoardIds: [],
-	});
 	const canvasState = createCanvasStateController({
 		selectedItemIds,
 		getCameraState: () => cameraControls.getState(),
@@ -545,7 +535,9 @@ export function initCanvas(): void {
 	});
 	const persistenceAdapter = createAuthAwareCanvasDocumentPersistenceAdapter({
 		sessionClient: persistenceSessionClient,
-		cloudAdapter: cloudDocumentPersistenceAdapter,
+		cloudAdapter: isLocalhostShareDevMode
+			? createDevelopmentCanvasDocumentPersistenceAdapter()
+			: cloudDocumentPersistenceAdapter,
 		onCloudSyncError: (error) => {
 			console.error("Failed to sync canvas document with cloud persistence.", error);
 		},
@@ -563,12 +555,19 @@ export function initCanvas(): void {
 		persistenceAdapter,
 		onSaveError: (error) => {
 			console.error("Failed to save canvas document snapshot.", error);
+			if (permissionsController.canReadDocument()) {
+				statusPillController.show({
+					message: "Could not save your cloud notes. Please try again.",
+					tone: "error",
+					icon: "cross",
+				});
+			}
 		},
 	});
 	tabSyncController = createCanvasTabSyncController({
 		getScopeKey: () => {
 			const ownerScope = activePersistenceContext.ownerUserId ?? "self";
-			return `${activePersistenceContext.workspaceId}:${ownerScope}`;
+			return `${activePersistenceContext.workspaceId}:${authenticatedSessionUserId ?? "signed-out"}:${ownerScope}`;
 		},
 		shouldDeferRemoteDocumentApply: () => hasActiveInlineEditor(),
 		onRemoteDocument: (document) => {
@@ -619,6 +618,7 @@ export function initCanvas(): void {
 		noAccessState: dom.noAccessState,
 		noAccessTitle: dom.noAccessTitle,
 		noAccessDescription: dom.noAccessDescription,
+		noAccessHomeAction: dom.noAccessHomeAction,
 	});
 	const userSuggestionsClient = createNotesUserSuggestionsClient();
 	const shareGrantsClient = createNotesShareGrantsClient();
@@ -916,7 +916,7 @@ export function initCanvas(): void {
 		}
 		lastLoadedDocumentSource = source;
 		statusPillController.show({
-			message: source === "cloud" ? "Loaded cloud notes" : "Loaded local notes",
+			message: source === "cloud" ? "Loaded cloud notes" : "Loaded development notes",
 			tone: "neutral",
 			icon: "none",
 		});
@@ -1113,6 +1113,8 @@ export function initCanvas(): void {
 			isCurrentBoardReadable,
 			currentBoardTitle: noAccessBoardTitle,
 		});
+		dom.homeAction.disabled = isNavigatingToOwnHome ||
+			Boolean(permissionsController.getAccessState().unavailableReason);
 	}
 
 	function resolveNoAccessBoardTitle(fallbackTitle: string): string {
@@ -1175,7 +1177,7 @@ export function initCanvas(): void {
 			await hydrateCanvasFromPersistence();
 		} finally {
 			isNavigatingToOwnHome = false;
-			dom.homeAction.disabled = false;
+			dom.homeAction.disabled = Boolean(permissionsController.getAccessState().unavailableReason);
 			dom.noAccessHomeAction.disabled = false;
 			syncShareUiAccessState();
 		}
@@ -1303,6 +1305,9 @@ export function initCanvas(): void {
 	}
 
 	function syncCurrentBoardIdToUrl(): void {
+		if (!permissionsController.canReadDocument()) {
+			return;
+		}
 		const requestedBoardId = pendingBoardIdFromUrl?.trim() ?? "";
 		if (
 			requestedBoardId.length > 0 &&
@@ -1314,6 +1319,9 @@ export function initCanvas(): void {
 	}
 
 	function publishCurrentPageTitleToHost(): void {
+		if (!permissionsController.canReadDocument()) {
+			return;
+		}
 		const requestedBoardId = pendingBoardIdFromUrl?.trim() ?? "";
 		if (
 			requestedBoardId.length > 0 &&
@@ -1503,6 +1511,27 @@ export function initCanvas(): void {
 		const changed = permissionsController.setAccessState(state);
 		if (!changed) {
 			return;
+		}
+		if (!state.canRead) {
+			if (state.unavailableReason === "login-required" || state.unavailableReason === "loading") {
+				autosaveController?.reset();
+				cloudConflictApplyController.reset();
+				canvasState.clearHistory();
+				const rootBoard = createBoard("Home");
+				canvasState.applyDocumentSnapshot(createCanvasDocumentSnapshot({
+					rootBoard,
+					boardPathIds: [rootBoard.id],
+				}));
+			}
+			if (state.unavailableReason === "login-required") {
+				lastHydratedAuthContextKey = null;
+			}
+			textToolbarController.blurActiveEditor();
+			if (document.activeElement instanceof HTMLElement && dom.itemsLayer.contains(document.activeElement)) {
+				document.activeElement.blur();
+			}
+			cameraControls.stopAllPan();
+			selectedItemIds.clear();
 		}
 		closeContextMenu();
 		clearConnectionPreview();
@@ -4157,42 +4186,40 @@ export function initCanvas(): void {
 
 		isRefreshingAuthContext = true;
 		try {
-			const resolvedBoardContext = await resolveBoardLinkContextFromPendingBoardIdIfNeeded();
 			const session = await persistenceSessionClient.getSession();
 			persistenceAdapter.setSession(session);
 			authenticatedSessionUserId = session.authenticated
 				? resolveSessionUserId(session)
 				: null;
+			const nextAuthContextKey = getAuthContextKey(session);
+			const authContextChanged = nextAuthContextKey !== lastHydratedAuthContextKey;
+			if (!session.authenticated) {
+				lastHydratedAuthContextKey = nextAuthContextKey;
+				applyResolvedAccessState(createDeniedCanvasDocumentAccessState("login-required"));
+				return;
+			}
+			if (authContextChanged) {
+				applyResolvedAccessState(createDeniedCanvasDocumentAccessState("loading"));
+			}
+			const resolvedBoardContext = await resolveBoardLinkContextFromPendingBoardIdIfNeeded();
 			if (session.authenticated && !hasExternalOwnerContext() && activePersistenceContext.ownerUserId) {
 				activePersistenceContext = {
 					workspaceId: activePersistenceContext.workspaceId,
 					ownerUserId: null,
 				};
 			}
-			if (!session.authenticated && hasExternalOwnerContext()) {
-				lastHydratedAuthContextKey = getAuthContextKey(session);
-				applyResolvedAccessState(createSharedLinkUnauthenticatedAccessState());
-				return;
-			}
-			const nextAuthContextKey = getAuthContextKey(session);
 			const shouldHydrate =
 				forceHydrate ||
 				resolvedBoardContext ||
-				lastHydratedAuthContextKey === null ||
-				nextAuthContextKey !== lastHydratedAuthContextKey;
+				authContextChanged;
 
 			lastHydratedAuthContextKey = nextAuthContextKey;
 			if (shouldHydrate) {
 				await hydrateCanvasFromPersistence();
 			}
 		} catch (error) {
-			const shouldHydrate =
-				forceHydrate ||
-				lastHydratedAuthContextKey !== SESSION_UNAVAILABLE_CONTEXT_KEY;
 			lastHydratedAuthContextKey = SESSION_UNAVAILABLE_CONTEXT_KEY;
-			if (shouldHydrate) {
-				await hydrateCanvasFromPersistence();
-			}
+			applyResolvedAccessState(createDeniedCanvasDocumentAccessState("load-failed"));
 			console.error("Failed to refresh notes auth context.", error);
 		} finally {
 			isRefreshingAuthContext = false;
@@ -4218,6 +4245,18 @@ export function initCanvas(): void {
 		isHydratingPersistenceDocument = true;
 		try {
 			let persistedDocument = await persistenceAdapter.loadDocument();
+			if (!permissionsController.canReadDocument()) {
+				returnToOwnHomeAfterHydration = false;
+				renderBoard();
+				return;
+			}
+			if (!persistedDocument) {
+				const rootBoard = createBoard("Home");
+				persistedDocument = createCanvasDocumentSnapshot({
+					rootBoard,
+					boardPathIds: [rootBoard.id],
+				});
+			}
 			if (returnToOwnHomeAfterHydration) {
 				const rootBoard = persistedDocument?.rootBoard ?? createBoard("Home");
 				persistedDocument = createCanvasDocumentSnapshot({
@@ -4226,10 +4265,6 @@ export function initCanvas(): void {
 					metadata: persistedDocument?.metadata,
 					camera: persistedDocument?.camera,
 				});
-			}
-			if (!persistedDocument) {
-				scheduleBoardIdFromUrlApply();
-				return;
 			}
 			const sanitizedPersistedDocument =
 				sanitizeDocumentForPermissions(persistedDocument);
@@ -4265,7 +4300,7 @@ export function initCanvas(): void {
 
 	function getAuthContextKey(session: CanvasCloudSession): string {
 		if (!session.authenticated) {
-			return "guest";
+			return "signed-out";
 		}
 
 		const userId = session.userId;

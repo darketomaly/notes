@@ -64,7 +64,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - `src/scripts/canvas/tab-sync.ts`
   - Multi-tab sync coordinator (BroadcastChannel + storage-event fallback) that propagates local document snapshots and applies fresher remote snapshots with self/duplicate guards.
 - `src/scripts/canvas/state.ts`
-  - Canonical canvas state boundary for board-path navigation, history transaction plumbing (including explicit history clearing on document-scope changes), and document snapshot/apply hooks, including metadata timestamp updates on local state changes.
+  - Canonical canvas state boundary for board-path navigation and per-board camera memory, history transaction plumbing (including explicit history clearing on document-scope changes), and document snapshot/apply hooks, including metadata timestamp updates on local state changes.
 - `src/scripts/canvas/url-state.ts`
   - Canvas URL-state controller for board deep-link parsing/sync (`?board=<id>` with hash fallback), title query sync (`?title=<board-or-group-title>`), canonical public share-link shaping (`board` + `title` only), iframe parent message bridging (`notes-canvas-url-sync.v1`), and embed host board/title sync updates.
 - `src/lib/notes-seo.ts`
@@ -104,6 +104,8 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Zoom snaps back to exactly 100% when near 1.0.
 - Connections layer and items layer are transformed together by camera state.
 - Camera/item-layer transforms use 2D translate+scale (no forced 3D compositor promotion) to keep zoomed content from sticking in low-quality raster states.
+- Each board, including Home, remembers its own pan position and zoom while its document is open. First visits start at the origin at 100%; group, breadcrumb, Home, deep-link, and undo/redo navigation restore the destination board's latest view and cancel outgoing pan animations.
+- Per-board camera memory is page-local, is retained across same-document snapshot updates, and is cleared when the root board, owner, or workspace changes. Persisted documents retain the existing single active-board camera shape; no document schema change is required.
 
 ### Boards + items
 

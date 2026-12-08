@@ -65,6 +65,7 @@ export function createCanvasStateController({
 	onDidChange,
 }: CreateCanvasStateControllerOptions): CanvasStateController {
 	const boardStack: Board[] = [initialRootBoard];
+	const boardCameras = new Map<string, CanvasDocumentCamera>();
 	let documentMetadata = normalizeCanvasDocumentMetadata(
 		initialDocumentMetadata ?? createDefaultCanvasDocumentMetadata(),
 	);
@@ -78,6 +79,19 @@ export function createCanvasStateController({
 	});
 
 	const currentBoard = (): Board => boardStack[boardStack.length - 1];
+
+	const rememberCurrentBoardCamera = (): void => {
+		const camera = getCameraState?.();
+		if (camera) {
+			boardCameras.set(currentBoard().id, { ...camera });
+		}
+	};
+
+	const restoreCurrentBoardCamera = (
+		camera = boardCameras.get(currentBoard().id) ?? { x: 0, y: 0, zoom: 1 },
+	): void => {
+		setCameraState?.({ ...camera });
+	};
 
 	const applyHistorySnapshot = (snapshot: CanvasHistorySnapshot): void => {
 		const restoredBoardStack = resolveBoardPathByIds(
@@ -140,12 +154,16 @@ export function createCanvasStateController({
 			if (index === boardStack.length - 1) {
 				return false;
 			}
+			rememberCurrentBoardCamera();
 			boardStack.splice(index + 1);
+			restoreCurrentBoardCamera();
 			emitChange("navigation", { touchUpdatedAt: true });
 			return true;
 		},
 		openChildBoard: (board) => {
+			rememberCurrentBoardCamera();
 			boardStack.push(board);
+			restoreCurrentBoardCamera();
 			emitChange("navigation", { touchUpdatedAt: true });
 		},
 		beginHistoryTransaction: () => historyController.beginTransaction(),
@@ -170,7 +188,9 @@ export function createCanvasStateController({
 			if (!snapshot) {
 				return false;
 			}
+			rememberCurrentBoardCamera();
 			applyHistorySnapshot(snapshot);
+			restoreCurrentBoardCamera();
 			emitChange("history-undo", { touchUpdatedAt: true });
 			return true;
 		},
@@ -179,7 +199,9 @@ export function createCanvasStateController({
 			if (!snapshot) {
 				return false;
 			}
+			rememberCurrentBoardCamera();
 			applyHistorySnapshot(snapshot);
+			restoreCurrentBoardCamera();
 			emitChange("history-redo", { touchUpdatedAt: true });
 			return true;
 		},
@@ -187,14 +209,21 @@ export function createCanvasStateController({
 		clearHistory: () => historyController.clear(),
 		applyDocumentSnapshot: (document) => {
 			const normalizedDocument = normalizeCanvasDocument(document);
+			const isSameDocument =
+				normalizedDocument.rootBoard.id === boardStack[0].id &&
+				normalizedDocument.metadata.ownerId === documentMetadata.ownerId &&
+				normalizedDocument.metadata.workspaceId === documentMetadata.workspaceId;
+			if (isSameDocument) {
+				rememberCurrentBoardCamera();
+			} else {
+				boardCameras.clear();
+			}
 			applyHistorySnapshot({
 				rootBoard: normalizedDocument.rootBoard,
 				boardPathIds: normalizedDocument.boardPathIds,
 				selectedItemIds: normalizedDocument.selectedItemIds,
 			});
-			if (normalizedDocument.camera) {
-				setCameraState?.(normalizedDocument.camera);
-			}
+			restoreCurrentBoardCamera(normalizedDocument.camera);
 			documentMetadata = normalizedDocument.metadata;
 			emitChange("document-apply");
 		},

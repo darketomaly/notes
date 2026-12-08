@@ -1,7 +1,53 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_CANVAS_DOCUMENT_UPDATED_AT } from "./document";
-import { type Board } from "./model";
+import {
+	DEFAULT_CANVAS_DOCUMENT_UPDATED_AT,
+	type CanvasDocumentCamera,
+} from "./document";
+import { createBoard, type Board } from "./model";
 import { createCanvasStateController } from "./state";
+
+function createCameraNavigationFixture() {
+	const root = createBoard("Home");
+	const addGroup = (parent: Board, title: string): Board => {
+		const board = createBoard(title);
+		parent.items.push({
+			id: `group-${board.id}`,
+			type: "group",
+			x: 100,
+			y: 100,
+			title,
+			board,
+		});
+		return board;
+	};
+	const child = addGroup(root, "Child");
+	const nested = addGroup(child, "Nested");
+	const sibling = addGroup(root, "Sibling");
+	let camera: CanvasDocumentCamera = { x: 0, y: 0, zoom: 1 };
+	const emittedCameras: Array<CanvasDocumentCamera | undefined> = [];
+	const state = createCanvasStateController({
+		initialRootBoard: root,
+		selectedItemIds: new Set<string>(),
+		getCameraState: () => camera,
+		setCameraState: (nextCamera) => {
+			camera = nextCamera;
+		},
+		onDidChange: (change) => {
+			emittedCameras.push(change.document.camera);
+		},
+	});
+	return {
+		state,
+		child,
+		nested,
+		sibling,
+		emittedCameras,
+		getCamera: () => camera,
+		setCamera: (nextCamera: CanvasDocumentCamera) => {
+			camera = nextCamera;
+		},
+	};
+}
 
 describe("createCanvasStateController", () => {
 	it("emits a document-mutation change for direct content edits", () => {
@@ -83,6 +129,113 @@ describe("createCanvasStateController", () => {
 		expect(changes[1].updatedAt).not.toBe(DEFAULT_CANVAS_DOCUMENT_UPDATED_AT);
 		expect(state.getBoardStack().map((board) => board.id)).toEqual(["board-root"]);
 	});
+
+	it("keeps independent views for Home, sibling groups, and nested groups", () => {
+		const { state, child, nested, sibling, getCamera, setCamera, emittedCameras } =
+			createCameraNavigationFixture();
+		const homeView = { x: -120, y: -340, zoom: 0.8 };
+		const childView = { x: 90, y: -610, zoom: 1.5 };
+		const nestedView = { x: -480, y: 25, zoom: 2 };
+		const siblingView = { x: 210, y: -75, zoom: 1 };
+
+		setCamera(homeView);
+		state.openChildBoard(child);
+		expect(getCamera()).toEqual({ x: 0, y: 0, zoom: 1 });
+		expect(emittedCameras.at(-1)).toEqual(getCamera());
+		setCamera(childView);
+		state.openChildBoard(nested);
+		expect(getCamera()).toEqual({ x: 0, y: 0, zoom: 1 });
+		setCamera(nestedView);
+		state.navigateToPathIndex(0);
+		expect(getCamera()).toEqual(homeView);
+		expect(emittedCameras.at(-1)).toEqual(homeView);
+
+		state.openChildBoard(sibling);
+		expect(getCamera()).toEqual({ x: 0, y: 0, zoom: 1 });
+		setCamera(siblingView);
+		state.navigateToPathIndex(0);
+		state.openChildBoard(child);
+		expect(getCamera()).toEqual(childView);
+		state.openChildBoard(nested);
+		expect(getCamera()).toEqual(nestedView);
+		state.navigateToPathIndex(1);
+		expect(getCamera()).toEqual(childView);
+		state.navigateToPathIndex(0);
+		state.openChildBoard(sibling);
+		expect(getCamera()).toEqual(siblingView);
+	});
+
+	it("restores the latest board view rather than undoing camera movement with content", () => {
+		const { state, child, getCamera, setCamera } = createCameraNavigationFixture();
+		state.openChildBoard(child);
+		const childView = { x: -45, y: -500, zoom: 1.5 };
+		setCamera(childView);
+		const token = state.beginHistoryTransaction();
+		state.currentBoard().title = "Renamed";
+		state.commitHistoryTransaction(token);
+		state.navigateToPathIndex(0);
+		const homeView = { x: 120, y: -300, zoom: 0.75 };
+		setCamera(homeView);
+
+		expect(state.undoHistory()).toBe(true);
+		expect(state.currentBoard().id).toBe(child.id);
+		expect(getCamera()).toEqual(childView);
+		const newerChildView = { x: -180, y: -800, zoom: 2 };
+		setCamera(newerChildView);
+		state.navigateToPathIndex(0);
+		expect(getCamera()).toEqual(homeView);
+		expect(state.redoHistory()).toBe(true);
+		expect(state.currentBoard().id).toBe(child.id);
+		expect(getCamera()).toEqual(newerChildView);
+	});
+
+	it("retains other board views when applying an updated snapshot of the same document", () => {
+		const { state, child, getCamera, setCamera } = createCameraNavigationFixture();
+		const homeView = { x: -140, y: -230, zoom: 1 };
+		setCamera(homeView);
+		state.openChildBoard(child);
+		const snapshot = state.createDocumentSnapshot();
+		const loadedView = { x: 75, y: -900, zoom: 0.5 };
+		snapshot.camera = loadedView;
+
+		state.applyDocumentSnapshot(snapshot);
+		expect(getCamera()).toEqual(loadedView);
+		state.navigateToPathIndex(0);
+		expect(getCamera()).toEqual(homeView);
+		const restoredGroup = state.currentBoard().items.find(
+			(item) => item.type === "group" && item.board.id === child.id,
+		);
+		if (!restoredGroup || restoredGroup.type !== "group") {
+			throw new Error("The updated document must retain the child group.");
+		}
+		state.openChildBoard(restoredGroup.board);
+		expect(getCamera()).toEqual(loadedView);
+	});
+
+	it.each(["root", "owner", "workspace"] as const)(
+		"clears remembered board views when the document %s changes",
+		(scope) => {
+			const { state, child, getCamera, setCamera } = createCameraNavigationFixture();
+			setCamera({ x: -80, y: -400, zoom: 2 });
+			state.openChildBoard(child);
+			setCamera({ x: 250, y: -700, zoom: 0.5 });
+			const snapshot = state.createDocumentSnapshot();
+			snapshot.camera = undefined;
+			if (scope === "root") {
+				snapshot.rootBoard.id = "different-root";
+				snapshot.boardPathIds[0] = snapshot.rootBoard.id;
+			} else if (scope === "owner") {
+				snapshot.metadata.ownerId = "different-owner";
+			} else {
+				snapshot.metadata.workspaceId = "different-workspace";
+			}
+
+			state.applyDocumentSnapshot(snapshot);
+			expect(getCamera()).toEqual({ x: 0, y: 0, zoom: 1 });
+			state.navigateToPathIndex(0);
+			expect(getCamera()).toEqual({ x: 0, y: 0, zoom: 1 });
+		},
+	);
 
 	it("applies document snapshots through board path, selection, metadata, and camera", () => {
 		const selectedItemIds = new Set<string>(["legacy-selection"]);

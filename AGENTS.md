@@ -19,7 +19,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 ## Current architecture map
 
 - `src/components/Canvas.astro`
-  - Canvas shell and static UI elements (layers, toolbars, share header/invite + collaborator popovers, no-access empty state, context menu, scrollbars, persistence-source status HUD).
+  - Canvas shell and static UI elements (layers, persistent own-Home button + breadcrumbs toolbar, share header/invite + collaborator popovers, no-access empty state, context menu, scrollbars, persistence-source status HUD).
 - `src/scripts/canvas.ts`
   - Composition root: wires modules, board state, item rendering, top-level event plumbing, and startup auth-aware document hydration.
 - `src/scripts/canvas/model.ts`
@@ -37,7 +37,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - `src/scripts/canvas/item-actions.ts`
   - CRUD/duplicate/delete behavior for canvas items and dependent links.
 - `src/scripts/canvas/history.ts`
-  - Undo/redo history snapshots and board-path restoration helpers.
+  - Undo/redo history snapshots and board-path restoration helpers, including explicit clearing of undo/redo and pending transactions when leaving a document scope.
 - `src/scripts/canvas/document.ts`
   - Canonical versioned canvas document model + serialization/parsing normalization helpers for persistence boundaries, including collaboration metadata envelope (`ownerId`, `workspaceId`, `updatedAt`, optional ACL/shared-with list).
 - `src/scripts/canvas/sharing/contracts.ts`
@@ -52,7 +52,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
   - `contracts.ts`: typed realtime protocol session/event envelope parsers (`notes-realtime.v1`) for cursor/selection/caret/leave presence payload families.
   - `session-client.ts`: authenticated realtime session negotiation client for `GET /v1/notes/realtime/session` (foundation only; no live transport wiring yet).
 - `src/scripts/canvas/autosave.ts`
-  - Debounced autosave coordinator that consumes state-boundary change events and persists the newest snapshot with revision/timestamp race guards.
+  - Debounced autosave coordinator that consumes state-boundary change events and persists the newest snapshot with revision/timestamp race guards; explicit `flush()` drains pending/in-flight saves before persistence-scope switches and retains failed snapshots for retry.
 - `src/scripts/canvas/persistence.ts`
   - Persistence adapter contract (`loadDocument`/`saveDocument`) plus localStorage implementation that always round-trips through document parse/migration/normalization helpers, with in-memory fallback when localStorage access is blocked.
 - `src/scripts/canvas/cloud-persistence.ts`
@@ -64,7 +64,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - `src/scripts/canvas/tab-sync.ts`
   - Multi-tab sync coordinator (BroadcastChannel + storage-event fallback) that propagates local document snapshots and applies fresher remote snapshots with self/duplicate guards.
 - `src/scripts/canvas/state.ts`
-  - Canonical canvas state boundary for board-path navigation, history transaction plumbing, and document snapshot/apply hooks, including metadata timestamp updates on local state changes.
+  - Canonical canvas state boundary for board-path navigation, history transaction plumbing (including explicit history clearing on document-scope changes), and document snapshot/apply hooks, including metadata timestamp updates on local state changes.
 - `src/scripts/canvas/url-state.ts`
   - Canvas URL-state controller for board deep-link parsing/sync (`?board=<id>` with hash fallback), title query sync (`?title=<board-or-group-title>`), canonical public share-link shaping (`board` + `title` only), iframe parent message bridging (`notes-canvas-url-sync.v1`), and embed host board/title sync updates.
 - `src/lib/notes-seo.ts`
@@ -109,6 +109,9 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 
 - Root board with nested boards via **Group** items.
 - Breadcrumb navigation reflects board stack.
+- An always-visible house button sits to the left of the breadcrumbs, above the no-access overlay, with a **Go to your Home** tooltip/accessible name. It returns to the current user's own Home, not the shared document's root; breadcrumb links retain their existing within-document navigation.
+- Both Home controls reuse the same in-place navigation. Within the user's own document, Home uses live state (preserving unsaved edits and undo history). Leaving a shared scope finishes inline editing, flushes pending/in-flight saves to the original owner scope, and clears that scope's undo/redo history before hydrating the user's own notes. Save failures keep the user in the current scope and show an error.
+- During the Home scope transition, new edits are blocked; once the persistence context switches, outgoing autosave/tab-sync snapshots from the previously rendered document are suppressed until the user's own Home has loaded.
 - Canvas navigation now deep-links by board ID: the active board is mirrored to URL state (`?board=<id>`, with hash fallback support), and startup applies a requested board ID when present/readable.
 - Canvas URL state now also mirrors the active page title into `?title=<board-or-group-title>` so copied links can preserve group/home-aware preview titles.
 - Startup now resolves board-only links (`?board=<id>`) through the backend board-link resolver before hydration and applies the resolved owner/workspace scope internally.

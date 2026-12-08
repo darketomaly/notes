@@ -161,6 +161,7 @@ interface DomRefs {
 	duplicateSelectionAction: HTMLButtonElement;
 	deleteSelectionAction: HTMLButtonElement;
 	boardBreadcrumbs: HTMLElement;
+	homeAction: HTMLButtonElement;
 	noAccessState: HTMLElement;
 	noAccessTitle: HTMLElement;
 	noAccessDescription: HTMLElement;
@@ -232,6 +233,7 @@ export function initCanvas(): void {
 	const duplicateSelectionAction = document.getElementById("duplicate-selection-action");
 	const deleteSelectionAction = document.getElementById("delete-selection-action");
 	const boardBreadcrumbs = document.getElementById("board-breadcrumbs");
+	const homeAction = document.getElementById("canvas-home-action");
 	const noAccessState = document.getElementById("canvas-no-access-state");
 	const noAccessTitle = document.getElementById("canvas-no-access-title");
 	const noAccessDescription = document.getElementById("canvas-no-access-description");
@@ -285,6 +287,7 @@ export function initCanvas(): void {
 		!(duplicateSelectionAction instanceof HTMLButtonElement) ||
 		!(deleteSelectionAction instanceof HTMLButtonElement) ||
 		!(boardBreadcrumbs instanceof HTMLElement) ||
+		!(homeAction instanceof HTMLButtonElement) ||
 		!(noAccessState instanceof HTMLElement) ||
 		!(noAccessTitle instanceof HTMLElement) ||
 		!(noAccessDescription instanceof HTMLElement) ||
@@ -346,6 +349,7 @@ export function initCanvas(): void {
 		duplicateSelectionAction,
 		deleteSelectionAction,
 		boardBreadcrumbs,
+		homeAction,
 		noAccessState,
 		noAccessTitle,
 		noAccessDescription,
@@ -497,6 +501,9 @@ export function initCanvas(): void {
 			cameraControls.setState(camera);
 		},
 		onDidChange: (change) => {
+			if (returnToOwnHomeAfterHydration) {
+				return;
+			}
 			if (!isApplyingBoardIdFromUrl) {
 				syncCurrentBoardIdToUrl();
 			}
@@ -578,6 +585,7 @@ export function initCanvas(): void {
 	let queuedAuthContextRefresh = false;
 	let queuedAuthContextForceHydrate = false;
 	let returnToOwnHomeAfterHydration = false;
+	let isNavigatingToOwnHome = false;
 	let lastHydratedAuthContextKey: string | null = null;
 	let resolvedBoardLinkContextBoardId: string | null = null;
 	let resolvedBoardLinkContextBoardTitle: string | null = null;
@@ -1012,7 +1020,9 @@ export function initCanvas(): void {
 	}
 
 	function canEditCurrentBoard(): boolean {
-		return canEditBoardById(currentBoard().id);
+		return !isNavigatingToOwnHome &&
+			!returnToOwnHomeAfterHydration &&
+			canEditBoardById(currentBoard().id);
 	}
 
 	function resolveCloudScopeRootBoardId(): string | null {
@@ -1119,24 +1129,56 @@ export function initCanvas(): void {
 		return fallbackTitle;
 	}
 
-	function navigateToHomeFromNoAccessState(): void {
-		pendingBoardIdFromUrl = null;
-		activePersistenceContext = {
-			workspaceId: DEFAULT_SHARE_WORKSPACE_ID,
-			ownerUserId: null,
-		};
-		resolvedBoardLinkContextBoardId = null;
-		resolvedBoardLinkContextBoardTitle = null;
-		failedBoardLinkContextBoardId = null;
-		lastShareCollaboratorsScopeKey = null;
-		shareInviteControls.close();
-		shareCollaboratorPopoverControls?.close();
-		shareCollaboratorsController.clear();
-		returnToOwnHomeAfterHydration = true;
-		urlStateController.clearBoardShareContext();
-		void refreshAuthContextAndHydrate({ forceHydrate: true }).catch((error: unknown) => {
-			console.error("Failed to hydrate canvas document after resetting shared-link context.", error);
-		});
+	async function navigateToOwnHome(): Promise<void> {
+		if (isNavigatingToOwnHome) {
+			return;
+		}
+		dom.homeAction.disabled = true;
+		dom.noAccessHomeAction.disabled = true;
+		try {
+			textToolbarController.blurActiveEditor();
+			const activeElement = document.activeElement;
+			if (activeElement instanceof HTMLElement && dom.itemsLayer.contains(activeElement)) {
+				activeElement.blur();
+			}
+			isNavigatingToOwnHome = true;
+			const canStayInOwnDocument =
+				!returnToOwnHomeAfterHydration &&
+				hasCompletedInitialPersistenceHydration &&
+				!hasExternalOwnerContext() &&
+				permissionsController.canReadDocument();
+			if (!canStayInOwnDocument) {
+				await autosaveController?.flush();
+			}
+			pendingBoardIdFromUrl = null;
+			resolvedBoardLinkContextBoardId = null;
+			resolvedBoardLinkContextBoardTitle = null;
+			failedBoardLinkContextBoardId = null;
+			urlStateController.clearBoardShareContext();
+			if (canStayInOwnDocument) {
+				if (canvasState.navigateToPathIndex(0)) {
+					renderBoard();
+				}
+				syncCurrentBoardIdToUrl();
+				return;
+			}
+			canvasState.clearHistory();
+			activePersistenceContext = {
+				workspaceId: DEFAULT_SHARE_WORKSPACE_ID,
+				ownerUserId: null,
+			};
+			lastShareCollaboratorsScopeKey = null;
+			shareInviteControls.close();
+			shareCollaboratorPopoverControls?.close();
+			shareCollaboratorsController.clear();
+			returnToOwnHomeAfterHydration = true;
+			await refreshAuthContextAndHydrate({ forceHydrate: true });
+		} finally {
+			isNavigatingToOwnHome = false;
+			dom.homeAction.disabled = false;
+			dom.noAccessHomeAction.disabled = false;
+			syncShareUiAccessState();
+		}
 	}
 
 	function getCurrentShareCollaboratorsScopeKey(): string | null {
@@ -3130,7 +3172,7 @@ export function initCanvas(): void {
 		if (item.type === "note") {
 			noteElements.set(item.id, element);
 		}
-		if (canEditCurrentBoard()) {
+		if (canEditBoardById(currentBoard().id)) {
 			makeDraggable(element, item);
 			if (item.type === "note") {
 				makeResizableNote(element, item);
@@ -3984,9 +4026,18 @@ export function initCanvas(): void {
 		}
 		closeContextMenu();
 	});
-	dom.noAccessHomeAction.addEventListener("click", () => {
-		navigateToHomeFromNoAccessState();
-	});
+	for (const homeAction of [dom.homeAction, dom.noAccessHomeAction]) {
+		homeAction.addEventListener("click", () => {
+			void navigateToOwnHome().catch((error: unknown) => {
+				console.error("Failed to open your Home.", error);
+				statusPillController.show({
+					message: "Could not open your Home. Please try again.",
+					tone: "error",
+					icon: "cross",
+				});
+			});
+		});
+	}
 
 	function isActiveEditableTarget(target: EventTarget | null): boolean {
 		return (
@@ -4197,6 +4248,7 @@ export function initCanvas(): void {
 			if (returnToOwnHomeAfterHydration) {
 				returnToOwnHomeAfterHydration = false;
 				syncCurrentBoardIdToUrl();
+				syncShareUiAccessState();
 			}
 			scheduleBoardIdFromUrlApply();
 		} finally {

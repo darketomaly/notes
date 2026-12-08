@@ -34,6 +34,7 @@ export interface CanvasHistoryController {
 	redo: () => CanvasHistorySnapshot | null;
 	canUndo: () => boolean;
 	canRedo: () => boolean;
+	clear: () => void;
 }
 
 const DEFAULT_MAX_HISTORY_ENTRIES = 200;
@@ -124,6 +125,11 @@ export function createCanvasHistoryController({
 		redo,
 		canUndo: () => undoStack.length > 0,
 		canRedo: () => redoStack.length > 0,
+		clear: () => {
+			undoStack.length = 0;
+			redoStack.length = 0;
+			pendingTransactions.clear();
+		},
 	};
 }
 

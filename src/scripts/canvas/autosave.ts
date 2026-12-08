@@ -4,6 +4,7 @@ import type { CanvasStateChange } from "./state";
 
 export interface CanvasAutosaveController {
 	enqueueChange: (change: CanvasStateChange) => void;
+	flush: () => Promise<void>;
 }
 
 export interface CreateCanvasAutosaveControllerOptions {
@@ -27,7 +28,7 @@ export function createCanvasAutosaveController({
 	let queuedChange: CanvasStateChange | null = null;
 	let queuedMarker: SaveMarker | null = null;
 	let debounceHandle: ReturnType<typeof setTimeout> | null = null;
-	let isSaving = false;
+	let activeSave: Promise<void> | null = null;
 	let lastSavedMarker: SaveMarker | null = null;
 
 	const enqueueChange = (change: CanvasStateChange): void => {
@@ -43,40 +44,50 @@ export function createCanvasAutosaveController({
 
 		debounceHandle = setTimeout(() => {
 			debounceHandle = null;
-			void persistQueuedChange();
+			void flush().catch((error: unknown) => {
+				onSaveError?.(error);
+			});
 		}, debounceMs);
 	};
 
-	const persistQueuedChange = async (): Promise<void> => {
-		if (isSaving || !queuedChange || !queuedMarker) {
-			return;
-		}
+	const persistQueuedChanges = async (): Promise<void> => {
+		while (queuedChange && queuedMarker) {
+			const changeToSave = queuedChange;
+			const markerToSave = queuedMarker;
+			queuedChange = null;
+			queuedMarker = null;
 
-		const changeToSave = queuedChange;
-		const markerToSave = queuedMarker;
-		queuedChange = null;
-		queuedMarker = null;
+			if (lastSavedMarker && compareSaveMarkers(markerToSave, lastSavedMarker) <= 0) {
+				continue;
+			}
 
-		if (lastSavedMarker && compareSaveMarkers(markerToSave, lastSavedMarker) <= 0) {
-			return;
-		}
-
-		isSaving = true;
-		try {
-			await persistenceAdapter.saveDocument(changeToSave.document);
+			try {
+				await persistenceAdapter.saveDocument(changeToSave.document);
+			} catch (error) {
+				if (!queuedMarker || compareSaveMarkers(markerToSave, queuedMarker) > 0) {
+					queuedChange = changeToSave;
+					queuedMarker = markerToSave;
+				}
+				throw error;
+			}
 			lastSavedMarker = markerToSave;
-		} catch (error) {
-			onSaveError?.(error);
-		} finally {
-			isSaving = false;
-		}
-
-		if (queuedChange && queuedMarker && compareSaveMarkers(queuedMarker, markerToSave) > 0) {
-			void persistQueuedChange();
 		}
 	};
 
-	return { enqueueChange };
+	const flush = (): Promise<void> => {
+		if (debounceHandle !== null) {
+			clearTimeout(debounceHandle);
+			debounceHandle = null;
+		}
+		if (!activeSave) {
+			activeSave = Promise.resolve().then(persistQueuedChanges).finally(() => {
+				activeSave = null;
+			});
+		}
+		return activeSave;
+	};
+
+	return { enqueueChange, flush };
 }
 
 function createSaveMarker(revision: number, document: CanvasDocumentV1): SaveMarker {

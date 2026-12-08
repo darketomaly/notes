@@ -50,6 +50,7 @@ export interface CanvasStateController {
 	cancelHistoryTransaction: (token: number | null) => void;
 	undoHistory: () => boolean;
 	redoHistory: () => boolean;
+	clearHistory: () => void;
 	createDocumentSnapshot: () => CanvasDocumentV1;
 	applyDocumentSnapshot: (document: CanvasDocumentV1) => void;
 	notifyDocumentMutation: () => void;
@@ -183,6 +184,7 @@ export function createCanvasStateController({
 			return true;
 		},
 		createDocumentSnapshot,
+		clearHistory: () => historyController.clear(),
 		applyDocumentSnapshot: (document) => {
 			const normalizedDocument = normalizeCanvasDocument(document);
 			applyHistorySnapshot({

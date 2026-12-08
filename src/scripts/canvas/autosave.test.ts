@@ -92,6 +92,84 @@ describe("createCanvasAutosaveController", () => {
 
 		expect(savedTimestamps).toEqual(["2026-01-01T00:00:01.000Z"]);
 	});
+
+	it("flushes debounced changes immediately without saving them again later", async () => {
+		vi.useFakeTimers();
+		const saveDocument = vi.fn(async () => {});
+		const controller = createCanvasAutosaveController({
+			persistenceAdapter: createPersistenceAdapter({ saveDocument }),
+			debounceMs: 200,
+		});
+		controller.enqueueChange(createStateChange(1, "2026-01-01T00:00:00.000Z"));
+
+		await controller.flush();
+		expect(saveDocument).toHaveBeenCalledOnce();
+		await vi.advanceTimersByTimeAsync(200);
+		await controller.flush();
+		expect(saveDocument).toHaveBeenCalledOnce();
+	});
+
+	it("flush waits for an in-flight save and drains newer queued edits before resolving", async () => {
+		vi.useFakeTimers();
+		let releaseSave = () => {};
+		const blockedSave = new Promise<void>((resolve) => { releaseSave = resolve; });
+		const revisions: string[] = [];
+		const controller = createCanvasAutosaveController({
+			persistenceAdapter: createPersistenceAdapter({
+				saveDocument: async (document) => {
+					revisions.push(document.rootBoard.title);
+					if (revisions.length === 1) {
+						await blockedSave;
+					}
+				},
+			}),
+			debounceMs: 100,
+		});
+		controller.enqueueChange(createStateChange(1, "2026-01-01T00:00:00.000Z"));
+		await vi.advanceTimersByTimeAsync(100);
+		controller.enqueueChange(createStateChange(2, "2026-01-01T00:00:01.000Z"));
+		let flushed = false;
+		const flushing = controller.flush().then(() => { flushed = true; });
+		await Promise.resolve();
+		expect(flushed).toBe(false);
+
+		releaseSave();
+		await flushing;
+		expect(revisions).toEqual(["1", "2"]);
+	});
+
+	it("rejects a failed flush and retains the unsaved change for retry", async () => {
+		const failure = new Error("Storage unavailable.");
+		const saveDocument = vi.fn()
+			.mockRejectedValueOnce(failure)
+			.mockResolvedValue(undefined);
+		const controller = createCanvasAutosaveController({
+			persistenceAdapter: createPersistenceAdapter({ saveDocument }),
+		});
+		controller.enqueueChange(createStateChange(1, "2026-01-01T00:00:00.000Z"));
+
+		await expect(controller.flush()).rejects.toBe(failure);
+		await controller.flush();
+		expect(saveDocument).toHaveBeenCalledTimes(2);
+		expect(saveDocument.mock.calls[0]).toEqual(saveDocument.mock.calls[1]);
+	});
+
+	it("reports background save failures through the existing error callback", async () => {
+		vi.useFakeTimers();
+		const failure = new Error("Storage unavailable.");
+		const onSaveError = vi.fn();
+		const controller = createCanvasAutosaveController({
+			persistenceAdapter: createPersistenceAdapter({
+				saveDocument: async () => { throw failure; },
+			}),
+			debounceMs: 100,
+			onSaveError,
+		});
+		controller.enqueueChange(createStateChange(1, "2026-01-01T00:00:00.000Z"));
+
+		await vi.advanceTimersByTimeAsync(100);
+		expect(onSaveError).toHaveBeenCalledExactlyOnceWith(failure);
+	});
 });
 
 function createPersistenceAdapter({

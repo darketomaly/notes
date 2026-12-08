@@ -202,4 +202,23 @@ describe("createCanvasStateController", () => {
 		expect(committed).toBe(true);
 		expect(changes).toEqual(["transaction-commit"]);
 	});
+
+	it("clears undo, redo, and pending transactions when leaving a document scope", () => {
+		const state = createCanvasStateController({ selectedItemIds: new Set<string>() });
+		for (const title of ["First", "Second"]) {
+			const token = state.beginHistoryTransaction();
+			state.currentBoard().title = title;
+			state.commitHistoryTransaction(token);
+		}
+		expect(state.undoHistory()).toBe(true);
+		const pending = state.beginHistoryTransaction();
+		state.currentBoard().title = "Pending";
+
+		state.clearHistory();
+
+		expect(state.undoHistory()).toBe(false);
+		expect(state.redoHistory()).toBe(false);
+		expect(state.commitHistoryTransaction(pending)).toBe(false);
+		expect(state.currentBoard().title).toBe("Pending");
+	});
 });

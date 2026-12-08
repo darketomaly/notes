@@ -1146,12 +1146,12 @@ export function initCanvas(): void {
 			shareCollaboratorPopoverControls?.close();
 			shareCollaboratorsController.clear();
 			const didNavigateToHomeUrl = clearBoardShareContextFromUrl(boardIdToClear, true);
-			if (didNavigateToHomeUrl) {
-				return;
-			}
 			void refreshAuthContextAndHydrate({ forceHydrate: true }).catch((error: unknown) => {
 				console.error("Failed to hydrate canvas document after resetting shared-link context.", error);
 			});
+			if (didNavigateToHomeUrl) {
+				return;
+			}
 			return;
 		}
 
@@ -1386,6 +1386,10 @@ export function initCanvas(): void {
 			const resolvedBoardLink = await boardLinkResolverClient.resolveBoardLink({
 				boardId: requestedBoardId,
 			});
+			const currentRequestedBoardId = pendingBoardIdFromUrl?.trim() ?? "";
+			if (currentRequestedBoardId !== requestedBoardId) {
+				return false;
+			}
 			resolvedBoardLinkContextBoardId = requestedBoardId;
 			resolvedBoardLinkContextBoardTitle = resolvedBoardLink.boardTitle;
 			failedBoardLinkContextBoardId = null;
@@ -1412,6 +1416,10 @@ export function initCanvas(): void {
 			shareCollaboratorsController.clear();
 			return true;
 		} catch (error) {
+			const currentRequestedBoardId = pendingBoardIdFromUrl?.trim() ?? "";
+			if (currentRequestedBoardId !== requestedBoardId) {
+				return false;
+			}
 			resolvedBoardLinkContextBoardTitle = null;
 			if (
 				error instanceof NotesBoardLinkResolverRequestError &&

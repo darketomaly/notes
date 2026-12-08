@@ -113,6 +113,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Canvas URL state now also mirrors the active page title into `?title=<board-or-group-title>` so copied links can preserve group/home-aware preview titles.
 - Startup now resolves board-only links (`?board=<id>`) through the backend board-link resolver before hydration and applies the resolved owner/workspace scope internally.
 - Shared board links now keep the pasted board/title URL stable while scoped hydration/no-access resolution runs, so auth transitions can continue from the same link.
+- In-flight board-link resolver responses are ignored if the requested board ID changes/clears before the response returns, preventing stale scoped context from re-applying after users leave a shared-link URL.
 - Embedded mode now emits/consumes `postMessage` URL-sync events (`notes-canvas-url-sync.v1`) so host pages (for example `darketomaly.com/tools/note`) can mirror and drive board deep-links.
 - Embedded mode now publishes current canvas page titles to the same URL-sync channel so host pages can mirror group-aware bookmark titles.
 - URL sync now mirrors board/title only; owner/workspace scope is resolved server-side from board links instead of being propagated in URL-sync payloads.
@@ -128,7 +129,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Scoped access enforcement now blocks client-side mutations (create/edit/resize/drag/delete/duplicate/paste/connect, undo/redo, and rename) when the active board is not editable for the resolved access context.
 - Fully unreadable scopes now render a centered no-access empty state instead of exposing stale local fallback content.
 - When a shared board link resolves, the no-access empty state title now targets that board by name (for example, **No access to "Company"**) instead of only generic copy.
-- The no-access empty state now includes a **Go to Home** action that returns users to their own home context and clears shared-link URL context (`board`/`title` in query/hash, direct hash board tokens, and legacy owner/workspace params) for both authenticated and guest sessions, navigating to the cleaned URL when needed before rehydration.
+- The no-access empty state now includes a **Go to Home** action that returns users to their own home context and clears shared-link URL context (`board`/`title` in query/hash, direct hash board tokens, and legacy owner/workspace params) for both authenticated and guest sessions, navigating to the cleaned URL when needed while still forcing an immediate re-hydration fallback in the current page lifecycle.
 - Pressing Enter on an empty note is allowed; intentional blank lines persist after blur, while untouched single-line empty markup is normalized back to empty.
 - Groups and organizers support inline title renaming.
 - Note rich-text edits and group/organizer title renames mark document mutations on blur so autosave persists those content-only changes even without history transactions.

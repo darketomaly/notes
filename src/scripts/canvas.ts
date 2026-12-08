@@ -1127,24 +1127,19 @@ export function initCanvas(): void {
 			boardIdToClear,
 			true,
 		);
-		const hasCustomContext =
-			hasExternalOwnerContext() ||
-			activePersistenceContext.workspaceId !== DEFAULT_SHARE_WORKSPACE_ID ||
-			hasPendingSharedBoardId ||
-			hasShareContextInUrl;
-		if (hasCustomContext) {
-			pendingBoardIdFromUrl = null;
-			activePersistenceContext = {
-				workspaceId: DEFAULT_SHARE_WORKSPACE_ID,
-				ownerUserId: null,
-			};
-			resolvedBoardLinkContextBoardId = null;
-			resolvedBoardLinkContextBoardTitle = null;
-			failedBoardLinkContextBoardId = null;
-			lastShareCollaboratorsScopeKey = null;
-			shareInviteControls.close();
-			shareCollaboratorPopoverControls?.close();
-			shareCollaboratorsController.clear();
+		pendingBoardIdFromUrl = null;
+		activePersistenceContext = {
+			workspaceId: DEFAULT_SHARE_WORKSPACE_ID,
+			ownerUserId: null,
+		};
+		resolvedBoardLinkContextBoardId = null;
+		resolvedBoardLinkContextBoardTitle = null;
+		failedBoardLinkContextBoardId = null;
+		lastShareCollaboratorsScopeKey = null;
+		shareInviteControls.close();
+		shareCollaboratorPopoverControls?.close();
+		shareCollaboratorsController.clear();
+		if (hasShareContextInUrl) {
 			const didNavigateToHomeUrl = clearBoardShareContextFromUrl(boardIdToClear, true);
 			void refreshAuthContextAndHydrate({ forceHydrate: true }).catch((error: unknown) => {
 				console.error("Failed to hydrate canvas document after resetting shared-link context.", error);
@@ -1154,7 +1149,9 @@ export function initCanvas(): void {
 			}
 			return;
 		}
-
+		void refreshAuthContextAndHydrate({ forceHydrate: true }).catch((error: unknown) => {
+			console.error("Failed to hydrate canvas document after resetting shared-link context.", error);
+		});
 		if (canvasState.getBoardStack().length > 1) {
 			canvasState.navigateToPathIndex(0);
 			renderBoard();

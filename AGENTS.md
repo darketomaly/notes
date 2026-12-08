@@ -110,7 +110,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 ### Boards + items
 
 - Root board with nested boards via **Group** items.
-- Breadcrumb navigation reflects board stack.
+- Breadcrumb navigation reflects board stack. Breadcrumb links have no underline; hover/focus and drop-target glow feedback remain unchanged.
 - An always-visible house button sits to the left of the breadcrumbs, above the no-access overlay, with a **Go to your Home** tooltip/accessible name. It returns to the current user's own Home, not the shared document's root; breadcrumb links retain their existing within-document navigation.
 - Both Home controls reuse the same in-place navigation. Within the user's own document, Home uses live state (preserving unsaved edits and undo history). Leaving a shared scope finishes inline editing, flushes pending/in-flight saves to the original owner scope, and clears that scope's undo/redo history before hydrating the user's own notes. Save failures keep the user in the current scope and show an error.
 - During the Home scope transition, new edits are blocked; once the persistence context switches, outgoing autosave/tab-sync snapshots from the previously rendered document are suppressed until the user's own Home has loaded.

@@ -93,8 +93,7 @@
 	color: #e2e2e2;
 	background: transparent;
 	cursor: pointer;
-	text-decoration: underline;
-	text-underline-offset: 2px;
+	text-decoration: none;
 	transition:
 		color 140ms ease,
 		text-shadow 140ms ease;

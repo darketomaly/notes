@@ -11,6 +11,7 @@ import {
 	ORGANIZER_HEIGHT,
 	ORGANIZER_WIDTH,
 	SVG_NS,
+	createBoard,
 	createId,
 	getItemFallbackSize,
 	type Board,
@@ -85,6 +86,7 @@ import {
 	type CanvasCloudSession,
 } from "./canvas/cloud-persistence";
 import {
+	createCanvasDocumentSnapshot,
 	serializeCanvasDocument,
 	type CanvasDocumentV1,
 } from "./canvas/document";
@@ -103,9 +105,8 @@ import {
 } from "./canvas/share-collaborators";
 import { createShareCollaboratorPopoverControls } from "./canvas/share-collaborator-popover-controls";
 import {
-	buildUrlWithoutBoardShareContext,
 	createCanvasUrlStateController,
-	hasBoardShareContextInUrl,
+	normalizeBoardId,
 } from "./canvas/url-state";
 import { createCanvasAccessStateUiController } from "./canvas/access-state-ui";
 import {
@@ -118,10 +119,6 @@ import {
 	NotesBoardLinkResolverRequestError,
 	createNotesBoardLinkResolverClient,
 } from "./canvas/sharing/board-link-resolver-client";
-import {
-	isDismissedBoardRequest,
-	normalizeBoardRequestId,
-} from "./canvas/no-access-home-guard";
 
 interface ConnectionDraft {
 	fixedItemId: string;
@@ -430,7 +427,6 @@ export function initCanvas(): void {
 		createFullCanvasDocumentAccessState("local"),
 	);
 	let pendingBoardIdFromUrl: string | null = null;
-	let dismissedNoAccessBoardId: string | null = null;
 	let isApplyingBoardIdFromUrl = false;
 	let isBoardIdFromUrlApplyScheduled = false;
 	const resolvePersistenceContext = (
@@ -447,19 +443,15 @@ export function initCanvas(): void {
 	};
 	const urlStateController = createCanvasUrlStateController({
 		onExternalBoardRequest: (boardId) => {
-			const normalizedBoardId = normalizeBoardRequestId(boardId);
+			const normalizedBoardId = normalizeBoardId(boardId);
 			if (!normalizedBoardId) {
 				return;
 			}
-			if (isDismissedBoardRequest(normalizedBoardId, dismissedNoAccessBoardId)) {
-				return;
-			}
-			dismissedNoAccessBoardId = null;
 			pendingBoardIdFromUrl = normalizedBoardId;
 			scheduleBoardIdFromUrlApply();
 		},
 	});
-	pendingBoardIdFromUrl = normalizeBoardRequestId(urlStateController.getInitialBoardId());
+	pendingBoardIdFromUrl = urlStateController.getInitialBoardId();
 	let activePersistenceContext = resolvePersistenceContext(
 		{ workspaceId: DEFAULT_SHARE_WORKSPACE_ID, ownerUserId: null },
 	);
@@ -584,6 +576,8 @@ export function initCanvas(): void {
 	let hasCompletedInitialPersistenceHydration = false;
 	let isRefreshingAuthContext = false;
 	let queuedAuthContextRefresh = false;
+	let queuedAuthContextForceHydrate = false;
+	let returnToOwnHomeAfterHydration = false;
 	let lastHydratedAuthContextKey: string | null = null;
 	let resolvedBoardLinkContextBoardId: string | null = null;
 	let resolvedBoardLinkContextBoardTitle: string | null = null;
@@ -1112,7 +1106,7 @@ export function initCanvas(): void {
 	}
 
 	function resolveNoAccessBoardTitle(fallbackTitle: string): string {
-		const pendingBoardId = normalizeBoardRequestId(pendingBoardIdFromUrl) ?? "";
+		const pendingBoardId = normalizeBoardId(pendingBoardIdFromUrl) ?? "";
 		if (
 			pendingBoardId.length > 0 &&
 			pendingBoardId === resolvedBoardLinkContextBoardId
@@ -1126,21 +1120,6 @@ export function initCanvas(): void {
 	}
 
 	function navigateToHomeFromNoAccessState(): void {
-		const pendingBoardId = normalizeBoardRequestId(pendingBoardIdFromUrl) ?? "";
-		const hasPendingSharedBoardId = pendingBoardId.length > 0;
-		const boardIdToClear = hasPendingSharedBoardId
-			? pendingBoardId
-			: resolvedBoardLinkContextBoardId;
-		dismissedNoAccessBoardId = normalizeBoardRequestId(boardIdToClear);
-		const hasShareContextInUrl = hasBoardShareContextInUrl(
-			window.location.href,
-			"board",
-			"title",
-			"workspaceId",
-			"ownerUserId",
-			boardIdToClear,
-			true,
-		);
 		pendingBoardIdFromUrl = null;
 		activePersistenceContext = {
 			workspaceId: DEFAULT_SHARE_WORKSPACE_ID,
@@ -1153,43 +1132,11 @@ export function initCanvas(): void {
 		shareInviteControls.close();
 		shareCollaboratorPopoverControls?.close();
 		shareCollaboratorsController.clear();
-		if (hasShareContextInUrl) {
-			const didNavigateToHomeUrl = clearBoardShareContextFromUrl(boardIdToClear, true);
-			void refreshAuthContextAndHydrate({ forceHydrate: true }).catch((error: unknown) => {
-				console.error("Failed to hydrate canvas document after resetting shared-link context.", error);
-			});
-			if (didNavigateToHomeUrl) {
-				return;
-			}
-			return;
-		}
+		returnToOwnHomeAfterHydration = true;
+		urlStateController.clearBoardShareContext();
 		void refreshAuthContextAndHydrate({ forceHydrate: true }).catch((error: unknown) => {
 			console.error("Failed to hydrate canvas document after resetting shared-link context.", error);
 		});
-		if (canvasState.getBoardStack().length > 1) {
-			canvasState.navigateToPathIndex(0);
-			renderBoard();
-		}
-	}
-
-	function clearBoardShareContextFromUrl(
-		boardIdToClear: string | null = null,
-		clearDirectHashToken = false,
-	): boolean {
-		const nextUrl = buildUrlWithoutBoardShareContext(
-			window.location.href,
-			"board",
-			"title",
-			"workspaceId",
-			"ownerUserId",
-			boardIdToClear,
-			clearDirectHashToken,
-		);
-		if (nextUrl !== window.location.href) {
-			window.location.assign(nextUrl);
-			return true;
-		}
-		return false;
 	}
 
 	function getCurrentShareCollaboratorsScopeKey(): string | null {
@@ -1350,21 +1297,15 @@ export function initCanvas(): void {
 		if (isApplyingBoardIdFromUrl) {
 			return;
 		}
-		const boardId = normalizeBoardRequestId(pendingBoardIdFromUrl);
+		const boardId = normalizeBoardId(pendingBoardIdFromUrl);
 		if (!boardId) {
 			pendingBoardIdFromUrl = null;
 			return;
 		}
-		if (isDismissedBoardRequest(boardId, dismissedNoAccessBoardId)) {
-			pendingBoardIdFromUrl = null;
-			return;
-		}
-
 		isApplyingBoardIdFromUrl = true;
 		try {
 			const didNavigate = navigateToBoardId(boardId);
 			if (didNavigate) {
-				dismissedNoAccessBoardId = null;
 				pendingBoardIdFromUrl = null;
 				syncCurrentBoardIdToUrl();
 				renderBoard();
@@ -1381,12 +1322,8 @@ export function initCanvas(): void {
 			return false;
 		}
 
-		const requestedBoardId = normalizeBoardRequestId(pendingBoardIdFromUrl) ?? "";
+		const requestedBoardId = normalizeBoardId(pendingBoardIdFromUrl) ?? "";
 		if (requestedBoardId.length === 0) {
-			return false;
-		}
-		if (isDismissedBoardRequest(requestedBoardId, dismissedNoAccessBoardId)) {
-			pendingBoardIdFromUrl = null;
 			return false;
 		}
 		if (requestedBoardId !== resolvedBoardLinkContextBoardId) {
@@ -1407,11 +1344,7 @@ export function initCanvas(): void {
 			const resolvedBoardLink = await boardLinkResolverClient.resolveBoardLink({
 				boardId: requestedBoardId,
 			});
-			const currentRequestedBoardId = normalizeBoardRequestId(pendingBoardIdFromUrl) ?? "";
-			if (isDismissedBoardRequest(requestedBoardId, dismissedNoAccessBoardId)) {
-				pendingBoardIdFromUrl = null;
-				return false;
-			}
+			const currentRequestedBoardId = normalizeBoardId(pendingBoardIdFromUrl) ?? "";
 			if (currentRequestedBoardId !== requestedBoardId) {
 				return false;
 			}
@@ -1435,18 +1368,13 @@ export function initCanvas(): void {
 			if (didPersistenceContextChange) {
 				activePersistenceContext = nextPersistenceContext;
 			}
-			dismissedNoAccessBoardId = null;
 			lastShareCollaboratorsScopeKey = null;
 			shareInviteControls.close();
 			shareCollaboratorPopoverControls?.close();
 			shareCollaboratorsController.clear();
 			return true;
 		} catch (error) {
-			const currentRequestedBoardId = normalizeBoardRequestId(pendingBoardIdFromUrl) ?? "";
-			if (isDismissedBoardRequest(requestedBoardId, dismissedNoAccessBoardId)) {
-				pendingBoardIdFromUrl = null;
-				return false;
-			}
+			const currentRequestedBoardId = normalizeBoardId(pendingBoardIdFromUrl) ?? "";
 			if (currentRequestedBoardId !== requestedBoardId) {
 				return false;
 			}
@@ -1536,7 +1464,9 @@ export function initCanvas(): void {
 		}
 		closeContextMenu();
 		clearConnectionPreview();
-		renderBoard();
+		if (!returnToOwnHomeAfterHydration) {
+			renderBoard();
+		}
 	}
 
 	function sanitizeDocumentForPermissions(document: CanvasDocumentV1): CanvasDocumentV1 | null {
@@ -4149,9 +4079,9 @@ export function initCanvas(): void {
 		console.error("Failed to hydrate canvas document from persistence.", error);
 	});
 
-	function scheduleAuthContextRefresh(): void {
+	function scheduleAuthContextRefresh(forceHydrate = false): void {
 		queueMicrotask(() => {
-			void refreshAuthContextAndHydrate({ forceHydrate: false });
+			void refreshAuthContextAndHydrate({ forceHydrate });
 		});
 	}
 
@@ -4170,6 +4100,7 @@ export function initCanvas(): void {
 	}): Promise<void> {
 		if (isRefreshingAuthContext) {
 			queuedAuthContextRefresh = true;
+			queuedAuthContextForceHydrate ||= forceHydrate;
 			return;
 		}
 
@@ -4214,8 +4145,10 @@ export function initCanvas(): void {
 		} finally {
 			isRefreshingAuthContext = false;
 			if (queuedAuthContextRefresh) {
+				const forceQueuedHydration = queuedAuthContextForceHydrate;
 				queuedAuthContextRefresh = false;
-				scheduleAuthContextRefresh();
+				queuedAuthContextForceHydrate = false;
+				scheduleAuthContextRefresh(forceQueuedHydration);
 			}
 		}
 	}
@@ -4232,7 +4165,16 @@ export function initCanvas(): void {
 
 		isHydratingPersistenceDocument = true;
 		try {
-			const persistedDocument = await persistenceAdapter.loadDocument();
+			let persistedDocument = await persistenceAdapter.loadDocument();
+			if (returnToOwnHomeAfterHydration) {
+				const rootBoard = persistedDocument?.rootBoard ?? createBoard("Home");
+				persistedDocument = createCanvasDocumentSnapshot({
+					rootBoard,
+					boardPathIds: [rootBoard.id],
+					metadata: persistedDocument?.metadata,
+					camera: persistedDocument?.camera,
+				});
+			}
 			if (!persistedDocument) {
 				scheduleBoardIdFromUrlApply();
 				return;
@@ -4249,6 +4191,12 @@ export function initCanvas(): void {
 				serializeCanvasDocument(currentDocument)
 			) {
 				applyRemoteDocument(sanitizedPersistedDocument);
+			} else if (returnToOwnHomeAfterHydration) {
+				renderBoard();
+			}
+			if (returnToOwnHomeAfterHydration) {
+				returnToOwnHomeAfterHydration = false;
+				syncCurrentBoardIdToUrl();
 			}
 			scheduleBoardIdFromUrlApply();
 		} finally {

@@ -22,6 +22,7 @@ interface CreateCanvasUrlStateControllerOptions {
 
 interface CanvasUrlStateController {
 	getInitialBoardId: () => string | null;
+	clearBoardShareContext: () => void;
 	replaceBoardId: (boardId: string) => void;
 	publishPageTitle: (pageTitle: string) => void;
 	dispose: () => void;
@@ -190,6 +191,7 @@ export function createCanvasUrlStateController({
 	if (!windowRef) {
 		return {
 			getInitialBoardId: () => null,
+			clearBoardShareContext: () => {},
 			replaceBoardId: () => {},
 			publishPageTitle: () => {},
 			dispose: () => {},
@@ -242,6 +244,19 @@ export function createCanvasUrlStateController({
 	postToParent("ready", lastSyncedBoardId, normalizePageTitle(windowRef.document.title));
 	return {
 		getInitialBoardId,
+		clearBoardShareContext: () => {
+			const nextUrl = buildUrlWithoutBoardShareContext(
+				windowRef.location.href,
+				boardQueryParam,
+				titleQueryParam,
+				DEFAULT_WORKSPACE_QUERY_PARAM,
+				DEFAULT_OWNER_QUERY_PARAM,
+				null,
+				true,
+			);
+			windowRef.history.replaceState(windowRef.history.state, "", nextUrl);
+			lastSyncedBoardId = null;
+		},
 		replaceBoardId: (boardId) => {
 			const normalizedBoardId = normalizeBoardId(boardId);
 			if (!normalizedBoardId || normalizedBoardId === lastSyncedBoardId) {

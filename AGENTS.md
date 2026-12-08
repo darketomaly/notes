@@ -67,8 +67,6 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
   - Canonical canvas state boundary for board-path navigation, history transaction plumbing, and document snapshot/apply hooks, including metadata timestamp updates on local state changes.
 - `src/scripts/canvas/url-state.ts`
   - Canvas URL-state controller for board deep-link parsing/sync (`?board=<id>` with hash fallback), title query sync (`?title=<board-or-group-title>`), canonical public share-link shaping (`board` + `title` only), iframe parent message bridging (`notes-canvas-url-sync.v1`), and embed host board/title sync updates.
-- `src/scripts/canvas/no-access-home-guard.ts`
-  - Shared-link no-access Go Home guard helpers for board-id normalization and dismissed-board request matching so stale board re-requests can be ignored after leaving a denied shared board.
 - `src/lib/notes-seo.ts`
   - Server-rendered notes metadata resolver that derives page/social title from URL query (`title`) while preserving the fixed notes description copy.
 - `src/scripts/canvas/group-drop.ts`
@@ -131,8 +129,9 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Scoped access enforcement now blocks client-side mutations (create/edit/resize/drag/delete/duplicate/paste/connect, undo/redo, and rename) when the active board is not editable for the resolved access context.
 - Fully unreadable scopes now render a centered no-access empty state instead of exposing stale local fallback content.
 - When a shared board link resolves, the no-access empty state title now targets that board by name (for example, **No access to "Company"**) instead of only generic copy.
-- The no-access empty state now includes a **Go to Home** action that returns users to their own home context and clears shared-link URL context (`board`/`title` in query/hash, direct hash board tokens, and legacy owner/workspace params) for both authenticated and guest sessions, navigating to the cleaned URL when needed while still forcing an immediate re-hydration fallback in the current page lifecycle.
-- After using **Go to Home** from a denied shared board, stale re-requests for that same board ID are ignored in the active runtime so delayed embed/async board requests cannot immediately re-apply the same no-access screen.
+- The no-access empty state's **Go to Home** action clears shared-link context (`board`/`title` in query/hash, direct hash board tokens, and legacy owner/workspace params) in place, hydrates the user's own document, and opens its Home board (or a new empty Home when there is no document). Existing guest/cloud notes are preserved.
+- **Go to Home must not reload the iframe**: a reload's `ready` handshake can make the host replay the denied shared board before its URL is updated. The existing canvas instead publishes its own Home ID/title through normal URL sync after hydration; explicit later navigation back to a shared board remains allowed.
+- Forced Home hydration survives an already-running auth refresh; queued refreshes preserve the force-hydrate flag. Browser regressions in `tests/no-access-home.e2e.ts` cover the actual click, host handshake, authenticated/guest persistence, and delayed auth refresh rather than only URL helpers.
 - Pressing Enter on an empty note is allowed; intentional blank lines persist after blur, while untouched single-line empty markup is normalized back to empty.
 - Groups and organizers support inline title renaming.
 - Note rich-text edits and group/organizer title renames mark document mutations on blur so autosave persists those content-only changes even without history transactions.
@@ -279,6 +278,8 @@ At minimum, update:
 Do not leave `AGENTS.md` stale.
 
 ## Development
+
+- `npm run test` runs unit tests. `npm run test:e2e` builds and runs isolated Playwright browser regressions against a local server with mocked API responses (no real accounts/database); Windows uses installed Edge, and other platforms require `npx playwright install chromium`.
 
 When starting the dev server, use background mode:
 

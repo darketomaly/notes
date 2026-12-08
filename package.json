@@ -10,11 +10,14 @@
     "build": "astro build",
     "start": "node ./dist/server/entry.mjs",
     "test": "vitest run",
+    "test:e2e": "npm run build && playwright test",
     "preview": "astro preview",
     "bp": "npm run build && npm run preview",
     "astro": "astro"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^24.0.0",
     "vitest": "^3.2.4"
   },
   "dependencies": {

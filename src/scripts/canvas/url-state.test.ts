@@ -1,13 +1,18 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	buildUrlWithoutBoardShareContext,
 	buildPublicBoardShareUrl,
 	buildUrlWithBoardId,
 	buildUrlWithPageTitle,
 	hasBoardShareContextInUrl,
+	createCanvasUrlStateController,
 	normalizeBoardId,
 	parseBoardIdFromUrl,
 } from "./url-state";
+
+afterEach(() => {
+	vi.unstubAllGlobals();
+});
 
 describe("normalizeBoardId", () => {
 	it("normalizes non-empty board IDs", () => {
@@ -174,6 +179,59 @@ describe("hasBoardShareContextInUrl", () => {
 				"https://notes.darketomaly.com/?board=company&title=Company",
 			),
 		).toBe(true);
+	});
+
+	describe("canvas URL controller Home transition", () => {
+		function createWindow(href: string) {
+			const location = { href, assign: vi.fn() };
+			const parent = { postMessage: vi.fn() };
+			const replaceState = vi.fn((_state, _unused, url: string) => {
+				location.href = url;
+			});
+			vi.stubGlobal("window", {
+				location,
+				parent,
+				document: { title: "Notes | Home" },
+				history: { state: null, replaceState },
+				addEventListener: vi.fn(),
+				removeEventListener: vi.fn(),
+			});
+			return { location, parent, replaceState };
+		}
+
+		it("clears the shared URL without navigation or another ready handshake", () => {
+			const { location, parent, replaceState } = createWindow(
+				"https://notes.test/?board=company&title=Company&ownerUserId=42#board=company",
+			);
+			const controller = createCanvasUrlStateController();
+			controller.clearBoardShareContext();
+
+			expect(location.href).toBe("https://notes.test/");
+			expect(replaceState).toHaveBeenCalledOnce();
+			expect(location.assign).not.toHaveBeenCalled();
+			expect(parent.postMessage).toHaveBeenCalledOnce();
+
+			controller.replaceBoardId("guest-home");
+			expect(new URL(location.href).searchParams.get("board")).toBe("guest-home");
+			expect(parent.postMessage).toHaveBeenLastCalledWith({
+				namespace: "notes-canvas-url-sync.v1",
+				kind: "board-changed",
+				boardId: "guest-home",
+				pageTitle: "Notes | Home",
+			}, "*");
+			controller.dispose();
+		});
+
+		it("republishes Home even when its ID was synced before URL cleanup", () => {
+			const { location, parent } = createWindow("https://notes.test/?board=guest-home");
+			const controller = createCanvasUrlStateController();
+			controller.clearBoardShareContext();
+			controller.replaceBoardId("guest-home");
+
+			expect(new URL(location.href).searchParams.get("board")).toBe("guest-home");
+			expect(parent.postMessage).toHaveBeenCalledTimes(2);
+			controller.dispose();
+		});
 	});
 
 	it("detects board share context in hash query", () => {

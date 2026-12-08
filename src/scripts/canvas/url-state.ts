@@ -122,6 +122,7 @@ export function buildUrlWithoutBoardShareContext(
 	workspaceQueryParam = DEFAULT_WORKSPACE_QUERY_PARAM,
 	ownerQueryParam = DEFAULT_OWNER_QUERY_PARAM,
 	boardIdToClear: string | null = null,
+	clearDirectHashToken = false,
 ): string {
 	const url = new URL(href);
 	url.searchParams.delete(boardQueryParam);
@@ -142,6 +143,10 @@ export function buildUrlWithoutBoardShareContext(
 	} else {
 		const normalizedHashBoardId = normalizeBoardId(rawHash);
 		const normalizedBoardIdToClear = normalizeBoardId(boardIdToClear);
+		if (clearDirectHashToken && normalizedHashBoardId) {
+			url.hash = "";
+			return url.toString();
+		}
 		if (
 			normalizedHashBoardId &&
 			normalizedBoardIdToClear &&
@@ -161,6 +166,7 @@ export function hasBoardShareContextInUrl(
 	workspaceQueryParam = DEFAULT_WORKSPACE_QUERY_PARAM,
 	ownerQueryParam = DEFAULT_OWNER_QUERY_PARAM,
 	boardIdToClear: string | null = null,
+	clearDirectHashToken = false,
 ): boolean {
 	return (
 		buildUrlWithoutBoardShareContext(
@@ -170,6 +176,7 @@ export function hasBoardShareContextInUrl(
 			workspaceQueryParam,
 			ownerQueryParam,
 			boardIdToClear,
+			clearDirectHashToken,
 		) !== href
 	);
 }

@@ -151,6 +151,20 @@ describe("buildUrlWithoutBoardShareContext", () => {
 			),
 		).toBe("https://notes.darketomaly.com/#tools");
 	});
+
+	it("clears any direct hash token when clearDirectHashToken is enabled", () => {
+		expect(
+			buildUrlWithoutBoardShareContext(
+				"https://notes.darketomaly.com/#tools",
+				"board",
+				"title",
+				"workspaceId",
+				"ownerUserId",
+				null,
+				true,
+			),
+		).toBe("https://notes.darketomaly.com/");
+	});
 });
 
 describe("hasBoardShareContextInUrl", () => {
@@ -194,5 +208,19 @@ describe("hasBoardShareContextInUrl", () => {
 				"company",
 			),
 		).toBe(false);
+	});
+
+	it("treats direct hash token as share context when clearDirectHashToken is enabled", () => {
+		expect(
+			hasBoardShareContextInUrl(
+				"https://notes.darketomaly.com/#tools",
+				"board",
+				"title",
+				"workspaceId",
+				"ownerUserId",
+				null,
+				true,
+			),
+		).toBe(true);
 	});
 });

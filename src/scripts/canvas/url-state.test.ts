@@ -124,4 +124,30 @@ describe("buildUrlWithoutBoardShareContext", () => {
 			),
 		).toBe("https://notes.darketomaly.com/#foo=bar");
 	});
+
+	it("clears direct hash board ID when provided as explicit boardIdToClear", () => {
+		expect(
+			buildUrlWithoutBoardShareContext(
+				"https://notes.darketomaly.com/#company",
+				"board",
+				"title",
+				"workspaceId",
+				"ownerUserId",
+				"company",
+			),
+		).toBe("https://notes.darketomaly.com/");
+	});
+
+	it("preserves direct hash values that do not match boardIdToClear", () => {
+		expect(
+			buildUrlWithoutBoardShareContext(
+				"https://notes.darketomaly.com/#tools",
+				"board",
+				"title",
+				"workspaceId",
+				"ownerUserId",
+				"company",
+			),
+		).toBe("https://notes.darketomaly.com/#tools");
+	});
 });

@@ -1112,9 +1112,12 @@ export function initCanvas(): void {
 	}
 
 	function navigateToHomeFromNoAccessState(): void {
+		const pendingBoardId = pendingBoardIdFromUrl?.trim() ?? "";
+		const hasPendingSharedBoardId = pendingBoardId.length > 0;
 		const hasCustomContext =
 			hasExternalOwnerContext() ||
-			activePersistenceContext.workspaceId !== DEFAULT_SHARE_WORKSPACE_ID;
+			activePersistenceContext.workspaceId !== DEFAULT_SHARE_WORKSPACE_ID ||
+			hasPendingSharedBoardId;
 		if (hasCustomContext) {
 			pendingBoardIdFromUrl = null;
 			activePersistenceContext = {
@@ -1128,7 +1131,7 @@ export function initCanvas(): void {
 			shareInviteControls.close();
 			shareCollaboratorPopoverControls?.close();
 			shareCollaboratorsController.clear();
-			clearBoardShareContextFromUrl();
+			clearBoardShareContextFromUrl(pendingBoardId);
 			void refreshAuthContextAndHydrate({ forceHydrate: true }).catch((error: unknown) => {
 				console.error("Failed to hydrate canvas document after resetting shared-link context.", error);
 			});
@@ -1141,8 +1144,15 @@ export function initCanvas(): void {
 		}
 	}
 
-	function clearBoardShareContextFromUrl(): void {
-		const nextUrl = buildUrlWithoutBoardShareContext(window.location.href);
+	function clearBoardShareContextFromUrl(boardIdToClear: string | null = null): void {
+		const nextUrl = buildUrlWithoutBoardShareContext(
+			window.location.href,
+			"board",
+			"title",
+			"workspaceId",
+			"ownerUserId",
+			boardIdToClear,
+		);
 		if (nextUrl !== window.location.href) {
 			window.history.replaceState(window.history.state, "", nextUrl);
 		}

@@ -121,6 +121,7 @@ export function buildUrlWithoutBoardShareContext(
 	titleQueryParam = DEFAULT_TITLE_QUERY_PARAM,
 	workspaceQueryParam = DEFAULT_WORKSPACE_QUERY_PARAM,
 	ownerQueryParam = DEFAULT_OWNER_QUERY_PARAM,
+	boardIdToClear: string | null = null,
 ): string {
 	const url = new URL(href);
 	url.searchParams.delete(boardQueryParam);
@@ -138,6 +139,16 @@ export function buildUrlWithoutBoardShareContext(
 		hashParams.delete(ownerQueryParam);
 		const serializedHashParams = hashParams.toString();
 		url.hash = serializedHashParams.length > 0 ? serializedHashParams : "";
+	} else {
+		const normalizedHashBoardId = normalizeBoardId(rawHash);
+		const normalizedBoardIdToClear = normalizeBoardId(boardIdToClear);
+		if (
+			normalizedHashBoardId &&
+			normalizedBoardIdToClear &&
+			normalizedHashBoardId === normalizedBoardIdToClear
+		) {
+			url.hash = "";
+		}
 	}
 
 	return url.toString();

@@ -118,6 +118,10 @@ import {
 	NotesBoardLinkResolverRequestError,
 	createNotesBoardLinkResolverClient,
 } from "./canvas/sharing/board-link-resolver-client";
+import {
+	isDismissedBoardRequest,
+	normalizeBoardRequestId,
+} from "./canvas/no-access-home-guard";
 
 interface ConnectionDraft {
 	fixedItemId: string;
@@ -426,6 +430,7 @@ export function initCanvas(): void {
 		createFullCanvasDocumentAccessState("local"),
 	);
 	let pendingBoardIdFromUrl: string | null = null;
+	let dismissedNoAccessBoardId: string | null = null;
 	let isApplyingBoardIdFromUrl = false;
 	let isBoardIdFromUrlApplyScheduled = false;
 	const resolvePersistenceContext = (
@@ -442,11 +447,19 @@ export function initCanvas(): void {
 	};
 	const urlStateController = createCanvasUrlStateController({
 		onExternalBoardRequest: (boardId) => {
-			pendingBoardIdFromUrl = boardId;
+			const normalizedBoardId = normalizeBoardRequestId(boardId);
+			if (!normalizedBoardId) {
+				return;
+			}
+			if (isDismissedBoardRequest(normalizedBoardId, dismissedNoAccessBoardId)) {
+				return;
+			}
+			dismissedNoAccessBoardId = null;
+			pendingBoardIdFromUrl = normalizedBoardId;
 			scheduleBoardIdFromUrlApply();
 		},
 	});
-	pendingBoardIdFromUrl = urlStateController.getInitialBoardId();
+	pendingBoardIdFromUrl = normalizeBoardRequestId(urlStateController.getInitialBoardId());
 	let activePersistenceContext = resolvePersistenceContext(
 		{ workspaceId: DEFAULT_SHARE_WORKSPACE_ID, ownerUserId: null },
 	);
@@ -1099,7 +1112,7 @@ export function initCanvas(): void {
 	}
 
 	function resolveNoAccessBoardTitle(fallbackTitle: string): string {
-		const pendingBoardId = pendingBoardIdFromUrl?.trim() ?? "";
+		const pendingBoardId = normalizeBoardRequestId(pendingBoardIdFromUrl) ?? "";
 		if (
 			pendingBoardId.length > 0 &&
 			pendingBoardId === resolvedBoardLinkContextBoardId
@@ -1113,11 +1126,12 @@ export function initCanvas(): void {
 	}
 
 	function navigateToHomeFromNoAccessState(): void {
-		const pendingBoardId = pendingBoardIdFromUrl?.trim() ?? "";
+		const pendingBoardId = normalizeBoardRequestId(pendingBoardIdFromUrl) ?? "";
 		const hasPendingSharedBoardId = pendingBoardId.length > 0;
 		const boardIdToClear = hasPendingSharedBoardId
 			? pendingBoardId
 			: resolvedBoardLinkContextBoardId;
+		dismissedNoAccessBoardId = normalizeBoardRequestId(boardIdToClear);
 		const hasShareContextInUrl = hasBoardShareContextInUrl(
 			window.location.href,
 			"board",
@@ -1336,8 +1350,13 @@ export function initCanvas(): void {
 		if (isApplyingBoardIdFromUrl) {
 			return;
 		}
-		const boardId = pendingBoardIdFromUrl;
+		const boardId = normalizeBoardRequestId(pendingBoardIdFromUrl);
 		if (!boardId) {
+			pendingBoardIdFromUrl = null;
+			return;
+		}
+		if (isDismissedBoardRequest(boardId, dismissedNoAccessBoardId)) {
+			pendingBoardIdFromUrl = null;
 			return;
 		}
 
@@ -1345,6 +1364,7 @@ export function initCanvas(): void {
 		try {
 			const didNavigate = navigateToBoardId(boardId);
 			if (didNavigate) {
+				dismissedNoAccessBoardId = null;
 				pendingBoardIdFromUrl = null;
 				syncCurrentBoardIdToUrl();
 				renderBoard();
@@ -1361,8 +1381,12 @@ export function initCanvas(): void {
 			return false;
 		}
 
-		const requestedBoardId = pendingBoardIdFromUrl?.trim() ?? "";
+		const requestedBoardId = normalizeBoardRequestId(pendingBoardIdFromUrl) ?? "";
 		if (requestedBoardId.length === 0) {
+			return false;
+		}
+		if (isDismissedBoardRequest(requestedBoardId, dismissedNoAccessBoardId)) {
+			pendingBoardIdFromUrl = null;
 			return false;
 		}
 		if (requestedBoardId !== resolvedBoardLinkContextBoardId) {
@@ -1383,7 +1407,11 @@ export function initCanvas(): void {
 			const resolvedBoardLink = await boardLinkResolverClient.resolveBoardLink({
 				boardId: requestedBoardId,
 			});
-			const currentRequestedBoardId = pendingBoardIdFromUrl?.trim() ?? "";
+			const currentRequestedBoardId = normalizeBoardRequestId(pendingBoardIdFromUrl) ?? "";
+			if (isDismissedBoardRequest(requestedBoardId, dismissedNoAccessBoardId)) {
+				pendingBoardIdFromUrl = null;
+				return false;
+			}
 			if (currentRequestedBoardId !== requestedBoardId) {
 				return false;
 			}
@@ -1407,13 +1435,18 @@ export function initCanvas(): void {
 			if (didPersistenceContextChange) {
 				activePersistenceContext = nextPersistenceContext;
 			}
+			dismissedNoAccessBoardId = null;
 			lastShareCollaboratorsScopeKey = null;
 			shareInviteControls.close();
 			shareCollaboratorPopoverControls?.close();
 			shareCollaboratorsController.clear();
 			return true;
 		} catch (error) {
-			const currentRequestedBoardId = pendingBoardIdFromUrl?.trim() ?? "";
+			const currentRequestedBoardId = normalizeBoardRequestId(pendingBoardIdFromUrl) ?? "";
+			if (isDismissedBoardRequest(requestedBoardId, dismissedNoAccessBoardId)) {
+				pendingBoardIdFromUrl = null;
+				return false;
+			}
 			if (currentRequestedBoardId !== requestedBoardId) {
 				return false;
 			}

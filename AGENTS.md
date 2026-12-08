@@ -67,6 +67,8 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
   - Canonical canvas state boundary for board-path navigation, history transaction plumbing, and document snapshot/apply hooks, including metadata timestamp updates on local state changes.
 - `src/scripts/canvas/url-state.ts`
   - Canvas URL-state controller for board deep-link parsing/sync (`?board=<id>` with hash fallback), title query sync (`?title=<board-or-group-title>`), canonical public share-link shaping (`board` + `title` only), iframe parent message bridging (`notes-canvas-url-sync.v1`), and embed host board/title sync updates.
+- `src/scripts/canvas/no-access-home-guard.ts`
+  - Shared-link no-access Go Home guard helpers for board-id normalization and dismissed-board request matching so stale board re-requests can be ignored after leaving a denied shared board.
 - `src/lib/notes-seo.ts`
   - Server-rendered notes metadata resolver that derives page/social title from URL query (`title`) while preserving the fixed notes description copy.
 - `src/scripts/canvas/group-drop.ts`
@@ -130,6 +132,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Fully unreadable scopes now render a centered no-access empty state instead of exposing stale local fallback content.
 - When a shared board link resolves, the no-access empty state title now targets that board by name (for example, **No access to "Company"**) instead of only generic copy.
 - The no-access empty state now includes a **Go to Home** action that returns users to their own home context and clears shared-link URL context (`board`/`title` in query/hash, direct hash board tokens, and legacy owner/workspace params) for both authenticated and guest sessions, navigating to the cleaned URL when needed while still forcing an immediate re-hydration fallback in the current page lifecycle.
+- After using **Go to Home** from a denied shared board, stale re-requests for that same board ID are ignored in the active runtime so delayed embed/async board requests cannot immediately re-apply the same no-access screen.
 - Pressing Enter on an empty note is allowed; intentional blank lines persist after blur, while untouched single-line empty markup is normalized back to empty.
 - Groups and organizers support inline title renaming.
 - Note rich-text edits and group/organizer title renames mark document mutations on blur so autosave persists those content-only changes even without history transactions.

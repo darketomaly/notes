@@ -571,6 +571,7 @@ export function initCanvas(): void {
 	let queuedAuthContextRefresh = false;
 	let lastHydratedAuthContextKey: string | null = null;
 	let resolvedBoardLinkContextBoardId: string | null = null;
+	let resolvedBoardLinkContextBoardTitle: string | null = null;
 	let failedBoardLinkContextBoardId: string | null = null;
 	let authStateRefreshIntervalHandle: ReturnType<typeof setInterval> | null = null;
 
@@ -1087,11 +1088,26 @@ export function initCanvas(): void {
 
 	function syncCanvasAccessStateUi(isCurrentBoardReadable: boolean): void {
 		const activeBoardTitle = (currentBoard().title || "Home").trim() || "Home";
+		const noAccessBoardTitle = resolveNoAccessBoardTitle(activeBoardTitle);
 		accessStateUiController.sync({
 			accessState: permissionsController.getAccessState(),
 			isCurrentBoardReadable,
-			currentBoardTitle: activeBoardTitle,
+			currentBoardTitle: noAccessBoardTitle,
 		});
+	}
+
+	function resolveNoAccessBoardTitle(fallbackTitle: string): string {
+		const pendingBoardId = pendingBoardIdFromUrl?.trim() ?? "";
+		if (
+			pendingBoardId.length > 0 &&
+			pendingBoardId === resolvedBoardLinkContextBoardId
+		) {
+			const resolvedTitle = resolvedBoardLinkContextBoardTitle?.trim() ?? "";
+			if (resolvedTitle.length > 0) {
+				return resolvedTitle;
+			}
+		}
+		return fallbackTitle;
 	}
 
 	function navigateToHomeFromNoAccessState(): void {
@@ -1105,6 +1121,7 @@ export function initCanvas(): void {
 				ownerUserId: null,
 			};
 			resolvedBoardLinkContextBoardId = null;
+			resolvedBoardLinkContextBoardTitle = null;
 			failedBoardLinkContextBoardId = null;
 			lastShareCollaboratorsScopeKey = null;
 			shareInviteControls.close();
@@ -1319,6 +1336,9 @@ export function initCanvas(): void {
 		if (requestedBoardId.length === 0) {
 			return false;
 		}
+		if (requestedBoardId !== resolvedBoardLinkContextBoardId) {
+			resolvedBoardLinkContextBoardTitle = null;
+		}
 		if (
 			requestedBoardId === resolvedBoardLinkContextBoardId ||
 			requestedBoardId === failedBoardLinkContextBoardId
@@ -1335,6 +1355,7 @@ export function initCanvas(): void {
 				boardId: requestedBoardId,
 			});
 			resolvedBoardLinkContextBoardId = requestedBoardId;
+			resolvedBoardLinkContextBoardTitle = resolvedBoardLink.boardTitle;
 			failedBoardLinkContextBoardId = null;
 
 			const nextPersistenceContext = resolvePersistenceContext({
@@ -1359,6 +1380,7 @@ export function initCanvas(): void {
 			shareCollaboratorsController.clear();
 			return true;
 		} catch (error) {
+			resolvedBoardLinkContextBoardTitle = null;
 			if (
 				error instanceof NotesBoardLinkResolverRequestError &&
 				(error.code === "board_not_found" ||

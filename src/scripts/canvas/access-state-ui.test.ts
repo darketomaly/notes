@@ -23,6 +23,21 @@ describe("resolveCanvasAccessStateUiViewModel", () => {
 				canRead: false,
 				canEdit: false,
 				isCurrentBoardReadable: false,
+				currentBoardTitle: "Company",
+			}),
+		);
+
+		expect(viewModel.showNoAccessState).toBe(true);
+		expect(viewModel.noAccessTitle).toBe("No access to \"Company\"");
+	});
+
+	it("falls back to generic no-access title when board title is unavailable", () => {
+		const viewModel = resolveCanvasAccessStateUiViewModel(
+			createSnapshot({
+				canRead: false,
+				canEdit: false,
+				isCurrentBoardReadable: false,
+				currentBoardTitle: "   ",
 			}),
 		);
 

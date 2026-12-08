@@ -47,7 +47,9 @@ export function resolveCanvasAccessStateUiViewModel(
 	if (!snapshot.accessState.canRead) {
 		return {
 			showNoAccessState: true,
-			noAccessTitle: "No access to these notes",
+			noAccessTitle: boardTitle
+				? `No access to ${boardTitle}`
+				: "No access to these notes",
 			noAccessDescription:
 				"Ask the owner to share this board or a parent group with your account.",
 		};
@@ -68,10 +70,10 @@ export function resolveCanvasAccessStateUiViewModel(
 	};
 }
 
-function normalizeBoardTitle(value: string): string {
+function normalizeBoardTitle(value: string): string | null {
 	const normalized = value.trim();
 	if (normalized.length === 0) {
-		return "This board";
+		return null;
 	}
 	return `"${normalized}"`;
 }

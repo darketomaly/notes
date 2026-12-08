@@ -103,6 +103,7 @@ import {
 } from "./canvas/share-collaborators";
 import { createShareCollaboratorPopoverControls } from "./canvas/share-collaborator-popover-controls";
 import {
+	buildUrlWithoutBoardShareContext,
 	createCanvasUrlStateController,
 } from "./canvas/url-state";
 import { createCanvasAccessStateUiController } from "./canvas/access-state-ui";
@@ -1127,7 +1128,7 @@ export function initCanvas(): void {
 			shareInviteControls.close();
 			shareCollaboratorPopoverControls?.close();
 			shareCollaboratorsController.clear();
-			clearLegacyPersistenceContextFromUrl();
+			clearBoardShareContextFromUrl();
 			void refreshAuthContextAndHydrate({ forceHydrate: true }).catch((error: unknown) => {
 				console.error("Failed to hydrate canvas document after resetting shared-link context.", error);
 			});
@@ -1140,12 +1141,10 @@ export function initCanvas(): void {
 		}
 	}
 
-	function clearLegacyPersistenceContextFromUrl(): void {
-		const nextUrl = new URL(window.location.href);
-		nextUrl.searchParams.delete("workspaceId");
-		nextUrl.searchParams.delete("ownerUserId");
-		if (nextUrl.toString() !== window.location.href) {
-			window.history.replaceState(window.history.state, "", nextUrl.toString());
+	function clearBoardShareContextFromUrl(): void {
+		const nextUrl = buildUrlWithoutBoardShareContext(window.location.href);
+		if (nextUrl !== window.location.href) {
+			window.history.replaceState(window.history.state, "", nextUrl);
 		}
 	}
 
@@ -4184,6 +4183,7 @@ export function initCanvas(): void {
 		} finally {
 			hasCompletedInitialPersistenceHydration = true;
 			isHydratingPersistenceDocument = false;
+			scheduleShareCollaboratorsRefresh({ force: true, suppressErrorStatus: true });
 			if (queuedPersistenceHydration) {
 				queuedPersistenceHydration = false;
 				schedulePersistenceHydration();

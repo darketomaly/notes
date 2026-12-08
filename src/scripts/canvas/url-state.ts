@@ -115,6 +115,21 @@ export function buildPublicBoardShareUrl(
 	return url.toString();
 }
 
+export function buildUrlWithoutBoardShareContext(
+	href: string,
+	boardQueryParam = DEFAULT_BOARD_QUERY_PARAM,
+	titleQueryParam = DEFAULT_TITLE_QUERY_PARAM,
+	workspaceQueryParam = DEFAULT_WORKSPACE_QUERY_PARAM,
+	ownerQueryParam = DEFAULT_OWNER_QUERY_PARAM,
+): string {
+	const url = new URL(href);
+	url.searchParams.delete(boardQueryParam);
+	url.searchParams.delete(titleQueryParam);
+	url.searchParams.delete(workspaceQueryParam);
+	url.searchParams.delete(ownerQueryParam);
+	return url.toString();
+}
+
 export function createCanvasUrlStateController({
 	boardQueryParam = DEFAULT_BOARD_QUERY_PARAM,
 	titleQueryParam = DEFAULT_TITLE_QUERY_PARAM,

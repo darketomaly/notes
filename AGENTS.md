@@ -128,7 +128,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Scoped access enforcement now blocks client-side mutations (create/edit/resize/drag/delete/duplicate/paste/connect, undo/redo, and rename) when the active board is not editable for the resolved access context.
 - Fully unreadable scopes now render a centered no-access empty state instead of exposing stale local fallback content.
 - When a shared board link resolves, the no-access empty state title now targets that board by name (for example, **No access to "Company"**) instead of only generic copy.
-- The no-access empty state now includes a **Go to Home** action that returns users to their own home context (clears shared-link owner scope) for both authenticated and guest sessions.
+- The no-access empty state now includes a **Go to Home** action that returns users to their own home context and clears shared-link URL context (`board`/`title` + legacy owner/workspace params) for both authenticated and guest sessions.
 - Pressing Enter on an empty note is allowed; intentional blank lines persist after blur, while untouched single-line empty markup is normalized back to empty.
 - Groups and organizers support inline title renaming.
 - Note rich-text edits and group/organizer title renames mark document mutations on blur so autosave persists those content-only changes even without history transactions.
@@ -192,7 +192,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Pressing **Arrow Up/Down** while suggestions are visible now cycles the highlighted suggestion, and **Enter** accepts the highlighted suggestion into the invite chip list.
 - Successful invite submits now call share-grant APIs (`POST /v1/notes/share/grants`) with `editor` role, forwarding internally resolved owner scope when available, and then rehydrate collaborator avatars from backend grant state for the active board scope.
 - Share header collaborators are now loaded from backend list-grant responses (`GET /v1/notes/share/grants`) using grant principal login/avatar payloads for readable cloud board scopes (owners and shared collaborators).
-- Automatic collaborator list refresh now waits until initial persistence hydration completes, and transient scope bootstrap errors (`invalid_board_id`/`document_not_initialized`) are suppressed from status-pill error toasts.
+- Automatic collaborator list refresh now waits until initial persistence hydration completes, then performs a forced post-hydration refresh for the active board scope; transient scope bootstrap errors (`invalid_board_id`/`document_not_initialized`) are suppressed from status-pill error toasts.
 - Hovering or keyboard-focusing a collaborator avatar now shows a canvas-styled tooltip with that collaborator’s GitHub username.
 - Clicking a collaborator avatar opens a share-style popover with expanded profile avatar and username; the **Remove access** action is shown only when the current user can manage sharing for that board scope.
 - The share header and invite popover are offset slightly left to avoid overlapping the dynamic right-edge canvas scrollbar.

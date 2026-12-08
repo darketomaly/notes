@@ -105,6 +105,7 @@ import { createShareCollaboratorPopoverControls } from "./canvas/share-collabora
 import {
 	buildUrlWithoutBoardShareContext,
 	createCanvasUrlStateController,
+	hasBoardShareContextInUrl,
 } from "./canvas/url-state";
 import { createCanvasAccessStateUiController } from "./canvas/access-state-ui";
 import {
@@ -1114,10 +1115,22 @@ export function initCanvas(): void {
 	function navigateToHomeFromNoAccessState(): void {
 		const pendingBoardId = pendingBoardIdFromUrl?.trim() ?? "";
 		const hasPendingSharedBoardId = pendingBoardId.length > 0;
+		const boardIdToClear = hasPendingSharedBoardId
+			? pendingBoardId
+			: resolvedBoardLinkContextBoardId;
+		const hasShareContextInUrl = hasBoardShareContextInUrl(
+			window.location.href,
+			"board",
+			"title",
+			"workspaceId",
+			"ownerUserId",
+			boardIdToClear,
+		);
 		const hasCustomContext =
 			hasExternalOwnerContext() ||
 			activePersistenceContext.workspaceId !== DEFAULT_SHARE_WORKSPACE_ID ||
-			hasPendingSharedBoardId;
+			hasPendingSharedBoardId ||
+			hasShareContextInUrl;
 		if (hasCustomContext) {
 			pendingBoardIdFromUrl = null;
 			activePersistenceContext = {
@@ -1131,7 +1144,7 @@ export function initCanvas(): void {
 			shareInviteControls.close();
 			shareCollaboratorPopoverControls?.close();
 			shareCollaboratorsController.clear();
-			clearBoardShareContextFromUrl(pendingBoardId);
+			clearBoardShareContextFromUrl(boardIdToClear);
 			void refreshAuthContextAndHydrate({ forceHydrate: true }).catch((error: unknown) => {
 				console.error("Failed to hydrate canvas document after resetting shared-link context.", error);
 			});

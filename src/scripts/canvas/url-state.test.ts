@@ -4,6 +4,7 @@ import {
 	buildPublicBoardShareUrl,
 	buildUrlWithBoardId,
 	buildUrlWithPageTitle,
+	hasBoardShareContextInUrl,
 	normalizeBoardId,
 	parseBoardIdFromUrl,
 } from "./url-state";
@@ -149,5 +150,49 @@ describe("buildUrlWithoutBoardShareContext", () => {
 				"company",
 			),
 		).toBe("https://notes.darketomaly.com/#tools");
+	});
+});
+
+describe("hasBoardShareContextInUrl", () => {
+	it("detects board share context in query", () => {
+		expect(
+			hasBoardShareContextInUrl(
+				"https://notes.darketomaly.com/?board=company&title=Company",
+			),
+		).toBe(true);
+	});
+
+	it("detects board share context in hash query", () => {
+		expect(
+			hasBoardShareContextInUrl(
+				"https://notes.darketomaly.com/#board=company&title=Company",
+			),
+		).toBe(true);
+	});
+
+	it("detects direct hash board id when provided explicit boardIdToClear", () => {
+		expect(
+			hasBoardShareContextInUrl(
+				"https://notes.darketomaly.com/#company",
+				"board",
+				"title",
+				"workspaceId",
+				"ownerUserId",
+				"company",
+			),
+		).toBe(true);
+	});
+
+	it("does not treat unrelated hash anchor as share context", () => {
+		expect(
+			hasBoardShareContextInUrl(
+				"https://notes.darketomaly.com/#tools",
+				"board",
+				"title",
+				"workspaceId",
+				"ownerUserId",
+				"company",
+			),
+		).toBe(false);
 	});
 });

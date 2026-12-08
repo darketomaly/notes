@@ -154,6 +154,26 @@ export function buildUrlWithoutBoardShareContext(
 	return url.toString();
 }
 
+export function hasBoardShareContextInUrl(
+	href: string,
+	boardQueryParam = DEFAULT_BOARD_QUERY_PARAM,
+	titleQueryParam = DEFAULT_TITLE_QUERY_PARAM,
+	workspaceQueryParam = DEFAULT_WORKSPACE_QUERY_PARAM,
+	ownerQueryParam = DEFAULT_OWNER_QUERY_PARAM,
+	boardIdToClear: string | null = null,
+): boolean {
+	return (
+		buildUrlWithoutBoardShareContext(
+			href,
+			boardQueryParam,
+			titleQueryParam,
+			workspaceQueryParam,
+			ownerQueryParam,
+			boardIdToClear,
+		) !== href
+	);
+}
+
 export function createCanvasUrlStateController({
 	boardQueryParam = DEFAULT_BOARD_QUERY_PARAM,
 	titleQueryParam = DEFAULT_TITLE_QUERY_PARAM,

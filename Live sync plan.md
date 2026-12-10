@@ -7,8 +7,8 @@ The order is **define the synchronization contract -> fix saving and optimize ->
 ## Current status (authoritative)
 
 - **Phase 1 technical planning and bounded local proof:** complete within the scope recorded in the readiness review.
-- **Phase 1 sign-off:** approved by the user on 2026-12-10; phase 2 remains not started.
-- **Phase 2 - Optimization:** prompt checklist prepared; implementation not started.
+- **Phase 1 sign-off:** approved by the user on 2026-12-10.
+- **Phase 2 - Optimization:** in progress; 2A.1 baseline complete. Runtime fixes and optimizations remain unimplemented; 2A.2 is next.
 - **Phase 3 - Live sync:** not started.
 - **Production readiness:** not complete. Real authentication/ACL integration, migrations, deployment, backup/restore verification and the other implementation/rollout gates below remain outstanding.
 
@@ -359,11 +359,11 @@ The table records completed planning/feasibility work and user sign-off. Product
 | Storage/protocol/migration design | Decided above: normalized structure, per-note binary journal/checkpoints, versioned events/receipts, transactional outbox/cursors, epoch fencing and atomic legacy-writer cutover. Production SQL/import remains implementation work. |
 | Bounded executable proof | Passed against real PostgreSQL and independent Edge contexts, including supported HTML, composition, relative carets, concurrent formatting/local undo, persist-before-broadcast, failures, delete-only/lost/duplicate acknowledgements and crash/reconnect. |
 | Limits and measurable gates | Concrete initial bounds, measured small-fixture/bundle gates and representative phase 2 baseline fixtures recorded. No production latency/capacity claim. |
-| User review/sign-off | Approved by the user on 2026-12-10; phase 2 has not started. |
+| User review/sign-off | Approved by the user on 2026-12-10; phase 2 has begun with the application baseline. |
 
 The bounded phase 1B proof and technical decision record above complete this planning gate, not the live product. Actual Railway provisioning, backup enablement/cost verification and production restore rehearsal remain rollout prerequisites.
 
-**Phase 1's technical planning/feasibility work and user sign-off are complete; phase 2 implementation has not started.** Prompt 2A.1 is the next implementation task. The deliberately bounded proof does not cover real account/ASP.NET ticket exchange, transactional production ACL races, hierarchy commands, large-scale load, multi-instance failover, all OS/browser IMEs or production backup/restore. Their explicit phase 3/rollout gates remain mandatory; none is marked shipped or verified by this planning review.
+**Phase 1's technical planning/feasibility work and user sign-off are complete; phase 2 has begun with prompt 2A.1's baseline.** The deliberately bounded proof does not cover real account/ASP.NET ticket exchange, transactional production ACL races, hierarchy commands, large-scale load, multi-instance failover, all OS/browser IMEs or production backup/restore. Their explicit phase 3/rollout gates remain mandatory; none is marked shipped or verified by this planning review.
 
 ### Phase 1 reference material
 
@@ -385,7 +385,7 @@ Official documentation reviewed on 2026-12-10; recheck selected package versions
 
 **Purpose:** fix saving reliability and optimize the existing application before introducing live collaboration.
 
-**Status:** prompt checklist prepared; implementation not started. Checkboxes track verified completion, not approval to execute.
+**Status:** in progress; 2A.1 complete, with runtime behavior unchanged. All remaining prompts are unstarted. Checkboxes track verified completion, not approval to execute.
 
 **Planning prerequisite:** satisfied by the user's approval of phase 1's technical review, including the engine/provider proof and hosting design, on 2026-12-10. Actual service provisioning, backup/restore verification and other production gates remain required before deploying/enabling the affected changes; they are not claims made by the local proof. Optimization must keep the current app functional before live transport exists.
 
@@ -403,13 +403,55 @@ Official documentation reviewed on 2026-12-10; recheck selected package versions
 
 ### 2A - Saving reliability and observability
 
-- [ ] **2A.1 - Establish the application baseline and reproduce save failures**
+- [x] **2A.1 - Establish the application baseline and reproduce save failures**
 
   **Repositories:** `notes`; inspect `framework-backend` where necessary. **Depends on:** approved phase 1.
 
   **Prompt:** build reproducible fixtures and browser fault controls around the current saver. Separate full/blocked localStorage from a delayed document PUT, transient failure and a lost response after a commit. Exercise single-tab editing, continuous typing without blur, navigation and collaborator loading before changing behavior. Capture browser timings, payload/request counts and cold/warm avatar-data versus actual image-paint time using the phase 1 fixture sizes. Keep any diagnostics opt-in and free of note text, tokens or personal data. Collect database baselines in the relevant backend prompts before optimizing their queries.
 
   **Done when:** the observed quota error and stalled-save scenarios are independently reproducible, with evidence of which stage stopped or continued; baseline fixtures, sample counts, network conditions and measurements are recorded here. Do not infer the reported one-minute recovery's cause from the console exception alone or leave the suite failing merely to document a reproduction.
+
+  **Deliverable:** `tests\save-baseline.e2e.ts` and `tests\performance-baseline.e2e.ts` exercise the built application; `tests\fixtures\baseline-document.ts`, `baseline-environment.ts` and `baseline-probe.ts` own synthetic documents, versioned mock API/fault controls and opt-in browser measurements respectively. Nothing in application source, the database or deployment changed. Characterizations intentionally describe current defects and must be updated by their fixing prompts, not preserved as desired behavior.
+
+  **Reproduction evidence:**
+
+  | Independent scenario | Observed stage behavior |
+  | --- | --- |
+  | One tab, genuinely full localStorage | Filling the isolated test origin to 5,242,848 code units caused native `QuotaExceededError` on tab-sync's 621-byte envelope. BroadcastChannel still published; the separate 491-byte cloud PUT committed and returned 200, with no cloud-save error. |
+  | One tab, blocked storage writes | Injected `SecurityError` only for the tab-sync key; the same cloud-save success and isolated tab-sync error occurred. |
+  | Focused continuous typing | Six input events over 2,063 ms, followed by another 5,000 ms without blur, produced zero PUTs. Blur enqueued the first save. |
+  | Delayed PUT, otherwise healthy storage/network | Holding the first request before mock commit blocked a newer queued edit for 65,000 ms: one pending PUT, no commit and no timeout/error. Releasing it drained both snapshots in order and saved the newest text. |
+  | Transient 503 | The failed request did not commit and had no autonomous retry for 65,000 ms. A later edit restarted saving and committed the newer snapshot. |
+  | Commit followed by lost response | The mock committed version 2, then aborted the response. The client reported a save failure and did not retry/reconcile for 65,000 ms; reloading recovered the committed edit. This tests acknowledgement ambiguity, not PostgreSQL crash durability. |
+  | Cross-board collaborator request | A held Board 1 grant request prevented any Board 2 grant request for 5,000 ms after navigating there. Releasing Board 1 allowed Board 2 to load. |
+
+  Fault observation intervals use Playwright's browser clock, not a minute-long real network outage. The API state/commit point is deliberately controlled in memory; no production API/database is contacted. The quota scenario uses the browser's real storage limit; blocked storage, delayed requests, 503s and lost responses are separate controls. These reproductions **do not establish the cause of the reported production one-minute recovery**.
+
+  **Measurement conditions:** shared Windows machine, AMD Ryzen 9 5900HS, Node 24.22.1, installed Edge 158.0.4370.61, one browser worker, 1440 x 1000 viewport, no intentional CPU/bandwidth throttling. Real app assets are bridged from the built loopback server to isolated test origins; API replies have controlled delays of **40 ms/document, 120 ms/grant list, 80 ms/image request**. These are injected reply delays, not a measured Railway/network RTT. Browser instrumentation, serialization, routing and action coordination are included.
+
+  Each standalone/iframe workspace run uses **100 boards / 1,000 items**, including **901 notes of 2,000 characters**, and a 1,927,674-byte JSON document. Ten synthetic collaborators are distributed as five Home grants and five Board 1 grants: Board 1 would have ten effective collaborators, but the mock matches the current direct-only list contract and returns five per visited board. This does not claim that inherited-collaborator UX or SQL inheritance queries are implemented/verified.
+
+  Each mode samples **20 alternating board navigations** (one first visit, 19 revisits) and **10 separate blur saves**. Image timestamps come from Chromium **Element Timing `renderTime`**, not image response completion, `load`, or a guessed animation-frame delay. HTTP caching is disabled by Playwright routing; decoded-image reuse remains browser-managed. Here **warm means a previously visited board in the same page**, not a controlled production HTTP-cache hit. p95 uses nearest-rank samples; these small local samples are a reproducible baseline, not an SLA.
+
+  | Measurement | Standalone | Iframe |
+  | --- | ---: | ---: |
+  | First board visit: grant-response / all-avatar paint, ms (one sample) | 189.9 / 330.9 | 191.4 / 298.1 |
+  | Revisited board: grant-response p50 / p95, ms (19 samples) | 199.9 / 301.2 | 230.3 / 318.9 |
+  | Revisited board: avatar DOM insertion p50 / p95, ms | 200.9 / 302.3 | 231.5 / 319.8 |
+  | Revisited board: all-avatar paint p50 / p95, ms | 257.1 / 421.6 | 294.8 / 438.8 |
+  | Grant requests during startup + 20 navigations | 21 | 21 |
+  | Image requests during startup + 20 navigations | 35 | 35 |
+  | Navigation-only PUTs / total request-body bytes | 20 / 38,555,071 | 20 / 38,555,071 |
+  | Blur to PUT dispatch p50 / p95, ms (10 saves) | 463.2 / 472.8 | 461.7 / 472.5 |
+  | Blur to PUT response headers p50 / p95, ms | 642.5 / 791.0 | 655.0 / 793.3 |
+  | Full-document PUT payload, bytes | 1,927,744 | 1,927,744 |
+  | Broadcasts / localStorage writes over navigation + editing | 30 / 30 | 30 / 30 |
+  | 200-item board: item DOM ready, ms from frame navigation | 276.4 | 228.4 |
+  | 200-item board: observed main-thread long task, ms | 129 | 124 |
+
+  Board content was deep-compared unchanged after navigation: its PUTs were not text edits. Debounce/coalescing and browser scheduling affect the exact navigation write count. Response-header timings are **not a final Saved acknowledgement**. Both large-board runs independently verified **all 200 items in the viewport at 25% zoom**, with 180 x 2,000-character notes, 20 loaded image references and a 384,578-byte document; each generated zero PUTs during startup. DOM-ready timestamps are not paint timings or isolated render-only costs.
+
+  **Reproduce/validate:** `npm.cmd run build`, then `npm.cmd exec -- playwright test save-baseline.e2e.ts performance-baseline.e2e.ts --workers=1 --reporter=line` (**11 passed, approximately one minute**). Persistence checks: `npm.cmd test -- autosave.test.ts tab-sync.test.ts cloud-persistence.test.ts` (**41 passed**). Each measured save is matched to its actual mock commit before its corresponding request timing is selected. Raw numeric samples persist in ignored `test-results\...\notes-baseline.json` files and Playwright attachments; no note text, identities, tokens or document payloads are included in those diagnostics. The runner stops its loopback server afterward. Database query plans/row counts remain for 2D.1/2F.1 before those queries are optimized; real deployment latency and warm HTTP-asset-cache measurements remain separate from this controlled browser baseline.
 
 - [ ] **2A.2 - Remove mandatory storage writes from same-origin tab sync**
 

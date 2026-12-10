@@ -1,0 +1,151 @@
+import { expect, type BrowserContext } from "@playwright/test";
+import { parseCanvasDocumentValue, type CanvasDocumentV1 } from "../../src/scripts/canvas/document";
+import { parseNotesShareGrant, type NotesShareGrant } from "../../src/scripts/canvas/sharing/contracts";
+import { BASELINE_ASSET_ORIGIN } from "./baseline-document";
+import { mockNotesEnvironment, OWN_HOME_ID } from "./notes-environment";
+
+interface SaveAttempt {
+	bytes: number;
+	baseVersion: number;
+	outcome: "pending" | "committed" | "503" | "response-lost" | "conflict";
+}
+
+function createGate() {
+	let requested = () => {};
+	let release = () => {};
+	const started = new Promise<void>((resolve) => { requested = resolve; });
+	const wait = new Promise<void>((resolve) => { release = resolve; });
+	return { started, requested, wait, release };
+}
+
+const image = '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#7090c0"/></svg>';
+
+export async function mockBaselineEnvironment(
+	context: BrowserContext,
+	document: CanvasDocumentV1,
+	latency = { documentMs: 0, grantsMs: 0, imageMs: 0 },
+) {
+	await mockNotesEnvironment(context, { ownDocument: document });
+	const parsedDocument = parseCanvasDocumentValue(document);
+	if (!parsedDocument) throw new Error("Invalid initial baseline document.");
+	let storedDocument = parsedDocument;
+	let version = 1;
+	let nextSaveGate: ReturnType<typeof createGate> | null = null;
+	let nextFailure: "503" | "response-lost" | null = null;
+	const attempts: SaveAttempt[] = [];
+	const grantRequests: string[] = [];
+	const imageRequests: string[] = [];
+	const grantGates = new Map<string, ReturnType<typeof createGate>>();
+	const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+	await context.route("https://api.darketomaly.com/v1/notes/document**", async (route) => {
+		expect(new URL(route.request().url()).searchParams.has("ownerUserId")).toBe(false);
+		if (route.request().method() === "GET") {
+			await wait(latency.documentMs);
+			await route.fulfill({ json: { workspaceId: "default", version, document: storedDocument } });
+			return;
+		}
+		expect(route.request().method()).toBe("PUT");
+		const payload: unknown = route.request().postDataJSON();
+		if (!payload || typeof payload !== "object") throw new Error("Missing baseline PUT payload.");
+		const incoming = parseCanvasDocumentValue(Reflect.get(payload, "document"));
+		if (!incoming) throw new Error("Invalid baseline PUT document.");
+		expect(Reflect.get(payload, "ownerUserId")).toBeUndefined();
+		const baseVersion: unknown = Reflect.get(payload, "baseVersion");
+		if (typeof baseVersion !== "number") throw new Error("Missing baseline baseVersion.");
+		const body = route.request().postDataBuffer();
+		if (!body) throw new Error("Missing baseline PUT body.");
+		const attempt: SaveAttempt = {
+			bytes: body.byteLength,
+			baseVersion,
+			outcome: "pending",
+		};
+		attempts.push(attempt);
+		const gate = nextSaveGate;
+		const failure = nextFailure;
+		nextSaveGate = null;
+		nextFailure = null;
+		if (gate) {
+			gate.requested();
+			await gate.wait;
+		}
+		await wait(latency.documentMs);
+		if (failure === "503") {
+			attempt.outcome = "503";
+			await route.fulfill({ status: 503, json: { error: "unavailable", message: "Synthetic fault." } });
+			return;
+		}
+		if (baseVersion !== version) {
+			attempt.outcome = "conflict";
+			await route.fulfill({
+				status: 409,
+				json: { error: "version_conflict", current: { workspaceId: "default", version, document: storedDocument } },
+			});
+			return;
+		}
+		storedDocument = incoming;
+		version += 1;
+		attempt.outcome = failure === "response-lost" ? "response-lost" : "committed";
+		if (failure === "response-lost") {
+			await route.abort("failed");
+			return;
+		}
+		await route.fulfill({ json: { workspaceId: "default", version, document: storedDocument } });
+	});
+	await context.route("https://api.darketomaly.com/v1/notes/share/grants**", async (route) => {
+		expect(route.request().method()).toBe("GET");
+		const boardId = new URL(route.request().url()).searchParams.get("boardId");
+		if (!boardId) throw new Error("Missing baseline grants board.");
+		grantRequests.push(boardId);
+		const gate = grantGates.get(boardId);
+		grantGates.delete(boardId);
+		if (gate) {
+			gate.requested();
+			await gate.wait;
+		}
+		await wait(latency.grantsMs);
+		// Five root grants are inherited by Board 1; the current endpoint lists direct grants only.
+		const count = boardId === OWN_HOME_ID || boardId === "baseline-board-1" ? 5 : 0;
+		const grants: NotesShareGrant[] = Array.from({ length: count }, (_, index) => ({
+			grantId: String(1 + index + (boardId === OWN_HOME_ID ? 0 : 5)),
+			workspaceId: "default",
+			scopeRootBoardId: boardId,
+			role: "editor",
+			principalUserId: 100 + index + (boardId === OWN_HOME_ID ? 0 : 5),
+			principalLogin: `baseline-${boardId === OWN_HOME_ID ? "root" : "child"}-${index}`,
+			principalAvatarUrl: `${BASELINE_ASSET_ORIGIN}/${boardId}-avatar-${index}.svg`,
+			createdAt: "2026-01-01T00:00:00.000Z",
+			updatedAt: "2026-01-01T00:00:00.000Z",
+			revokedAt: null,
+		}));
+		if (grants.some((grant) => !parseNotesShareGrant(grant))) throw new Error("Invalid baseline grant fixture.");
+		await route.fulfill({ json: { workspaceId: "default", ownerUserId: 7, boardId, grants } });
+	});
+	await context.route(`${BASELINE_ASSET_ORIGIN}/**`, async (route) => {
+		imageRequests.push(new URL(route.request().url()).pathname);
+		await wait(latency.imageMs);
+		await route.fulfill({
+			contentType: "image/svg+xml",
+			headers: { "Timing-Allow-Origin": "*" },
+			body: image,
+		});
+	});
+	return {
+		attempts,
+		grantRequests,
+		imageRequests,
+		getDocument: () => storedDocument,
+		getVersion: () => version,
+		blockNextSave: () => {
+			const gate = createGate();
+			nextSaveGate = gate;
+			return { requested: gate.started, release: gate.release };
+		},
+		failNextSave: () => { nextFailure = "503"; },
+		loseNextSaveResponse: () => { nextFailure = "response-lost"; },
+		blockNextGrants: (boardId: string) => {
+			const gate = createGate();
+			grantGates.set(boardId, gate);
+			return { requested: gate.started, release: gate.release };
+		},
+	};
+}

@@ -15,8 +15,8 @@ The order is **define the synchronization contract -> fix saving and optimize ->
 - During phase 1, edit the plan itself. During phases 2 and 3, leave the plan unchanged and append results, measurements, decisions and necessary deviations only under **Progress output**.
 - This is a target design, not a description of shipped functionality. `AGENTS.md` remains the current behavior reference and must be updated alongside later runtime changes.
 - Work spans `darketomaly/notes` (canvas/editor/UX), `darketomaly/framework-backend` (authorization, database and APIs), and potentially a dedicated collaboration service. A frontend-only change cannot complete backend tasks.
-- Phase 1A below is documented. The user selected Yjs + Tiptap, approved clean architectural/database refactoring with data-preserving migrations, and accepted a collaboration service in the same Railway project. Confirmed recovery scope is durable saved edits plus open-page reconnect, without persistent browser drafts. Railway hosting compatibility is documented; phase 1B's executable editor/provider/persistence validation remains a gate before phase 2. No live engine, new schema or transport has been implemented by these planning passes.
-- Do not silently advance phases, install a collaboration stack, deploy services, or migrate production data as part of planning.
+- Phase 1A/1B's design decisions and bounded feasibility proof are complete. The user selected Yjs + Tiptap, approved clean architectural/database refactoring with data-preserving migrations, and accepted a collaboration service in the same Railway project. Recovery covers durable saved edits and open-page reconnect, without persistent browser drafts. The proof lives only in `tests/collaboration-spike`; the application still has no live transport, new production schema or deployed collaboration service.
+- Do not silently advance phases, install collaboration dependencies into the application, deploy services, or migrate production data as part of planning. Phase 1B's separately locked test harness is the bounded exception, not production integration.
 
 # Phase 1/3: Plan
 
@@ -122,7 +122,7 @@ The user delegated conflict/reconnect implementation choices. Record timestamps 
 
 **User decision, 2026-12-10:** use Yjs + Tiptap. Clean refactoring, including the database, is allowed; do not retain the legacy snapshot architecture through hacks merely to avoid migration. Preserve existing user content through verified migrations and preserve intended UX, not obsolete implementation details.
 
-The evaluation below records the rationale. Choosing the engine is complete; proving the specific integration, provider and durability contract is not. No executable integration spike or performance benchmark has been completed.
+The evaluation below records the rationale. The isolated phase 1B proof now validates the selected editor/provider and PostgreSQL persistence hooks. It does not establish production authorization, deployment readiness or a large-board performance claim.
 
 | Approach | Fit and tradeoff | Decision |
 | --- | --- | --- |
@@ -138,8 +138,27 @@ Chosen design direction: **server-authoritative structural commands plus isolate
 - A text update must not carry permission, placement or arbitrary structural changes. Validate room identity, access, size and supported content. A mergeable binary update is not automatically a valid/authorized update.
 - Use a maintained provider where practical, but verify its authentication, read-only enforcement, persistence acknowledgements, storage fallback and deployment behavior. Do not assume a generic demo server satisfies these requirements.
 - Keep Railway and the existing PostgreSQL database. The recommended deployment adds a Node/TypeScript collaboration service alongside the ASP.NET backend, rather than porting Yjs into C# or replacing the backend. The backend remains the authorization authority; any service-to-service credential/session mechanism needs an explicit contract.
-- Hocuspocus is the recommended self-hosted provider/server candidate for phase 1B validation. Its documented auth and database extension hooks are intended integration points, not a reason to maintain a custom merge algorithm or fork the library. Provider selection is not yet a successful integration/deployment. No paid hosted service or replacement of the current application framework is assumed.
+- Hocuspocus is the selected self-hosted provider/server, validated in the isolated phase 1B proof. Its documented auth and database extension hooks are intended integration points, not a reason to maintain a custom merge algorithm or fork the library. The isolated proof is not production integration/deployment. No paid hosted service or replacement of the current application framework is assumed.
 - Do not run competing editor history systems, reseed initial note HTML on every reconnect, or let mixed editor schema versions silently delete unsupported content. The editor integration must fail visibly on incompatible schema and preserve the canonical data.
+
+#### Version and licensing decision
+
+Registry metadata, tagged upstream licenses and an actual isolated dependency resolution were checked on 2026-12-10:
+
+| Component | Exact selected version | License / compatibility |
+| --- | --- | --- |
+| Yjs | `13.6.33` | MIT; shared by the editor and provider. |
+| Tiptap core, PM, document/paragraph/text/bold/hard-break, collaboration and collaboration-caret | `3.35.2` | MIT; keep the release train aligned, including exact PM/core peers. |
+| `@tiptap/y-tiptap` | `3.3.2` | MIT; compatible with the selected Yjs and Tiptap collaboration peers. |
+| `y-protocols` | `1.0.7` | MIT; satisfies both server/provider and binding requirements. |
+| Hocuspocus server, provider and database extension | `4.10.0` | MIT; Node 22+ required. |
+| `pg` | `8.23.1` | MIT; Node PostgreSQL driver. |
+| Vite / Playwright, test harness only | `8.4.2` / `1.65.2` | MIT / Apache-2.0; Vite needs Node 20.19+ or 22.12+. |
+| `embedded-postgres`, test harness only | `17.12.0-beta.19` | MIT launcher around actual PostgreSQL 17.12 binaries. Prerelease wrapper is not a production dependency; Railway retains its managed PostgreSQL. |
+
+The proof resolved without forced peer overrides on Node `24.22.1`. Its manifest and lockfile are isolated from the app. Preserve notices for MIT/permissive dependencies. The resolved test/build tree also includes ISC, BSD-3-Clause, 0BSD and MPL-2.0 code; MPL's file-level redistribution obligations are not permission to remove notices, nor a requirement to relicense the whole app. Binary/tool notices need retaining if redistributed. This is a package inventory, not legal advice.
+
+No paid Tiptap Cloud/Pro feature or hosted synchronization subscription is selected. Tagged license evidence: [Yjs](https://github.com/yjs/yjs/blob/v13.6.33/LICENSE), [Tiptap](https://github.com/ueberdosis/tiptap/blob/v3.35.2/LICENSE.md), [Hocuspocus](https://github.com/ueberdosis/hocuspocus/blob/v4.10.0/LICENSE.md). Recheck exact versions, advisories and notices when implementing/upgrading; "latest" is not a deployment pin.
 
 ### Railway hosting and durable-save clarification
 
@@ -195,7 +214,7 @@ PostgreSQL remains the durable source of truth. These are logical responsibiliti
 
 | Responsibility | Target shape |
 | --- | --- |
-| Board metadata/structure | Indexed IDs, ancestry/placement, canonical item properties and revisions; support transactional source/destination changes. Phase 1B selects board JSONB materialization versus finer-grained rows from measured needs. |
+| Board metadata/structure | Normalized board/item/membership/connection rows, not board-wide mutable JSONB. Keep typed common fields, narrowly scoped JSONB for type-specific options, explicit property revisions and indexed ancestry; see the concrete contract below. |
 | Rich-text state | Per-note engine-native checkpoint plus incremental updates, with stable identity across moves. HTML/JSON exports are derived compatibility/read representations, not an independent competing writer. |
 | Durable update stream | Operation/update identity, authenticated actor/session, scope, committed ordering cursor, schema version and payload. Commit state, deduplication record and publishable event atomically. |
 | Read snapshots/checkpoints | Board-scoped recovery/bootstrap representations at an explicit stream boundary. Compact history with a safe replay floor; clients older than the floor resynchronize. |
@@ -235,11 +254,11 @@ Use independent authenticated browser contexts for two different users, not only
 
 Capture a baseline before changing performance behavior: edit-to-durable-ack, group-navigation-to-avatar-data and avatar-paint times, event-loop long tasks, snapshot/update bytes, save/query counts, board-index rows changed and conflict rate. Distinguish network/asset time from database execution; use query plans before adding indexes.
 
-Proposed engineering defaults for phase 1B to validate, not measured promises: retain 450 ms input debounce with a 2 s maximum wait; 15 s cloud request deadline; retry delays starting at 1 s with jitter and a 30 s ceiling; presence previews capped at 20 messages/s/session. Presence heartbeat/expiry should have one negotiated source of truth rather than competing provider and app timers.
+Selected engineering defaults and proof budgets are recorded below. They are configurable starting points, not production latency or capacity promises. Presence expiry must respect the selected provider rather than inventing a second contradictory per-note heartbeat.
 
 Record a reproducible fixture size, client count, network latency and hardware before setting p95 latency/payload budgets. A cached board's collaborator data should render without awaiting a network request; navigation/presence alone should create zero content writes. Do not declare a performance win from a faster localhost mock alone.
 
-## 1B. Next planning prompt: validate and lock the implementation choices
+## 1B. Validated choices and implementation contracts
 
 **Objective:** resolve the remaining technical gates before optimization implementation. Keep production behavior unchanged; any executable spike must be isolated, bounded and kept only as an intentional test/harness, not loose scratch files.
 
@@ -250,20 +269,91 @@ Record a reproducible fixture size, client count, network latency and hardware b
 5. Select bounded queue/timeout/retry/presence settings and measurable regression budgets using representative fixtures. Apply the confirmed no-persistent-browser-drafts scope and same-project service approval. Specify revision-aware reconnect and recovery-epoch fencing; verify actual daily backup availability/retention, expected cost and restore procedure before production rollout rather than inventing guarantees from documentation alone.
 6. Finalize phase 2/3 prompt contracts and mark phase 1 complete only when these decisions have evidence. If a gate is blocked, record it; do not guess an unsupported server implementation or claim the spike passed.
 
+### Service ownership and authentication
+
+- Place the production Node/TypeScript service in a dedicated `collaboration/` package in `framework-backend`, deployed as a separate Railway service/root directory in the same project/environment. The ASP.NET API owns identity, grants, structure, SQL migrations and import/cutover. Node owns Yjs validation, text transport/persistence, text-derived previews, subscriptions and presence. PostgreSQL is shared durable infrastructure, not a browser API.
+- Keep the existing `darketomaly_session` cookie and its ASP.NET authenticator. It is a custom two-part HMAC token, **not JWT**. Do not copy its signing secret to Node or send the cookie token as a supposed JWT.
+- Add an authenticated, CSRF/origin-checked `POST /v2/notes/collaboration/session`. The API resolves the requested board's real owner/workspace and current read access, then returns a WSS URL, opaque scope/session IDs, recovery epoch, schema/capabilities and a **five-minute ES256 JWT**. Claims bind issuer, collaboration audience, principal, session, scope, epoch, schema, expiry and unique token ID; a ticket is identity/scope delegation, not a permanent ACL grant.
+- ASP.NET holds the signing key; Node receives only verification keys through JWKS. Pin the algorithm/issuer/audience, allow at most 30 seconds of clock tolerance, rotate using `kid`, and renew one minute before expiry through the authenticated API. `jose@6.3.1` was checked as the MIT-licensed Node verifier candidate; its actual ASP.NET integration remains a phase 3 task. The local proof intentionally uses fixture identities, not real authentication.
+- Authenticate in Hocuspocus's supported hooks; bind verified identity to the connection. For each subscription and accepted update, PostgreSQL functions recheck current role, note membership/deletion, recovery epoch, room access generation and service fencing token. Both services reuse that authoritative access logic; do not make a backend HTTP request per keystroke or trust a client-supplied role.
+- A room descriptor includes stable note identity plus **access generation**. Grant/inheritance changes rotate affected descendant boards' access generations; a note move also changes its membership generation. Old rooms cannot accept new content/presence after the transaction. Remaining authorized clients rejoin using the **same Yjs binary history**, not a new text document. This prevents a delayed invalidation from broadcasting new content into an obsolete audience. Delete terminates the stream; restore changes the recovery epoch.
+- Validate standalone/iframe WebSocket origins explicitly. Scrub browser-provided awareness identities using authenticated principal data; presence cannot impersonate another user or select an unauthorized board. Logout/account transitions close connections and discard outgoing in-memory scope state; expired renewal fails closed.
+- Start with one active text-service writer. Use a PostgreSQL-backed lease/fencing token checked inside every text-commit transaction so rolling-deploy overlap cannot create competing checkpoint writers. Renew every 5 seconds with a 15-second lease; a lost/expired lease stops acceptance and closes sockets. Multiple active replicas require the separate phase 3B/3F delivery/presence proof, not merely a Railway replica setting.
+
+### Concrete PostgreSQL model and write protocol
+
+Choose normalized structural rows because commands must atomically validate/move individual entities and authorize indexed board ancestry. Do not serialize a whole board JSON value for each unrelated property edit.
+
+| Logical table / owner | Required shape and invariants |
+| --- | --- |
+| Document scopes / API | Unique owner/workspace, internal scope UUID, `legacy/live` writer mode, recovery epoch and transactional event cursor. Qualify existing entity IDs by scope; preserve legacy string IDs and public board links. |
+| Boards and ancestry / API | Parent group relation, canonical title/background reference, access/structure revisions and indexed ancestor-descendant closure. The group's displayed title derives from its child board's title, not a second independent field. Update ancestry only for structural changes. |
+| Items / API | Scoped stable ID, board, kind, typed geometry and independent geometry/appearance/membership revisions. Use narrow type-specific options where needed; no rich-text HTML or asset bytes here. |
+| Organizer membership / API | Unique child membership, same-board/type checks, integer sibling order and organizer order revision. Serialize a reorder under that organizer's lock; array indices never identify children. Preserve canvas stacking order separately. |
+| Connections / API | Scoped ID and same-board endpoint references, enforced transactionally; only supported endpoint kinds. Moves remove crossing edges and transfer internal edges atomically. |
+| Note streams and updates / Node | Stable note identity, editor schema, binary checkpoint at an explicit note sequence, append-only missing Yjs updates and committed text preview. Deduplicate identical update bytes by server-computed digest; Yjs causal identities handle semantically repeated updates with different encodings. |
+| Command/save receipts / accepting service | Accepted operation/barrier ID, actor/session, epoch, payload digest, committed cursor and result reference. A retry returns the original receipt, not another mutation. Never use a state vector alone as a save receipt: delete-only updates can leave it unchanged. |
+| Durable event outbox / both through SQL functions | Canonical event cursor, transaction ID, affected scopes/boards and versioned payload committed with state/receipt. Assign cursor order under the scope transaction lock; a bare PostgreSQL sequence is not commit order. |
+| Assets / API | Authorized metadata and external storage key, upload state and deferred deletion eligibility. No base64 image payloads in edit/presence streams. |
+
+- Keep grants authoritative in existing sharing storage, adapting indexed inheritance queries. Node gets a least-privilege database role with execution rights on required access/text functions, not unrestricted structural/grant writes. API migrations own all schema changes.
+- Structural commands carry `operationId`, epoch/schema, stable IDs and expected property/membership/order revisions. Lock the scope cursor and affected records in a consistent order, check permissions/preconditions, mutate, record receipt/outbox and commit. Cross-board transfers share that transaction. Return explicit conflicts and current permitted canonical state; deliberate reapplication gets a new operation ID.
+- Use a negotiated **`notes-realtime.v2`** contract for structural events/presence/relative anchors and persistence receipts. Do not reinterpret v1 integer carets. Structural commands remain authenticated HTTPS API calls; committed events reach Node through the outbox. Native Hocuspocus frames carry note text, not structural/ACL data.
+- For text, the supported async **`beforeSync`** hook validates missing binary updates before apply/broadcast. The production SQL append function atomically checks current access/generations/fence and journals the accepted update. Only after commit may the hook return and Hocuspocus apply/fan out. A transport acceptance must not precede authorization/durability.
+- Validate the supported editor schema, shared fragment names and bounded decoded state before acceptance; valid Yjs binary is not enough. Empty/already-covered sync messages create no content write. Cache/previews are derived from accepted text; HTML is not another writer.
+- A client saves with a stable **save-barrier ID and local generation**, after flushing its provider batch. Prior frames on that connection must already be durably appended. Commit the receipt against the covered note cursor, then acknowledge that exact generation. A newer local generation stays dirty; duplicate acknowledgements are idempotent. Explicit failure keeps pending work. The proof exercises these supported hooks and also checkpoints at barriers; production barriers should reference the journal cursor instead of serializing the full note per acknowledgement.
+- Use PostgreSQL outbox polling with `LISTEN/NOTIFY` as a wake-up optimization, not as the durable queue; poll at least every second to recover a missed notification. Publish after commit and replay by committed cursor. Filter projections for each subscriber; source-only readers do not receive destination content/names after a move.
+- Bootstrap a board snapshot at cursor S, replay permitted events after S, then deliver live without a gap. Below the replay floor, resnapshot. Text reconnect uses checkpoint plus updates and Yjs missing-state exchange after current authorization. Navigation, local selection, camera and presence never enter a content transaction.
+- Checkpoint a note after 256 journal updates or 1 MiB of accumulated update bytes, whichever comes first, and on orderly idle maintenance where useful. These are configurable compaction triggers, not note-size limits. Build from the complete accepted stream through a locked cursor; never overwrite a newer checkpoint with an older room's state. Prune only updates covered by the committed checkpoint/replay policy.
+- Keep minimal accepted-operation identities for the recovery epoch's lifetime so an old in-memory retry cannot recreate content. Verbose event/receipt payloads can compact after seven days behind a recorded replay floor; retain the identity/digest/result cursor. Intentional database restore establishes a new epoch before reopening writes.
+
+### Migration and client integration
+
+- Add versioned SQL migrations and a resumable **per-scope** import. Audit IDs/links, supported legacy HTML and data URLs before transforming anything. Keep the original document/checksum until verification and backup/retention gates pass; inventory unsupported markup instead of silently stripping it. An unsupported document remains recoverable/read-only with explicit diagnostics.
+- Import supported HTML once into engine-native Yjs state; persist that binary state and schema version. The browser proof covers paragraphs, bold, line breaks and intentional empty paragraphs, not every possible historic pasted HTML tag. The official `@tiptap/html@3.35.2` server importer has aligned core/PM peers and MIT metadata; validate its DOM peer and real legacy corpus during 3A, before selecting/installing it.
+- Lock the scope during final import/cutover and atomically set `writer_mode = live`. Every legacy PUT checks that mode **inside its write transaction** and returns a distinct `409 collaboration_required`, never a retryable snapshot version-conflict. A PUT accepted before the fence must be included in the imported state. Do not support dual writers.
+- Verify IDs, hierarchy, item/connection counts, organizer order, text/formatting/blank lines and asset references before enabling the scope. Migrate data URLs through the phase 2E asset path without deleting originals early. This is a new persistence model, not an arbitrary bump to the old document's schema number.
+- Split frontend ownership into transport/session, pending-save state, structural command/apply, editor/schema, presence and local view-state modules. `canvas.ts` remains composition. Preserve current toolbar, scrollbar, navigation, iframe and gesture UX.
+- Lazy-load the editor/provider bundle. Render passive note previews without mounting a full editable Tiptap instance for every canvas item; mount editor surfaces for local editing and visible remotely active text. Preserve local per-note undo and relative selection when changing surfaces; validate that lifecycle in 3D.
+- Rollback preserves accepted journal updates and serves compatible/read-only recovery. It must not reactivate whole-document PUTs over live data. Actual production backup configuration, isolated restore rehearsal and migration rehearsal remain rollout gates.
+
+### Selected limits and measured proof
+
+Keep limits in focused shared configuration/negotiated capabilities so they can be tuned without scattering constants through controllers.
+
+| Area | Initial setting / response |
+| --- | --- |
+| Current snapshot saver, phase 2A | 450 ms input debounce, 2 s maximum wait, immediate appropriate blur/navigation flush; no input-to-blur dependency. |
+| Requests and retry | 15 s cloud/auth deadline; full-jitter exponential delays starting at 1 s, generated delays capped at 30 s. Honor longer `Retry-After`. After eight consecutive transient failures show persistent failure/retry UI; online/reconnect or explicit retry can start another cycle without another edit. Never retry permission/schema/stale-command failures blindly. |
+| Pending memory per tab/scope | At most 512 pending logical batches/commands or 4 MiB encoded pending payload, whichever comes first. Losslessly merge adjacent text updates where possible. At the limit block further mutations with recovery/retry UI; retain existing pending data, never drop oldest edits. No persistent browser outbox. |
+| Text transport | 50 ms fixed batching window, flushed before barriers; 256 KiB incremental frame, 1 MiB full text bootstrap/decoded note-state ceiling initially. Larger paste/update is rejected visibly, not truncated. Inventory existing notes before enforcing migration limits. |
+| Commands and presence | 256 KiB structural command envelope; cursor/gesture previews at most 20/s/session and 2 KiB/presence message. Reject malformed/nonfinite coordinates; coalesce/drop stale previews, not durable operations. |
+| Sessions and presence expiry | Five-minute delegation ticket, one-minute-early renewal, 10 s unauthenticated join deadline. Reuse provider/awareness liveness: native awareness refresh/expiry is approximately 15/30 s; configure/document Hocuspocus's transport timeout at 60 s rather than adding a second competing per-note heartbeat. Disconnected roster is unknown immediately. |
+| Collaborator cache, phase 2C | 100 scoped board entries with 30 s stale-while-revalidate freshness; cache empty results, deduplicate per key, invalidate on grant/hierarchy/auth changes. Cache data never authorizes editing. Cached avatars render without awaiting HTTP. |
+| Proof regression gates | Minimal fixture bundle at most 150 KiB gzip; two-client 5,120-character note with 20 edits, loopback durable-ack + peer-apply p95 under 500 ms. This is a coarse local regression gate, not a product SLA. |
+
+**Executed evidence:** `tests/collaboration-spike` runs isolated real PostgreSQL **17.12** with `fsync` and `synchronous_commit` on, plus Node/Hocuspocus and independent Edge contexts. It passes imported supported HTML/empty lines, concurrent text/bold, relative-caret displacement, local-only undo, Chromium composition during a remote edit, viewer write rejection and deliberately full localStorage. Database locks prove no text broadcast before journal acceptance; blocked/failed saves do not falsely acknowledge, newer edits stay dirty, delete-only updates persist despite an unchanged state vector, and duplicate/lost acknowledgements retry safely. Abruptly killing/restarting Node recovers committed content and open-page pending edits without reseeding.
+
+On Windows / AMD Ryzen 9 5900HS / Node 24.22.1, the recorded smoke run took 13.696 s including fault scenarios; the separate two-client 5,120-character/20-edit sample measured **33 ms p95** for durable acknowledgement plus peer apply, including Playwright coordination/10 ms polling, without simulated network latency. Vite reported **456.87 kB raw / 139.49 kB gzip** for the isolated editor/provider fixture, not the incremental production app cost. The 150 KiB gzip gate passed. These small-fixture results do not explain or measure the production collaborator delay.
+
+Phase 2 captures the real app baseline before optimizations using seeded fixtures: 100 boards, 1,000 items including 2,000-character notes, 10 effective collaborators with inherited grants, and cold/warm avatar loads; also a large single board with 200 visible items and image references. Measure standalone/iframe with realistic network latency and database query plans. Required invariants are zero content writes for navigation/presence and zero awaited collaborator requests on a warm cache hit. Do not turn the local proof's 33 ms into a production p95 promise.
+
 ### Phase 1 readiness review
 
-Product scope is settled; the remaining phase 1 work is engineering validation, not another round of feature questions.
+Product scope and the following phase 1 engineering decisions are settled.
 
 | Exit item | Current status |
 | --- | --- |
 | Sync ownership, UX, reconnect/conflict rules, no browser drafts and same-project Railway approval | Decided and documented. |
-| Platform/library fit | Supported by official documentation; exact compatible package versions/licenses and the Hocuspocus integration still need validation. |
-| Auth/service boundary | Specify how the Node service trusts backend-issued identity, obtains current board/note permissions, renews sessions and handles revocation/moves. Documented requirements are not yet a concrete integration contract. |
-| Storage/protocol/migration design | Lock board materialization versus finer-grained rows, revisions/update identities, note binary-state persistence, committed acknowledgements, replay/checkpoints, recovery epochs and legacy-writer cutover. Actual production migrations belong to implementation, not this review. |
-| Bounded executable proof | Demonstrate editor content compatibility, two-client convergence/local undo/read-only behavior, durable acknowledgement, lost-ack retry and restart/reconnect recovery. No such proof has run yet; do not label it complete from provider docs alone. |
-| Limits and measurable gates | Choose concrete queue/payload/retry/presence settings and representative fixtures/budgets so phase 2 has a baseline and completion criteria. Proposed values above are not measured results. |
+| Platform/library fit | Exact MIT collaboration versions resolved and ran together; test/build license inventory and bounded bundle cost recorded. No paid collaboration service required. |
+| Auth/service boundary | Decided above: existing cookie authority, short ES256 delegation, authoritative SQL access checks, generation-based rooms and renewal/revocation/fencing. Production integration remains 3A/3B, not something the fixture claims to implement. |
+| Storage/protocol/migration design | Decided above: normalized structure, per-note binary journal/checkpoints, versioned events/receipts, transactional outbox/cursors, epoch fencing and atomic legacy-writer cutover. Production SQL/import remains implementation work. |
+| Bounded executable proof | Passed against real PostgreSQL and independent Edge contexts, including supported HTML, composition, relative carets, concurrent formatting/local undo, persist-before-broadcast, failures, delete-only/lost/duplicate acknowledgements and crash/reconnect. |
+| Limits and measurable gates | Concrete initial bounds, measured small-fixture/bundle gates and representative phase 2 baseline fixtures recorded. No production latency/capacity claim. |
 
-Finish these with a bounded phase 1B proof and a final technical decision record, not by implementing the entire live product during planning. Actual Railway provisioning, backup enablement/cost verification and production restore rehearsal are rollout prerequisites; they do not require production credentials or configuration changes to finish the local design.
+The bounded phase 1B proof and technical decision record above complete this planning gate, not the live product. Actual Railway provisioning, backup enablement/cost verification and production restore rehearsal remain rollout prerequisites.
+
+**Phase 1 is complete for planning/feasibility; phase 2A is the next implementation prompt.** The deliberately bounded proof does not cover real account/ASP.NET ticket exchange, transactional production ACL races, hierarchy commands, large-scale load, multi-instance failover, all OS/browser IMEs or production backup/restore. Their explicit phase 3/rollout gates remain mandatory; none is silently marked shipped by this sign-off.
 
 ### Phase 1 reference material
 
@@ -342,3 +432,12 @@ Dependencies: 3A -> 3B; 3C and 3D require 3A/3B and their shared identity/member
 - Reviewed the current plan against the user's confirmed decisions. No additional product requirement decisions are blocking phase 1.
 - Added an exit checklist distinguishing settled requirements/documentation from pending version/provider validation, concrete auth and storage/protocol contracts, bounded executable proof and measurable limits.
 - **Phase 1 is not complete yet. Next work is the bounded 1B proof plus final technical decisions**, not phase 2 or production provisioning. Backup configuration/restore rehearsal remains a rollout gate, not a reason to block local planning. No runtime or deployment changes were made.
+
+## 2026-12-10 - Phase 1B: stack proof and final engineering decisions
+
+- Completed the version/license check with exact compatible Yjs/Tiptap/Hocuspocus pins and a separately locked, intentional harness in `tests/collaboration-spike`. MIT collaboration libraries require no paid cloud product; documented transitive/tool notice obligations separately.
+- Ran the bounded two-user editor/persistence proof against disposable real PostgreSQL 17.12. Covered concurrent formatting/text, supported HTML/empty lines, relative caret movement, local undo, browser composition during a remote edit, read-only rejection, quota-blocked storage, pre-broadcast commit gating, failed/overlapping saves, unchanged-vector deletion, lost/duplicate acknowledgements and abrupt Node restart with open-page reconnect.
+- Found that retry/reconnect can duplicate a valid acknowledgement; the proof now treats matching duplicate receipts idempotently rather than as an error. Provider `synced` remains distinct from durable save feedback.
+- Locked the delegated technical direction: scoped ES256 tickets without sharing the existing cookie secret; current transactional access checks and access-generation rooms; normalized structural rows; stable note binary journals/checkpoints; explicit save barriers, revisions/outbox/replay, restore/service fencing and atomic legacy-writer migration.
+- Selected bounded memory/payload/cache/retry/presence defaults and recorded a reproducible smoke measurement: 33 ms p95 for two-client 5,120-character/20-edit durable ack + apply on loopback; 139.49 kB fixture gzip bundle. These are not production collaborator-performance measurements.
+- **Phase 1 planning/feasibility is complete. Next: phase 2A**, first reproducing and fixing actual save reliability/quota symptoms with baseline instrumentation. No production application/dependency, backend/database, credential or Railway changes were made; only the plan, architecture/testing documentation and isolated harness changed. `img.png` remains untouched.

@@ -93,6 +93,8 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
   - Keyboard bindings and routing.
 - `src/styles/canvas/*.css`
   - Split styles by concern (`layout`, `selection`, `scrollbars`, `items/*`, etc.).
+- `tests/collaboration-spike/`
+  - Separately locked phase-1 Yjs/Tiptap/Hocuspocus feasibility harness with disposable real PostgreSQL and independent browser clients. Test-only; not application transport, production authentication, or deployment code. Technical target contracts live in `Live sync plan.md`.
 
 ## Current feature mechanics (source of truth)
 
@@ -220,6 +222,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - The client now has typed parsers for realtime session negotiation and presence event envelopes (`notes-realtime.v1`), aligned to backend response/event wire contracts.
 - The client now includes a dedicated realtime session negotiation client (`/v1/notes/realtime/session`) that can request owner/scoped collaboration session metadata for future transport wiring.
 - No live websocket/broadcast transport or remote cursor/caret rendering is enabled yet.
+- The isolated collaboration proof covers editor convergence, relative carets/local undo, supported HTML/blank lines, browser composition, read-only rejection, commit-before-broadcast, save acknowledgements and crash/reconnect. It does not enable these features in the application or prove production ACL/migration/multi-instance behavior.
 
 ### Persistence
 
@@ -286,6 +289,7 @@ Do not leave `AGENTS.md` stale.
 
 - Open the dev or preview server at `localhost`, `127.0.0.1`, or `[::1]` to edit notes as a simulated signed-in account without deploying or logging in. Development notes survive reloads in their own browser bucket and never sync to a real account. Other hostnames always use real authentication and cloud persistence.
 - `npm run test` runs unit tests. `npm run test:e2e` builds and runs isolated Playwright browser regressions against a local server with mocked API responses (no real accounts/database); Windows uses installed Edge, and other platforms require `npx playwright install chromium`.
+- The optional phase-1 proof has separate dependencies: `npm.cmd ci --prefix 'tests\collaboration-spike'`, then `npm.cmd test --prefix 'tests\collaboration-spike'`. It starts/stops loopback-only services and a disposable PostgreSQL cluster; never point it at Railway or pass production credentials. See its README for platform requirements and limitations.
 
 When starting the dev server, use background mode:
 

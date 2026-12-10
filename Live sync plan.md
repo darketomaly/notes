@@ -1,47 +1,242 @@
 # Goal
 
-When collaborators are logged in at the same time, they can see who's online and who's not, are able to collaborate on the same note document at the same time, and are able to see each other's mouses.
+Collaborators can edit the same notes simultaneously without refreshing, see who is connected, and see each other's cursors without losing independent navigation or overwriting unrelated edits.
 
-The implementation will be split into multiple phases. Each phase having multiple prompts.
+The order is **define the synchronization contract -> fix saving and optimize -> implement live collaboration**. A working connection is not proof of durable saving or correct conflict handling.
 
-On each prompt done, please briefly write the progress on # Progress output, so AI agents can continue previous work without problems.
+## Cloned repos you can edit, locally, with no worktrees
+- Notes (Where the notes live): C:\Development\notes
+- Framework backend (Backend for the notes): C:\Development\framework-backend
+- Main site (Is what stores the authentication and uses an iframe to display the notes repo): C:\Development\framework-site
 
-Edit this document's plan during the phase 1. And on phase 2 and 3 just write on the output.
+## How to use this document
+
+- Each phase contains prompt-sized tasks. Finish one bounded task, record its result under **Progress output**, and leave explicit dependencies/blockers for the next prompt.
+- During phase 1, edit the plan itself. During phases 2 and 3, leave the plan unchanged and append results, measurements, decisions and necessary deviations only under **Progress output**.
+- This is a target design, not a description of shipped functionality. `AGENTS.md` remains the current behavior reference and must be updated alongside later runtime changes.
+- Work spans `darketomaly/notes` (canvas/editor/UX), `darketomaly/framework-backend` (authorization, database and APIs), and potentially a dedicated collaboration service. A frontend-only change cannot complete backend tasks.
+- Phase 1A below is documented. Phase 1B's editor/provider/deployment validation remains a gate before phase 2. No live engine, new schema or transport has been implemented by this planning pass.
+- Do not silently advance phases, install a collaboration stack, deploy services, or migrate production data as part of planning.
 
 # Phase 1/3: Plan
 
-We need to define what we want to be live synced. This way the optimization phase and the live sync phase don't do things that are going to have to be rewritten.
+## 1A. Requirements and architecture contract
 
-We also need to define what the user will see, UX wise, like each other's cursors, a green circle around their profile pictures, etc.
+### Current implementation and reported incident
 
-| Data | Intended behavior |
+Source review on 2026-12-10 established:
+
+- `model.ts` embeds child boards in group items. `document.ts` snapshots the entire tree together with board path, selection and camera. Schema version 1 is not an edit revision.
+- `state.ts` marks navigation as a document change. `canvas.ts` sends editable changes into autosave and same-origin tab sync.
+- `items/note.ts` updates text in memory on input but notifies persistence on blur. `autosave.ts` debounces queued saves by 450 ms, serializes requests, retains failed work, and has no independent scheduled failure retry. The cloud fetches have no explicit application request deadline.
+- `tab-sync.ts` broadcasts full documents and also writes them to `notes.canvas.tab-sync-event` in localStorage. This happens even with one tab and even when BroadcastChannel succeeds. The existing test explicitly expects both writes.
+- The reported `QuotaExceededError` is a browser storage limit, not an API rate limit. It does not by itself explain the user's observed autosave interruption and recovery about a minute later: autosave is queued first and the storage exception is caught. Investigate both symptoms, not only the console error.
+- Images and group backgrounds are stored as data URLs. Grant lists are fetched per board without a multi-board result cache; requests are globally serialized.
+- The backend stores one versioned JSONB document per owner/workspace, separate grants/invitations, and a board index. The index trigger deletes/rebuilds all indexed boards after document updates. Grant-list validation loads/projects the document rather than relying on indexed board metadata.
+- Realtime session negotiation exists, but `realtimeDocumentOps` is false. Frontend contracts currently cover cursor/selection/caret/leave presence, not durable editing. Integer caret offsets are not a sufficient future concurrent-text protocol.
+- `history.ts` restores whole snapshots. Remote apply rerenders a board and can defer updates until inline editing ends. Neither is the final collaborative editing mechanism.
+
+Relevant frontend ownership is in `src/scripts/canvas/` and `src/scripts/canvas.ts`. Backend references are `src/Notes/NotesDocumentApi.cs`, `NotesShareGrantsApi.cs`, `NotesRealtimeSessionApi.cs`, and `src/Database/Migrations/`. Backend source was reviewed at commit `025b98944423da3e0f64eb9d57137616270b8e81`; recheck its checkout before implementation. This was source review, not production database inspection or latency measurement.
+
+### What synchronizes
+
+| Data | Ownership and synchronization contract |
 | --- | --- |
-| Note text and formatting | Durable, live updates; simultaneous typing must merge without replacing the whole note |
-| Item creation/deletion, position and size | Durable, shared changes; define conflicts such as moving an item while another user deletes it |
-| Groups and organizers | Shared titles, backgrounds, membership, ordering and hierarchy |
-| Connections | Shared creation/deletion; removing an item must handle dependent connections consistently |
-| Images | Shared asset references and dimensions—not repeatedly transmitted image bytes |
-| Sharing permissions | Server-authoritative; changes update collaborator lists and enforce revocation |
-| Online status, cursors, carets and drag previews | Ephemeral presence; expires after disconnect |
-| Camera, open board, local selection and open menus | Independent per user/tab; navigation must not move another person’s view |
-| Undo/redo | Normally reverses the current user’s changes without undoing other collaborators’ work |
+| Note text and formatting | Durable per-note rich-text operations; concurrent insert/delete/formatting merges through an established engine, never whole-HTML last-writer-wins. Preserve bold, pasted supported content, line breaks and intentional empty lines. |
+| Items | Durable IDs, types, creation/deletion, final world position and user-controlled dimensions. Different properties can change independently. Draft item creation/duplication includes its initial content as one logical operation. |
+| Groups | Durable group/board title, background asset reference, parent placement and hierarchy. Group title and board title are one logical rename, not competing sources of truth. Moving a group preserves its subtree. |
+| Organizers | Durable membership, ordering, title and user-controlled sizing. Derived auto-layout is deterministic, not a stream of competing saves from every observer. |
+| Connections | Durable IDs and same-board endpoints. Connection drafts are local; committed edges synchronize. |
+| Images | Durable authorized asset reference and dimensions. Upload bytes through the asset API once, not through every edit or presence message. |
+| Sharing grants | Server-authoritative roles and inherited scopes. Grant changes invalidate collaborator data and active access. Clients cannot grant themselves access through an edit document. |
+| Cursor, remote selection, caret and gesture previews | Ephemeral, scoped presence. Selection is local UI state with an optional presence copy, not durable shared selection. Preview movement does not create database/history entries per pointer event. |
+| Camera, active board/path, URL/title, menus, hover, local focus and formatting intent | Local to each tab. Existing per-board camera memory and independent navigation remain. A collapsed caret's future bold-typing intent is local; applied formatting is shared. |
+| Undo/redo | Local history of this session's own actions. Undo issues new authorized changes; it does not restore an old shared document or undo other people's intervening edits. |
 
-The document must also define **cross-board moves, reconnect behavior, unsaved edits, concurrent conflicts, and what “saved” means**. Listing fields alone isn’t enough.
+Stable board/item/note/connection IDs survive moves; duplicates get new IDs throughout the copied subtree. Audit legacy ID uniqueness before choosing update stream keys. No shared change may depend on DOM position or array index alone.
 
-**One important caveat:** evaluate the rich-text collaboration engine during this design stage, before committing to storage/API changes.
+### Concurrent changes and transaction rules
+
+| Situation | Required result |
+| --- | --- |
+| Two people type in one note | Merge character and formatting operations; preserve both contributions, caret position and IME composition. Do not wait for either editor to blur. |
+| Two people edit different notes or properties | Both changes survive; no owner-document replacement or unnecessary cross-board conflict. |
+| Two changes to the same scalar property | The authoritative server serializes accepted commands; the later accepted value wins. Use server revisions, not client wall clocks. Apply only the specified property. |
+| Two drags/resizes of the same item | Show both users' gesture presence; each completed gesture is a validated command. The later accepted final geometry wins. Pointer previews never overwrite committed state. |
+| Rename, group/organizer reorder or membership change | Use stable target IDs and explicit placement/preconditions. Serialize conflicting membership/order commands and return canonical order; reject invalid stale targets explicitly. |
+| Delete versus edit/move | Deleted targets reject later commands/updates. Accepted text edits preceding deletion remain in recovery/history storage but do not resurrect the item. Reject stale queued updates after deletion. |
+| Delete a group | Remove its subtree and dependent connections atomically; terminate affected subscriptions. Other clients navigate locally to the nearest readable surviving ancestor, or the access screen. |
+| Delete an organizer | Preserve the existing contract: release its children onto the board rather than deleting them. |
+| Move items between boards | One server transaction checks edit access to source and destination, updates membership, and retains IDs. Organizers carry their contained children. Preserve only connections whose endpoints both move; remove crossing edges, matching current behavior. |
+| Move a group into its descendant | Reject the cycle, including races with another hierarchy change. |
+| Permission changes during an operation | Validate current access at acceptance. A transaction either commits before revocation or is rejected afterward; queued work cannot bypass a changed role. Re-evaluate inherited access after hierarchy changes. |
+| Collaborative undo | Text undo tracks local transaction origins. Structural undo uses a conditional inverse and current authorization; if the target changed incompatibly, explain that undo is unavailable rather than overwriting another user's work. |
+
+Cross-board moves are not two independent client saves. Lock/serialize affected structural records consistently. A server transaction must also emit durable events for all affected boards; subscribers see a canonical transfer, not duplicated or permanently missing items.
+
+Moving a note must preserve its rich-text identity and accepted updates while changing who may subscribe. Events sent to source-only readers must not reveal inaccessible destination board names, contents or presence. Already-downloaded content cannot be retroactively erased from another person's device.
+
+### Collaboration UX
+
+- The avatar cluster means **people with access to the current board**, including inherited access. Distinguish direct/inherited grants in the profile popover. Removing an inherited grant targets its actual granting scope with clear copy, or directs the owner to that scope; never pretend to revoke only one child board.
+- A green outline means that person has a live authorized notes session in this owner/workspace, visible within the viewer's readable scope. It does not mean merely logged into the main site, typing, or "saved." No green outline means not connected only when the presence roster is current; before that, status is unknown.
+- Tooltips/popovers explicitly say "Online in this board", "Online in another shared board", "Offline", or "Status unavailable". Never disclose an inaccessible board's name or a person's unrelated browsing activity.
+- Aggregate multiple tabs/devices into one avatar per authenticated user. Keep separate session identities internally; one tab leaving must not make another session disappear. Show online owners too, even though owners have no self-grant. Identify the current user as "You".
+- Draw remote cursors with a stable user color and username in world coordinates, only for the same board. Give pointer overlays `pointer-events: none`; camera/zoom changes must not misplace them. Hide a cursor when it leaves the canvas, switches boards or expires.
+- Remote item selections use colored outlines; remote text carets/ranges use editor-relative anchors, not raw HTML/string offsets. These overlays do not change local selection or steal focus.
+- Throttle cursor/gesture previews, interpolate only visually, and send final committed geometry reliably. Presence cannot block durable edits. On reconnect discard old cursor/gesture packets instead of replaying them.
+- Do not follow another user's camera or board. Follow-user mode, global account presence, comments, public anonymous editing and persistent offline-first editing are outside the first release.
+- Preserve own-Home behavior, deep links/iframe URL bridging, viewer read-only behavior, custom scrollbars, drop animations, keyboard shortcuts and intentional empty note lines. Collaboration overlays/status need accessible names, non-color status cues, and reduced-motion handling.
+
+### Saving, disconnects and recovery
+
+Keep connection status separate from saving status. The existing timed toast is suitable for outcomes, not the only place to show an ongoing unsaved/error state.
+
+| Save state | Meaning shown to the user |
+| --- | --- |
+| Unsaved changes | A local content change exists that is not durably acknowledged. Input, not just blur, enters this state. |
+| Saving | An attempt is in flight. Newer edits keep the document dirty even if an older attempt succeeds. |
+| Saved | Every local change through the displayed revision/generation has a durable server acknowledgement. A sent message, peer echo, open socket or provider `synced` event is insufficient. |
+| Reconnecting / unsaved changes | Connection is unavailable; pending work remains in this page's memory. Last acknowledged edits remain saved, but new work is not. |
+| Save failed / action required | Retry budget, access or validation needs attention. Keep a persistent indication and an explicit retry/recovery action; never silently label discarded or server-winner edits as saved. |
+
+- In phase 2, debounce text input and impose a maximum wait so continued typing cannot postpone saving forever. Keep blur/navigation flush behavior where appropriate.
+- Bound cloud/auth request duration. Retry transient failures with bounded exponential backoff and jitter; respect `Retry-After`. Do not blindly retry invalid payloads or permission denials.
+- A timeout may happen after a server commit. Retries must be idempotent or reconcile the already-committed result; do not generate duplicate items/assets or overwrite newer content.
+- Retain pending edits across transient failures within the same authorized page/session. Reconnect fetches current access and missing server changes before rebasing/replaying pending work. A rejected stale structural command needs visible reconciliation.
+- The first release does not promise recovery after closing/reloading the page. Do not introduce a production localStorage/IndexedDB document cache implicitly. Warn on unload while dirty where browsers permit; provide a deliberate copy/export recovery path while access remains authorized.
+- Bound the in-memory pending queue by count/bytes. At the limit, stop accepting additional edits with an explicit explanation and recovery action; do not silently drop old edits. Exact limits are a phase 1B decision.
+- Logout/account/owner-scope transitions must never send one scope's queued edits to another. Preserve existing fail-closed logout cleanup; do not expose private content after revocation. A transient reconnect is not an account switch.
+- Remote updates apply to the active editor and affected items without replacing the editor DOM, losing composition/selection, or waiting indefinitely for blur.
+
+### Engine evaluation and preferred direction
+
+This is a documentation-based evaluation, not a completed integration spike or performance benchmark.
+
+| Approach | Fit and tradeoff | Decision |
+| --- | --- | --- |
+| Yjs + Tiptap's ProseMirror-based editor/collaboration binding | Existing rich-text merge model, relative positions and origin-scoped undo; works without React/Vue. Requires replacing raw contenteditable/execCommand editing, checking imported HTML, compatible versions and a durable server provider. | Preferred candidate for the phase 1B spike; use only the needed editor features and preserve the existing floating toolbar/UX. |
+| Yjs + direct ProseMirror binding | Similar merge foundation with tighter low-level control, but more editor setup and behavior ownership. | Fallback if the Tiptap adapter cannot preserve required behavior or adds unacceptable cost. |
+| ProseMirror's central-authority collaboration | Established step/version/rebase approach, but the server must process the editor model and implement persistence, retry and recovery correctly. | Viable alternative if deployment constraints rule out the preferred CRDT provider; not a custom HTML diff algorithm. |
+| Whole-document snapshots over WebSocket or polling | Easy transport change but retains overwrite conflicts, expensive payloads and active-editor replacement. | Rejected as the live-editing architecture. Periodic refresh is not co-editing. |
+
+Preferred architecture: **server-authoritative structural commands plus isolated per-note rich-text collaboration**.
+
+- Structure, hierarchy, connections, membership and ACL checks remain server-authoritative. The merge engine does not enforce business invariants or authorize cross-board moves.
+- Each note has an isolated rich-text document keyed by owner/workspace/stable note identity; its current board membership determines access. Do not give a scoped collaborator an owner-wide CRDT that contains unreadable boards.
+- A text update must not carry permission, placement or arbitrary structural changes. Validate room identity, access, size and supported content. A mergeable binary update is not automatically a valid/authorized update.
+- Use a maintained provider where practical, but verify its authentication, read-only enforcement, persistence acknowledgements, storage fallback and deployment behavior. Do not assume a generic demo server satisfies these requirements.
+- A JavaScript Yjs provider may require a dedicated Node/TypeScript service alongside the ASP.NET backend. No compatible production C# provider or new deployment is assumed. The backend remains the authorization authority; any service-to-service credential/session mechanism needs an explicit contract.
+- Resolve the provider/server choice during phase 1B before committing database/wire formats. No paid hosted service or replacement of the current application framework is assumed.
+- Do not run competing editor history systems, reseed initial note HTML on every reconnect, or let mixed editor schema versions silently delete unsupported content. The editor integration must fail visibly on incompatible schema and preserve the canonical data.
+
+### Storage, transport and migration boundaries
+
+PostgreSQL remains the durable source of truth. These are logical responsibilities, not approved SQL migrations:
+
+| Responsibility | Target shape |
+| --- | --- |
+| Board metadata/structure | Indexed IDs, ancestry/placement, canonical item properties and revisions; support transactional source/destination changes. Phase 1B selects board JSONB materialization versus finer-grained rows from measured needs. |
+| Rich-text state | Per-note engine-native checkpoint plus incremental updates, with stable identity across moves. HTML/JSON exports are derived compatibility/read representations, not an independent competing writer. |
+| Durable update stream | Operation/update identity, authenticated actor/session, scope, committed ordering cursor, schema version and payload. Commit state, deduplication record and publishable event atomically. |
+| Read snapshots/checkpoints | Board-scoped recovery/bootstrap representations at an explicit stream boundary. Compact history with a safe replay floor; clients older than the floor resynchronize. |
+| Assets | Authorized asset metadata/reference plus external byte storage. Control upload/read permissions, retries, size/type limits and deferred cleanup of unreferenced assets. |
+| Grants | Existing authoritative sharing storage, with inherited roles resolved per board. Presence or editor documents cannot modify grants. |
+| Presence | Expiring session state in the transport/shared ephemeral store. Do not write every cursor or heartbeat into PostgreSQL or the content history. |
+
+- Use server ordering for structural commands and engine state vectors for text merging, not `metadata.updatedAt` or another client's clock to choose a whole-document winner.
+- A join returns a snapshot at a known committed boundary and replays the gap before entering live delivery. Deduplicate retries/replays by stable IDs; no lost interval between initial GET and socket subscription.
+- Acknowledge durable changes only after storage commit. If publication fails afterward, a transactional outbox or equivalent replayable mechanism delivers the committed event later.
+- Multiple backend/service instances must share authorization invalidation, event delivery and presence expiry. Sticky sessions alone do not provide durable recovery or correct cross-instance collaboration.
+- Authenticate every subscription, validate edits against current role/membership, and terminate/downgrade subscriptions on revocation. Independently validate WebSocket origin/session renewal in embedded and standalone use.
+- Adapt the existing `notes-realtime.v1` capability/protocol boundary explicitly. Current integer caret payloads require a negotiated compatible extension or a version bump for relative anchors; old clients must not misinterpret new messages.
+- Existing document GET/PUT continues only as a controlled legacy path during migration. A live-enabled scope must have one authoritative write model: fence incompatible snapshot PUTs so an old tab cannot overwrite newer collaborative updates.
+- Import legacy HTML and data URLs once, preserve IDs/formatting, and make migration resumable/idempotent. Exact schema changes require versioned migrations and fixtures; do not bump `CANVAS_DOCUMENT_VERSION` for this plan or behavior-only changes.
+- Roll out behind a server-enforced capability/feature gate after backups and migration rehearsals. Rollback must preserve accepted updates, using compatible materialization or read-only recovery, never reactivate an older destructive snapshot writer.
+
+### Acceptance scenarios and measurements
+
+Use independent authenticated browser contexts for two different users, not only same-origin tabs. Also cover one user in two tabs, localhost mocks, standalone notes and the iframe host.
+
+| Scenario | Required outcome |
+| --- | --- |
+| Single-tab storage quota failure | Cloud saving and its status remain correct even with full/blocked localStorage; no repeated mandatory full-document storage writes. |
+| Input without blur and continuous typing | Saves start within the configured maximum wait and show pending/saved accurately without focus loss. |
+| Slow request, timeout, lost acknowledgement and transient failure | No indefinitely blocked queue, duplicate commit, silent loss, false saved status or account-scope crossover; retries recover without requiring another edit. |
+| Simultaneous text edits/formatting, including IME and empty lines | Both clients converge with preserved formatting/carets; text undo removes only the local user's contribution. |
+| Different items/properties and competing gestures | Independent changes survive; same-property winners are deterministic and gesture previews create no durable per-frame writes. |
+| Move/delete/reorder race and hierarchy cycle attempt | Valid state converges atomically; no duplicate placement, dangling connection, cycle or resurrection. |
+| Permission inheritance, viewers and mid-session revocation | No unauthorized reads/writes/presence; list/manage access reflects direct versus inherited grants and loss of access takes effect on active sessions. |
+| Disconnect, reconnect, service restart and replay past compaction | Authorized clients recover all acknowledged updates and safely reconcile pending changes without a manual page refresh. |
+| Presence across tabs/devices/boards | One roster entry per user, correct per-session expiry, same-board cursor visibility and no stale green state when the local roster is unknown. |
+| Independent navigation and remote apply | Other users/tabs keep their board/camera/focus; own-Home, deep links and current interaction contracts remain intact. |
+| Mixed old/new clients and migration retry | No dual-writer corruption, duplicate HTML import or silent schema-driven deletion. |
+
+Capture a baseline before changing performance behavior: edit-to-durable-ack, group-navigation-to-avatar-data and avatar-paint times, event-loop long tasks, snapshot/update bytes, save/query counts, board-index rows changed and conflict rate. Distinguish network/asset time from database execution; use query plans before adding indexes.
+
+Proposed engineering defaults for phase 1B to validate, not measured promises: retain 450 ms input debounce with a 2 s maximum wait; 15 s cloud request deadline; retry delays starting at 1 s with jitter and a 30 s ceiling; presence previews capped at 20 messages/s/session. Presence heartbeat/expiry should have one negotiated source of truth rather than competing provider and app timers.
+
+Record a reproducible fixture size, client count, network latency and hardware before setting p95 latency/payload budgets. A cached board's collaborator data should render without awaiting a network request; navigation/presence alone should create zero content writes. Do not declare a performance win from a faster localhost mock alone.
+
+## 1B. Next planning prompt: validate and lock the implementation choices
+
+**Objective:** resolve the remaining technical gates before optimization implementation. Keep production behavior unchanged; any executable spike must be isolated, bounded and kept only as an intentional test/harness, not loose scratch files.
+
+1. Recheck backend/service deployment constraints and exact candidate versions/licenses. Decide whether the Yjs server can be deployed and integrated with current auth and PostgreSQL; document the fallback if not.
+2. Validate a minimal editor/provider proof with two independent clients: concurrent rich text/formatting, imported legacy HTML/empty lines, IME, relative carets, local-only undo, read-only access and reconnect without duplicated initial content. Measure integration/bundle cost; select one editor/engine/provider.
+3. Prove what event represents durable acknowledgement, including a lost-ack retry and server restart. Verify the provider's cross-tab implementation does not reproduce the storage quota bug.
+4. Lock stream/room boundaries, structural preconditions, cross-board transaction strategy, mixed-client write fence, read-model/storage approach and compaction/replay recovery. Note how a moved/deleted note invalidates active text access.
+5. Select bounded queue/timeout/retry/presence settings and measurable regression budgets using representative fixtures. Record unresolved product/deployment approvals explicitly.
+6. Finalize phase 2/3 prompt contracts and mark phase 1 complete only when these decisions have evidence. If a gate is blocked, record it; do not guess an unsupported server implementation or claim the spike passed.
+
+### Phase 1 reference material
+
+Official documentation reviewed on 2026-12-10; recheck selected package versions before implementation:
+
+- [Yjs incremental updates and state vectors](https://docs.yjs.dev/api/document-updates)
+- [Tiptap without a frontend framework](https://tiptap.dev/docs/editor/getting-started/install/vanilla-javascript)
+- [Tiptap collaboration, schema handling and history](https://tiptap.dev/docs/editor/extensions/functionality/collaboration)
+- [Direct ProseMirror/Yjs binding](https://docs.yjs.dev/ecosystem/editor-bindings/prosemirror)
+- [Yjs relative positions](https://docs.yjs.dev/api/relative-positions) and [origin-scoped undo](https://docs.yjs.dev/api/undo-manager)
+- [Yjs awareness](https://docs.yjs.dev/api/about-awareness) and [WebSocket provider behavior](https://docs.yjs.dev/ecosystem/connection-provider/y-websocket)
+- [ProseMirror central-authority collaboration example](https://prosemirror.net/examples/collab/)
 
 # Phase 2/3: Optimization
 
-- You can hit a rate limit sometimes on the tab syncing. It's s only a symptom, and not the root of the problem. The problem is that syncing/auto-save is too expensive, and it's going to worsen the more notes there are on a document.
-- Separate view/navigation state from shared content.
-- Cache collaborator lists with explicit invalidation.
-- Remove full-document parsing from collaborator queries.
-- Avoid rebuilding the board index for unrelated edits.
-- Move uploaded images into asset storage.
-- Establish an update path that can change individual items without rebuilding the board.
+Prerequisite: phase 1 is signed off, including the engine/provider and deployment gates. Optimization must keep the current app functional before live transport exists.
 
-# Phase 3/3 : Live sync implementation
+| Prompt | Bounded deliverable and completion gate |
+| --- | --- |
+| 2A - Saving reliability and observability | Reproduce the reported single-tab quota case independently of cloud stalls. Make BroadcastChannel primary with a real, bounded fallback and explicit degraded-state reporting. Add input-driven debounced/max-wait saves, bounded requests, safe automatic retry and persistent acknowledgement-based save status. Regressions cover stalled requests, quota, no-blur typing, newer queued edits and auth changes. Do not report quota cleanup alone as an autosave fix. |
+| 2B - Content/view-state separation | Navigation, camera and local selection no longer dirty, timestamp, save or broadcast shared content. Applying updates preserves each tab's current readable board/camera. Retain deep links and own-Home semantics; explicitly handle legacy saved view fields without an unnecessary schema bump. |
+| 2C - Collaborator cache and request lifecycle | Bounded in-memory results keyed by authenticated user/owner/workspace/board, including empty results. Render cached data immediately, deduplicate per key, avoid global request blocking, and guard success AND error paths against stale scopes. Failed loads remain retryable. Invalidate affected descendant results after inherited grant changes and clear on auth/scope changes; never cache authorization as permission to edit. |
+| 2D - Backend sharing/query work | Use authoritative indexed board existence/ancestry for grant queries and inherited collaborator/access resolution without projecting note bodies. Match indexes to actual active-grant queries, validate query plans and avoid new blanket JSONB indexes. Deliver backend contracts before dependent frontend changes; preserve fail-closed behavior. |
+| 2E - Asset storage | Implement authorized upload/read/reference lifecycle in the backend/storage deployment, then integrate image/background creation in notes. Preserve old data URLs during a resumable verified migration; never delete originals before replacement is durable. Bound uploads and make retries safe. |
+| 2F - Bounded persistence and rendering work | Avoid full board-index rebuilds for nonstructural edits; keep index changes atomic with structure. Establish focused content-change/apply boundaries and affected-item rendering without installing a second competing sync model. Reduce redundant whole-tree cloning/serialization only where measurements justify it. Preserve active editor/selection and existing gesture behavior. |
 
-Given our requirements, need to plan how we will do this. Use libraries, plugins or frameworks that actually make sense, if needed.
+Dependencies: 2A precedes later runtime changes; 2B precedes 2F. 2C can proceed independently of 2D for current direct-grant caching, but inherited-list UX waits for 2D's backend contract. 2E is backend-first. Record baselines/results in Progress output; update `AGENTS.md` with each shipped behavior change.
+
+# Phase 3/3: Live sync implementation
+
+Prerequisites: phase 2 reliability gates pass and phase 1's chosen architecture is deployable. Reuse the chosen libraries; do not invent a rich-text merge algorithm.
+
+| Prompt | Bounded deliverable and completion gate |
+| --- | --- |
+| 3A - Durable protocol and storage | Implement versioned edit/ack/rejection/replay contracts, durable deduplication, checkpoints/update storage, migrations and publish-after-commit recovery. Prepare the server-enforced single-writer capability fence and verified legacy import. |
+| 3B - Authorized transport and recovery | Implement authenticated subscriptions, snapshot-plus-gap replay, session renewal, permission invalidation and cross-instance delivery. Persist-before-ack, reconnect and restart behavior must work before presenting a green live/saved state. |
+| 3C - Structural editing | Wire item/group/organizer/connection commands, atomic cross-board transfers, concurrent geometry/property rules, targeted rendering and conditional local structural undo. Preserve source/destination authorization and independent navigation. |
+| 3D - Rich-text editing | Integrate the validated editor/engine/provider, per-note identity, input updates, relative carets, local-origin undo and migration of legacy content. Remove whole-HTML replacement and blur-only sync from the collaborative path. Validate note move/delete access races. |
+| 3E - Presence UX | Add scoped roster, online avatar outlines/tooltips, world-coordinate cursors, remote item/text selections and expiring gesture previews. Aggregate sessions, handle unknown/disconnected status, and keep presence off durable save/history queues. |
+| 3F - Integration and rollout | Exercise the acceptance matrix across accounts/tabs/iframe, network faults, revoked access, large fixtures, compaction, restart and multiple instances. Rehearse migration and non-destructive rollback; enable capabilities gradually only after the data-safety gates pass. |
+
+Dependencies: 3A -> 3B; 3C and 3D require 3A/3B and their shared identity/membership contracts. 3E requires 3B plus the editor-relative position contract for text carets. 3F requires all previous deliverables. Text or structural work may be developed independently behind disabled capabilities, but incomplete co-editing must not be presented as ready.
 
 # Progress output
+
+## 2026-12-10 - Phase 1A: synchronization contract and implementation roadmap
+
+- Completed the first planning prompt: mapped current code/backend foundations; defined durable/local/presence ownership, conflict rules, cross-board transactions, access-aware online/cursor UX, acknowledgement-based saving, reconnect/undo, migration and rollout constraints.
+- Corrected "tab-sync rate limit" to browser storage quota and retained the actual autosave interruption as a separate unresolved incident. Prioritized saving reliability ahead of performance and live transport.
+- Reviewed official editor/Yjs documentation. Preferred candidate is Yjs with a Tiptap adapter for isolated note text, plus server-authoritative structural commands. This is a recommendation, not an installed stack or proven provider/deployment.
+- Split phases 2 and 3 into bounded prompts with dependencies and acceptance gates. No runtime, package, schema or deployment changes were made. The existing `img.png` was left untouched.
+- **Phase 1 remains in progress. Next prompt: 1B**, validate the editor/provider/backend fit, durable acknowledgement/recovery, exact storage/protocol choices and measured limits. Do not start phase 2 or claim live collaboration works before that gate is resolved.

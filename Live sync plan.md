@@ -7,7 +7,7 @@ The order is **define the synchronization contract -> fix saving and optimize ->
 ## Current status (authoritative)
 
 - **Phase 1 technical planning and bounded local proof:** complete within the scope recorded in the readiness review.
-- **Phase 1 sign-off:** awaiting user review; technical completion is not approval to advance automatically.
+- **Phase 1 sign-off:** approved by the user on 2026-12-10; phase 2 remains not started.
 - **Phase 2 - Optimization:** not started.
 - **Phase 3 - Live sync:** not started.
 - **Production readiness:** not complete. Real authentication/ACL integration, migrations, deployment, backup/restore verification and the other implementation/rollout gates below remain outstanding.
@@ -27,14 +27,14 @@ This summary and each phase's task/readiness section describe the current state.
 - If implementation requires an agreed deviation, update the affected design and dependent tasks in place and explain the current rationale there. Documentation cleanup alone must not change a task's completion status, waive verification gates or authorize the next phase.
 - This is a target design, not a description of shipped functionality. `AGENTS.md` remains the current behavior reference and must be updated alongside later runtime changes.
 - Work spans `darketomaly/notes` (canvas/editor/UX), `darketomaly/framework-backend` (authorization, database and APIs), and potentially a dedicated collaboration service. A frontend-only change cannot complete backend tasks.
-- Phase 1A/1B's design decisions and bounded feasibility proof are complete; phase sign-off remains subject to user review as recorded above. The user selected Yjs + Tiptap, approved clean architectural/database refactoring with data-preserving migrations, and accepted a collaboration service in the same Railway project. Recovery covers durable saved edits and open-page reconnect, without persistent browser drafts. The proof lives only in `tests/collaboration-spike`; the application still has no live transport, new production schema or deployed collaboration service.
+- Phase 1A/1B's design decisions and bounded feasibility proof are complete, with user sign-off recorded above. The user selected Yjs + Tiptap, approved clean architectural/database refactoring with data-preserving migrations, and accepted a collaboration service in the same Railway project. Recovery covers durable saved edits and open-page reconnect, without persistent browser drafts. The proof lives only in `tests/collaboration-spike`; the application still has no live transport, new production schema or deployed collaboration service.
 - Do not silently advance phases, install collaboration dependencies into the application, deploy services, or migrate production data as part of planning. Phase 1B's separately locked test harness is the bounded exception, not production integration.
 
 # Phase 1/3: Plan
 
 **Purpose:** define what synchronizes, settle the architecture/recovery contracts, and validate the selected libraries in an isolated proof before changing the application.
 
-**Status:** technical planning and bounded local proof complete; user review/sign-off remains pending. Completed work, evidence and remaining gates are summarized in the readiness review below.
+**Status:** technical planning and bounded local proof complete; user review/sign-off approved on 2026-12-10. Completed work, evidence and remaining production gates are summarized in the readiness review below.
 
 ## 1A. Requirements and architecture contract
 
@@ -349,7 +349,7 @@ Phase 2 captures the real app baseline before optimizations using seeded fixture
 
 ### Phase 1 completed work and readiness
 
-The table distinguishes completed planning/feasibility work from the remaining user sign-off. Production implementation and verification are separate gates.
+The table records completed planning/feasibility work and user sign-off. Production implementation and verification are separate gates.
 
 | Exit item | Current status |
 | --- | --- |
@@ -359,11 +359,11 @@ The table distinguishes completed planning/feasibility work from the remaining u
 | Storage/protocol/migration design | Decided above: normalized structure, per-note binary journal/checkpoints, versioned events/receipts, transactional outbox/cursors, epoch fencing and atomic legacy-writer cutover. Production SQL/import remains implementation work. |
 | Bounded executable proof | Passed against real PostgreSQL and independent Edge contexts, including supported HTML, composition, relative carets, concurrent formatting/local undo, persist-before-broadcast, failures, delete-only/lost/duplicate acknowledgements and crash/reconnect. |
 | Limits and measurable gates | Concrete initial bounds, measured small-fixture/bundle gates and representative phase 2 baseline fixtures recorded. No production latency/capacity claim. |
-| User review/sign-off | Pending; phase 2 has not started. |
+| User review/sign-off | Approved by the user on 2026-12-10; phase 2 has not started. |
 
 The bounded phase 1B proof and technical decision record above complete this planning gate, not the live product. Actual Railway provisioning, backup enablement/cost verification and production restore rehearsal remain rollout prerequisites.
 
-**Phase 1's technical planning/feasibility work is complete; user review/sign-off is pending and phase 2 has not started.** If approved, phase 2A is the next implementation prompt. The deliberately bounded proof does not cover real account/ASP.NET ticket exchange, transactional production ACL races, hierarchy commands, large-scale load, multi-instance failover, all OS/browser IMEs or production backup/restore. Their explicit phase 3/rollout gates remain mandatory; none is marked shipped or verified by this planning review.
+**Phase 1's technical planning/feasibility work and user sign-off are complete; phase 2 has not started.** Phase 2A is the next implementation prompt. The deliberately bounded proof does not cover real account/ASP.NET ticket exchange, transactional production ACL races, hierarchy commands, large-scale load, multi-instance failover, all OS/browser IMEs or production backup/restore. Their explicit phase 3/rollout gates remain mandatory; none is marked shipped or verified by this planning review.
 
 ### Phase 1 reference material
 
@@ -387,7 +387,7 @@ Official documentation reviewed on 2026-12-10; recheck selected package versions
 
 **Status:** not started.
 
-**Prerequisite:** user sign-off on phase 1's technical review, including the engine/provider proof and hosting design. Actual service provisioning, backup/restore verification and other production gates remain required before deploying/enabling the affected changes; they are not claims made by the local proof. Optimization must keep the current app functional before live transport exists.
+**Planning prerequisite:** satisfied by the user's approval of phase 1's technical review, including the engine/provider proof and hosting design, on 2026-12-10. Actual service provisioning, backup/restore verification and other production gates remain required before deploying/enabling the affected changes; they are not claims made by the local proof. Optimization must keep the current app functional before live transport exists.
 
 | Prompt | Status | Bounded deliverable and completion gate |
 | --- | --- | --- |

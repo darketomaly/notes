@@ -118,6 +118,8 @@ test("a logged-out shared link stays intact and resolves after login", async ({ 
 
 for (const status of [401, 503]) {
 	test(`cloud load ${status} never exposes stored local notes`, async ({ page, context }) => {
+		await page.clock.install();
+		await page.addInitScript(() => { Math.random = () => 0.5; });
 		await mockNotesEnvironment(context, { ownDocument: createOwnDocument() });
 		await context.route("https://api.darketomaly.com/v1/notes/document?**", (route) =>
 			route.fulfill({ status, json: { error: "unavailable" } }));
@@ -126,6 +128,13 @@ for (const status of [401, 503]) {
 			localStorage.setItem("notes.canvas.document.account.7", JSON.stringify(document));
 		}, createOwnDocument());
 		await page.goto(NOTES_ORIGIN);
+		await expect(page.locator(".item")).toHaveCount(0);
+		if (status === 503) {
+			await expect.poll(async () => {
+				await page.clock.runFor(1_000);
+				return page.locator("#canvas-no-access-title").textContent();
+			}, { timeout: 15_000, intervals: [50] }).toBe("Could not load your cloud notes");
+		}
 		await expect(page.locator("#canvas-no-access-title")).toHaveText(
 			status === 401 ? LOGIN_MESSAGE : "Could not load your cloud notes",
 		);

@@ -95,6 +95,7 @@ export async function mockNotesEnvironment(
 	let nextOwnLoadGate: RequestGate | null = null;
 	let sharedResolveCount = 0;
 	let sharedDocument = createSharedDocument();
+	const documentVersions = { own: 1, shared: 1 };
 	const cloudWrites: Array<{ ownerUserId: unknown; document: CanvasDocumentV1 }> = [];
 	const sharedAccess = {
 		workspaceId: "default",
@@ -191,7 +192,10 @@ export async function mockNotesEnvironment(
 				return;
 			}
 			if (url.pathname === "/v1/notes/document") {
-				expect(isAuthenticated).toBe(true);
+				if (!isAuthenticated) {
+					await route.fulfill({ status: 401, json: { error: "unauthorized" } });
+					return;
+				}
 				if (route.request().method() === "PUT") {
 					const payload: unknown = route.request().postDataJSON();
 					if (!payload || typeof payload !== "object") {
@@ -212,6 +216,7 @@ export async function mockNotesEnvironment(
 						ownDocument = document;
 					}
 					cloudWrites.push({ ownerUserId, document });
+					const version = ++documentVersions[ownerUserId === 42 ? "shared" : "own"];
 					const gate = nextSaveGate;
 					nextSaveGate = null;
 					if (gate) {
@@ -219,7 +224,7 @@ export async function mockNotesEnvironment(
 						await gate.wait;
 					}
 					await route.fulfill({
-						json: { workspaceId: "default", version: 2, document },
+						json: { workspaceId: "default", version, saveId: Reflect.get(payload, "saveId"), document },
 					});
 					return;
 				}
@@ -228,7 +233,7 @@ export async function mockNotesEnvironment(
 					await route.fulfill(sharedRole ? {
 						json: {
 							workspaceId: "default",
-							version: 1,
+							version: documentVersions.shared,
 							scopeRootBoardId: SHARED_BOARD_ID,
 							access: sharedAccess,
 							document: sharedDocument,
@@ -248,7 +253,7 @@ export async function mockNotesEnvironment(
 					await gate.wait;
 				}
 				await route.fulfill({
-					json: { workspaceId: "default", version: 1, document: ownDocument },
+					json: { workspaceId: "default", version: documentVersions.own, document: ownDocument },
 				});
 				return;
 			}

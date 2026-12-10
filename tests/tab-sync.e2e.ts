@@ -77,7 +77,7 @@ test("without BroadcastChannel, bounded notices reload committed large documents
 
 	await edit(other, "Synthetic saved-only reply.");
 	await expect(page.locator(`${noteSelector} .note-editor`)).toHaveText("Synthetic saved-only reply.");
-	expect(environment.attempts.map((attempt) => attempt.outcome)).toEqual(["committed", "conflict", "committed"]);
+	expect(environment.attempts.map((attempt) => attempt.outcome)).toEqual(["committed", "committed"]);
 	expect((await readBaselineProbe(other)).storage).toHaveLength(1);
 	expect((await readBaselineProbe(page)).storage).toHaveLength(1);
 });
@@ -139,8 +139,8 @@ test("an outgoing fallback reload cannot revive private content after logout", a
 		gate.release();
 	}
 	await expect.poll(async () => (await readBaselineProbe(other)).requests.filter((request) =>
-		request.path === "/v1/notes/document" && request.method === "GET" && request.parsed !== undefined,
-	).length).toBe(2);
+		request.path === "/v1/notes/document" && request.method === "GET" && request.error !== undefined,
+	).length).toBe(1);
 	await other.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
 	await expect(other.locator(".note")).toHaveCount(0);
 	await expect(other.locator("#canvas-no-access-title")).toHaveText("Please log in to view your cloud notes");

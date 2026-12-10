@@ -3,6 +3,7 @@ import { CANVAS_DOCUMENT_VERSION, type CanvasDocumentV1 } from "./document";
 import { createCanvasAutosaveController } from "./autosave";
 import type { CanvasDocumentPersistenceAdapter } from "./persistence";
 import type { CanvasStateChange } from "./state";
+import { CanvasCloudRetryExhaustedError } from "./cloud-requests";
 
 describe("createCanvasAutosaveController", () => {
 	afterEach(() => {
@@ -241,6 +242,23 @@ describe("createCanvasAutosaveController", () => {
 		await expect(controller.flush()).rejects.toThrow("Offline.");
 		expect(controller.hasPendingChanges()).toBe(true);
 		expect(onSaveSuccess).not.toHaveBeenCalled();
+	});
+
+	it("resumes exhausted transient work without an edit but does not automatically retry permanent errors", async () => {
+		const exhausted = new CanvasCloudRetryExhaustedError(new TypeError("Offline."), 8);
+		const permanent = new Error("Invalid document.");
+		const saveDocument = vi.fn().mockRejectedValueOnce(exhausted)
+			.mockResolvedValueOnce(undefined).mockRejectedValueOnce(permanent);
+		const controller = createCanvasAutosaveController({ persistenceAdapter: createPersistenceAdapter({ saveDocument }) });
+		controller.enqueueChange(createStateChange(1, "2026-01-01T00:00:00.000Z"));
+		await expect(controller.flush()).rejects.toBe(exhausted);
+		await controller.retryPending();
+		expect(controller.hasPendingChanges()).toBe(false);
+		controller.enqueueChange(createStateChange(2, "2026-01-01T00:00:01.000Z"));
+		await expect(controller.flush()).rejects.toBe(permanent);
+		await controller.retryPending();
+		expect(saveDocument).toHaveBeenCalledTimes(3);
+		expect(controller.hasPendingChanges()).toBe(true);
 	});
 });
 

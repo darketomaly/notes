@@ -302,7 +302,7 @@ describe("createAuthAwareCanvasDocumentPersistenceAdapter", () => {
 
 		expect(getSession).not.toHaveBeenCalled();
 		expect(cloudLoad).toHaveBeenCalledOnce();
-		expect(cloudSave).toHaveBeenCalledExactlyOnceWith(document);
+		expect(cloudSave).toHaveBeenCalledExactlyOnceWith(document, expect.any(AbortSignal));
 	});
 
 	it("uses an observed logout immediately instead of waiting for the old auth cache to expire", async () => {
@@ -547,7 +547,7 @@ describe("createAuthAwareCanvasDocumentPersistenceAdapter", () => {
 		expect(onCloudSyncError).toHaveBeenCalledTimes(1);
 	});
 
-	it("retries cloud save after conflict when local document is deterministically newer", async () => {
+	it("does not replay a real conflict even when the local timestamp is newer", async () => {
 		const localDocument = createDocument("Local newer", "2026-01-01T00:00:10.000Z");
 		const remoteOlderDocument = createDocument("Remote older", "2026-01-01T00:00:05.000Z");
 		const cloudSave = vi
@@ -561,13 +561,13 @@ describe("createAuthAwareCanvasDocumentPersistenceAdapter", () => {
 			onRemoteDocument,
 		});
 
-		await adapter.saveDocument(localDocument);
+		await expect(adapter.saveDocument(localDocument)).rejects.toBeInstanceOf(CanvasCloudConflictError);
 
-		expect(cloudSave).toHaveBeenCalledTimes(2);
-		expect(onRemoteDocument).toHaveBeenCalledTimes(0);
+		expect(cloudSave).toHaveBeenCalledTimes(1);
+		expect(onRemoteDocument).toHaveBeenCalledWith(remoteOlderDocument);
 	});
 
-	it("applies remote conflict snapshot when remote document is newer", async () => {
+	it("reports a newer remote conflict without acknowledging discarded local edits as saved", async () => {
 		const localDocument = createDocument("Local older", "2026-01-01T00:00:01.000Z");
 		const remoteNewerDocument = createDocument("Remote newer", "2026-01-01T00:00:08.000Z");
 		const cloudSave = vi.fn(async () => {
@@ -580,7 +580,7 @@ describe("createAuthAwareCanvasDocumentPersistenceAdapter", () => {
 			onRemoteDocument,
 		});
 
-		await adapter.saveDocument(localDocument);
+		await expect(adapter.saveDocument(localDocument)).rejects.toBeInstanceOf(CanvasCloudConflictError);
 
 		expect(cloudSave).toHaveBeenCalledTimes(1);
 		expect(onRemoteDocument).toHaveBeenCalledTimes(1);

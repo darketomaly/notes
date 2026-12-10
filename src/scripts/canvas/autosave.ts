@@ -1,12 +1,14 @@
 import type { CanvasDocumentV1 } from "./document";
 import type { CanvasDocumentPersistenceAdapter } from "./persistence";
 import type { CanvasStateChange } from "./state";
+import { CanvasCloudRetryExhaustedError } from "./cloud-requests";
 
 export interface CanvasAutosaveController {
 	enqueueChange: (change: CanvasStateChange) => void;
 	flush: () => Promise<void>;
 	reset: () => void;
 	hasPendingChanges: () => boolean;
+	retryPending: () => Promise<void>;
 }
 
 export interface CreateCanvasAutosaveControllerOptions {
@@ -36,6 +38,8 @@ export function createCanvasAutosaveController({
 	let lastSavedMarker: SaveMarker | null = null;
 	let scopeRevision = 0;
 	let savingScopeRevision: number | null = null;
+	let scopeController = new AbortController();
+	let retryExhausted = false;
 
 	const enqueueChange = (change: CanvasStateChange): void => {
 		const changeMarker = createSaveMarker(change.revision, change.document);
@@ -70,12 +74,13 @@ export function createCanvasAutosaveController({
 
 			savingScopeRevision = saveScopeRevision;
 			try {
-				await persistenceAdapter.saveDocument(changeToSave.document);
+				await persistenceAdapter.saveDocument(changeToSave.document, scopeController.signal);
 			} catch (error) {
 				if (saveScopeRevision !== scopeRevision) {
 					onSaveError?.(error);
 					continue;
 				}
+				retryExhausted = error instanceof CanvasCloudRetryExhaustedError;
 				if (!queuedMarker || compareSaveMarkers(markerToSave, queuedMarker) > 0) {
 					queuedChange = changeToSave;
 					queuedMarker = markerToSave;
@@ -85,6 +90,7 @@ export function createCanvasAutosaveController({
 				savingScopeRevision = null;
 			}
 			if (saveScopeRevision === scopeRevision) {
+				retryExhausted = false;
 				lastSavedMarker = markerToSave;
 				onSaveSuccess?.();
 			}
@@ -106,6 +112,10 @@ export function createCanvasAutosaveController({
 
 	const reset = (): void => {
 		scopeRevision += 1;
+		scopeController.abort();
+		scopeController = new AbortController();
+		persistenceAdapter.cancelPending?.();
+		retryExhausted = false;
 		queuedChange = null;
 		queuedMarker = null;
 		lastSavedMarker = null;
@@ -118,6 +128,15 @@ export function createCanvasAutosaveController({
 	return {
 		enqueueChange, flush, reset,
 		hasPendingChanges: () => queuedChange !== null || savingScopeRevision === scopeRevision,
+		retryPending: async () => {
+			if (!retryExhausted) return;
+			try {
+				await flush();
+			} catch (error) {
+				onSaveError?.(error);
+				throw error;
+			}
+		},
 	};
 }
 

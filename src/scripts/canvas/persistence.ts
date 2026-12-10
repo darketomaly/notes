@@ -9,8 +9,9 @@ import {
 } from "./cloud-persistence";
 
 export interface CanvasDocumentPersistenceAdapter {
-	loadDocument: () => Promise<CanvasDocumentV1 | null>;
-	saveDocument: (document: CanvasDocumentV1) => Promise<void>;
+	loadDocument: (signal?: AbortSignal) => Promise<CanvasDocumentV1 | null>;
+	saveDocument: (document: CanvasDocumentV1, signal?: AbortSignal) => Promise<void>;
+	cancelPending?: () => void;
 }
 
 export interface CanvasDocumentStorage {

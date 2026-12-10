@@ -4,10 +4,11 @@ import { mockBaselineEnvironment } from "./fixtures/baseline-environment";
 import { attachBaseline, installBaselineProbe, readBaselineProbe, type BaselineStorageFault } from "./fixtures/baseline-probe";
 import { NOTES_ORIGIN } from "./fixtures/notes-environment";
 
-// Characterize the current saver; later 2A prompts must update these expectations, not preserve the defects.
+// The focused-typing baseline remains for 2A.4; recovered save faults are regressions, not preserved defects.
 async function openBaseline(context: BrowserContext, page: Page, fault: BaselineStorageFault = "none") {
 	const environment = await mockBaselineEnvironment(context, createBaselineDocument());
 	await installBaselineProbe(context, fault);
+	await page.addInitScript(() => { Math.random = () => 0.5; });
 	await page.clock.install();
 	const errors = { save: 0, tabSync: 0 };
 	page.on("console", (message) => {
@@ -27,6 +28,14 @@ async function editAndBlur(page: Page, text: string) {
 	await editor.fill(text);
 	await editor.blur();
 	await page.clock.fastForward(500);
+}
+
+async function advanceRecoveryClock(page: Page) {
+	const probe = await readBaselineProbe(page);
+	const pending = probe.requests.some((request) =>
+		["/v1/notes/document", "/v1/auth/session"].includes(request.path) &&
+		request.end === undefined && request.error === undefined);
+	if (!pending) await page.clock.runFor(1_000);
 }
 
 for (const fault of ["quota", "blocked", "inaccessible"] as const) {
@@ -71,62 +80,155 @@ test("baseline: continuous focused typing is not enqueued until blur", async ({ 
 	});
 });
 
-test("baseline: stalled PUT blocks newer saves beyond one minute, then drains", async ({ page, context }, testInfo) => {
+test("a stalled PUT times out and safely drains the newest queued edit", async ({ page, context }, testInfo) => {
 	const { environment, errors } = await openBaseline(context, page);
 	const gate = environment.blockNextSave();
 	try {
 		await editAndBlur(page, "Synthetic first pending edit.");
 		await gate.requested;
 		await editAndBlur(page, "Synthetic newer queued edit.");
-		await page.clock.fastForward(65_000);
-		expect(environment.attempts).toHaveLength(1);
+		await expect.poll(async () => {
+			await page.clock.runFor(1_000);
+			return environment.attempts.map((attempt) => attempt.outcome);
+		}, { timeout: 15_000, intervals: [50] }).toEqual(["pending", "committed", "committed"]);
 		expect(environment.attempts[0].outcome).toBe("pending");
-		expect(environment.getVersion()).toBe(1);
+		expect(environment.attempts[0].saveId).toBe(environment.attempts[1].saveId);
+		expect(environment.getVersion()).toBe(3);
 		expect(errors.save).toBe(0);
 	} finally {
 		gate.release();
 	}
-	await expect.poll(() => environment.attempts.map((attempt) => attempt.outcome)).toEqual(["committed", "committed"]);
+	await expect.poll(() => environment.attempts[0].outcome).toBe("conflict");
 	expect(environment.getDocument().rootBoard.items[0]).toMatchObject({ htmlContent: "Synthetic newer queued edit." });
 	await attachBaseline(testInfo, {
-		scenario: "delayed-put", virtualClock: true, blockedObservationMs: 65_000,
+		scenario: "recovered-delayed-put", virtualClock: true,
 		errors, attempts: environment.attempts, probe: await readBaselineProbe(page),
 	});
 });
 
-test("baseline: transient failure stays queued without autonomous retry", async ({ page, context }, testInfo) => {
+test("a transient failure retries without another edit", async ({ page, context }, testInfo) => {
 	const { environment, errors } = await openBaseline(context, page);
 	environment.failNextSave();
 	await editAndBlur(page, "Synthetic transient failure.");
-	await expect.poll(() => errors.save).toBe(1);
-	await page.clock.fastForward(65_000);
-	expect(environment.attempts.map((attempt) => attempt.outcome)).toEqual(["503"]);
-	expect(environment.getVersion()).toBe(1);
-	await editAndBlur(page, "Synthetic later edit wakes the save queue.");
-	await expect.poll(() => environment.attempts[1]?.outcome).toBe("committed");
-	expect(environment.getDocument().rootBoard.items[0]).toMatchObject({ htmlContent: "Synthetic later edit wakes the save queue." });
+	await expect.poll(async () => {
+		await page.clock.runFor(1_000);
+		return environment.attempts.map((attempt) => attempt.outcome);
+	}).toEqual(["503", "committed"]);
+	expect(errors.save).toBe(0);
+	expect(environment.getVersion()).toBe(2);
+	expect(environment.getDocument().rootBoard.items[0]).toMatchObject({ htmlContent: "Synthetic transient failure." });
 	await attachBaseline(testInfo, {
-		scenario: "transient-503", virtualClock: true, noRetryObservationMs: 65_000,
+		scenario: "recovered-transient-503", virtualClock: true,
 		errors, attempts: environment.attempts, probe: await readBaselineProbe(page),
 	});
 });
 
-test("baseline: lost response leaves an ambiguous save despite a server commit", async ({ page, context }, testInfo) => {
+test("a lost response reconciles the committed attempt without a duplicate write", async ({ page, context }, testInfo) => {
 	const { environment, errors } = await openBaseline(context, page);
 	environment.loseNextSaveResponse();
 	await editAndBlur(page, "Synthetic committed edit with lost response.");
-	await expect.poll(() => errors.save).toBe(1);
-	await page.clock.fastForward(65_000);
-	expect(environment.attempts.map((attempt) => attempt.outcome)).toEqual(["response-lost"]);
+	await expect.poll(async () => {
+		await page.clock.runFor(1_000);
+		return environment.attempts.map((attempt) => attempt.outcome);
+	}).toEqual(["response-lost", "replayed"]);
+	expect(environment.attempts[0].saveId).toBe(environment.attempts[1].saveId);
+	expect(errors.save).toBe(0);
 	expect(environment.getVersion()).toBe(2);
 	const probe = await readBaselineProbe(page);
 	expect(probe.requests.some((request) => request.method === "PUT" && request.error === "TypeError")).toBe(true);
 	await page.reload();
 	await expect(page.locator(".note-editor")).toHaveText("Synthetic committed edit with lost response.");
-	expect(environment.attempts).toHaveLength(1);
+	expect(environment.attempts).toHaveLength(2);
 	await attachBaseline(testInfo, {
-		scenario: "commit-then-lost-response", virtualClock: true, noRetryObservationMs: 65_000,
-		committedVersion: environment.getVersion(), recoveredByReload: true,
+		scenario: "reconciled-lost-response", virtualClock: true,
+		committedVersion: environment.getVersion(),
 		errors, attempts: environment.attempts, probe,
 	});
+});
+
+test("a lost acknowledgement followed by another writer remains an explicit unsaved conflict", async ({ page, context }) => {
+	const { environment, errors } = await openBaseline(context, page);
+	environment.loseNextSaveResponse();
+	await editAndBlur(page, "Synthetic unresolved local edit.");
+	await expect.poll(() => environment.attempts[0]?.outcome).toBe("response-lost");
+	const remote = createBaselineDocument();
+	const note = remote.rootBoard.items[0];
+	if (note.type !== "note") throw new Error("Missing synthetic note.");
+	note.htmlContent = "Synthetic subsequent remote edit.";
+	environment.remoteWrite(remote);
+	await expect.poll(async () => {
+		await page.clock.runFor(1_000);
+		return errors.save;
+	}).toBe(1);
+	expect(environment.attempts.map((attempt) => attempt.outcome)).toEqual(["response-lost", "conflict"]);
+	await expect(page.locator(".note-editor")).toHaveText("Synthetic unresolved local edit.");
+	await page.clock.runFor(65_000);
+	expect(environment.attempts).toHaveLength(2);
+	expect(environment.getVersion()).toBe(3);
+	expect(environment.getDocument().rootBoard.items[0]).toMatchObject({ htmlContent: "Synthetic subsequent remote edit." });
+});
+
+test("retry exhaustion preserves pending edits and online resumes without another edit", async ({ page, context }) => {
+	const { environment, errors } = await openBaseline(context, page);
+	environment.setSavesUnavailable(true);
+	await editAndBlur(page, "Synthetic pending reconnect edit.");
+	await expect.poll(async () => {
+		await advanceRecoveryClock(page);
+		return errors.save;
+	}, { timeout: 15_000, intervals: [50] }).toBe(1);
+	expect(environment.attempts).toHaveLength(8);
+	await page.clock.runFor(5_000);
+	expect(environment.attempts).toHaveLength(8);
+	environment.setSavesUnavailable(false);
+	await page.evaluate(() => window.dispatchEvent(new Event("online")));
+	await expect.poll(() => environment.attempts[8]?.outcome).toBe("committed");
+	expect(new Set(environment.attempts.map((attempt) => attempt.saveId)).size).toBe(1);
+	expect(environment.getDocument().rootBoard.items[0]).toMatchObject({ htmlContent: "Synthetic pending reconnect edit." });
+});
+
+test("same-account auth recovery does not discard queued edits", async ({ page, context }) => {
+	const { environment, errors } = await openBaseline(context, page);
+	environment.setSavesUnavailable(true);
+	await editAndBlur(page, "Synthetic retained edit during auth outage.");
+	await expect.poll(async () => {
+		await advanceRecoveryClock(page);
+		return errors.save;
+	}, { timeout: 15_000, intervals: [50] }).toBe(1);
+	environment.setSessionUnavailable(true);
+	await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+	await expect.poll(async () => {
+		await advanceRecoveryClock(page);
+		return page.locator(".note").count();
+	}, { timeout: 15_000, intervals: [50] }).toBe(0);
+	environment.setSavesUnavailable(false);
+	environment.setSessionUnavailable(false);
+	await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+	await expect.poll(async () => {
+		await advanceRecoveryClock(page);
+		return environment.getVersion();
+	}, { timeout: 15_000, intervals: [50] }).toBe(2);
+	await expect(page.locator(".note-editor")).toHaveText("Synthetic retained edit during auth outage.");
+	expect(environment.getDocument().rootBoard.items[0]).toMatchObject({ htmlContent: "Synthetic retained edit during auth outage." });
+});
+
+test("initial cloud-load recovery hydrates committed notes when there are no pending edits", async ({ page, context }) => {
+	const environment = await mockBaselineEnvironment(context, createBaselineDocument());
+	await installBaselineProbe(context);
+	await page.addInitScript(() => { Math.random = () => 0.5; });
+	await page.clock.install();
+	let unavailable = true;
+	await context.route("https://api.darketomaly.com/v1/notes/document?**", (route) =>
+		unavailable ? route.fulfill({ status: 503, json: { error: "unavailable" } }) : route.fallback());
+	await page.goto(NOTES_ORIGIN);
+	await expect.poll(async () => {
+		await advanceRecoveryClock(page);
+		return page.locator("#canvas-no-access-title").textContent();
+	}, { timeout: 15_000, intervals: [50] }).toBe("Could not load your cloud notes");
+	await expect(page.locator(".note")).toHaveCount(0);
+	unavailable = false;
+	await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+	await expect(page.locator("#canvas-no-access-state")).toBeHidden();
+	await expect(page.locator(".note")).toHaveCount(1);
+	await expect(page.locator(".note-editor")).toHaveText(BASELINE_NOTE_TEXT);
+	expect(environment.attempts).toHaveLength(0);
 });

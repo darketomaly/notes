@@ -7,7 +7,8 @@ import { mockNotesEnvironment, OWN_HOME_ID } from "./notes-environment";
 interface SaveAttempt {
 	bytes: number;
 	baseVersion: number;
-	outcome: "pending" | "committed" | "503" | "response-lost" | "conflict";
+	saveId: string;
+	outcome: "pending" | "committed" | "503" | "response-lost" | "conflict" | "replayed";
 }
 
 function createGate() {
@@ -30,6 +31,9 @@ export async function mockBaselineEnvironment(
 	if (!parsedDocument) throw new Error("Invalid initial baseline document.");
 	let storedDocument = parsedDocument;
 	let version = 1;
+	let lastSaveId: string | null = null;
+	let savesUnavailable = false;
+	let sessionUnavailable = false;
 	let nextSaveGate: ReturnType<typeof createGate> | null = null;
 	let nextLoadGate: ReturnType<typeof createGate> | null = null;
 	let nextFailure: "503" | "response-lost" | null = null;
@@ -38,6 +42,10 @@ export async function mockBaselineEnvironment(
 	const imageRequests: string[] = [];
 	const grantGates = new Map<string, ReturnType<typeof createGate>>();
 	const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+	await context.route("https://api.darketomaly.com/v1/auth/session", async (route) => {
+		if (!sessionUnavailable) return route.fallback();
+		await route.fulfill({ status: 503, json: { error: "unavailable" } });
+	});
 	await context.route("https://api.darketomaly.com/v1/notes/document**", async (route) => {
 		expect(new URL(route.request().url()).searchParams.has("ownerUserId")).toBe(false);
 		if (route.request().method() === "GET") {
@@ -59,11 +67,14 @@ export async function mockBaselineEnvironment(
 		expect(Reflect.get(payload, "ownerUserId")).toBeUndefined();
 		const baseVersion: unknown = Reflect.get(payload, "baseVersion");
 		if (typeof baseVersion !== "number") throw new Error("Missing baseline baseVersion.");
+		const saveId: unknown = Reflect.get(payload, "saveId");
+		if (typeof saveId !== "string") throw new Error("Missing baseline saveId.");
 		const body = route.request().postDataBuffer();
 		if (!body) throw new Error("Missing baseline PUT body.");
 		const attempt: SaveAttempt = {
 			bytes: body.byteLength,
 			baseVersion,
+			saveId,
 			outcome: "pending",
 		};
 		attempts.push(attempt);
@@ -76,9 +87,14 @@ export async function mockBaselineEnvironment(
 			await gate.wait;
 		}
 		await wait(latency.documentMs);
-		if (failure === "503") {
+		if (savesUnavailable || failure === "503") {
 			attempt.outcome = "503";
 			await route.fulfill({ status: 503, json: { error: "unavailable", message: "Synthetic fault." } });
+			return;
+		}
+		if (saveId === lastSaveId && baseVersion + 1 === version) {
+			attempt.outcome = "replayed";
+			await route.fulfill({ json: { workspaceId: "default", version, saveId, document: storedDocument } });
 			return;
 		}
 		if (baseVersion !== version) {
@@ -91,12 +107,13 @@ export async function mockBaselineEnvironment(
 		}
 		storedDocument = incoming;
 		version += 1;
+		lastSaveId = saveId;
 		attempt.outcome = failure === "response-lost" ? "response-lost" : "committed";
 		if (failure === "response-lost") {
 			await route.abort("failed");
 			return;
 		}
-		await route.fulfill({ json: { workspaceId: "default", version, document: storedDocument } });
+		await route.fulfill({ json: { workspaceId: "default", version, saveId, document: storedDocument } });
 	});
 	await context.route("https://api.darketomaly.com/v1/notes/share/grants**", async (route) => {
 		expect(route.request().method()).toBe("GET");
@@ -142,7 +159,14 @@ export async function mockBaselineEnvironment(
 		imageRequests,
 		getDocument: () => storedDocument,
 		getVersion: () => version,
+		remoteWrite: (document: CanvasDocumentV1) => {
+			storedDocument = document;
+			version += 1;
+			lastSaveId = null;
+		},
 		setSession: notesEnvironment.setSession,
+		setSavesUnavailable: (value: boolean) => { savesUnavailable = value; },
+		setSessionUnavailable: (value: boolean) => { sessionUnavailable = value; },
 		blockNextSave: () => {
 			const gate = createGate();
 			nextSaveGate = gate;

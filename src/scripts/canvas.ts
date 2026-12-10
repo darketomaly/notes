@@ -81,6 +81,7 @@ import {
 	createDeniedCanvasDocumentAccessState,
 	createCanvasCloudSessionClient,
 	CanvasCloudAuthError,
+	CanvasCloudConflictError,
 	type CanvasDocumentLoadSource,
 	type CanvasDocumentAccessState,
 	type CanvasCloudSessionClient,
@@ -518,6 +519,7 @@ export function initCanvas(): void {
 			tabSyncController?.publishChange(change);
 		},
 	});
+	const acceptCommittedDocumentVersion = new WeakMap<CanvasDocumentV1, () => void>();
 	const applyRemoteDocument = (document: Parameters<typeof canvasState.applyDocumentSnapshot>[0]): void => {
 		const sanitizedDocument = sanitizeDocumentForPermissions(document);
 		if (!sanitizedDocument) {
@@ -526,13 +528,15 @@ export function initCanvas(): void {
 		isApplyingRemoteDocument = true;
 		try {
 			canvasState.applyDocumentSnapshot(sanitizedDocument);
+			acceptCommittedDocumentVersion.get(document)?.();
 		} finally {
 			isApplyingRemoteDocument = false;
 		}
 		renderBoard();
 	};
 	const cloudConflictApplyController = createCanvasCloudConflictApplyController({
-		shouldDeferApply: () => hasActiveInlineEditor(),
+		shouldDeferApply: () => hasActiveInlineEditor() || Boolean(autosaveController?.hasPendingChanges()) ||
+			!permissionsController.canReadDocument(),
 		applyDocument: (document) => {
 			applyRemoteDocument(document);
 		},
@@ -572,7 +576,8 @@ export function initCanvas(): void {
 			console.error("Failed to save canvas document snapshot.", error);
 			if (permissionsController.canReadDocument()) {
 				statusPillController.show({
-					message: "Could not save your cloud notes. Please try again.",
+					message: error instanceof CanvasCloudConflictError ? error.message
+						: "Could not save your cloud notes. Pending edits remain in this page; reconnect or try again.",
 					tone: "error",
 					icon: "cross",
 				});
@@ -585,7 +590,7 @@ export function initCanvas(): void {
 		shouldDeferRemoteDocumentApply: () => !permissionsController.canReadDocument() || hasActiveInlineEditor() ||
 			Boolean(autosaveController?.hasPendingChanges()) || isHydratingPersistenceDocument ||
 			returnToOwnHomeAfterHydration,
-		loadCommittedDocument: loadCommittedDocumentForTabSync,
+		loadCommittedDocument: () => loadCommittedDocumentForCurrentScope(),
 		onStatusChange: (status) => tabSyncStatusController.setStatus(status),
 		onRemoteDocument: (document) => {
 			applyRemoteDocument(document);
@@ -907,7 +912,7 @@ export function initCanvas(): void {
 		return false;
 	}
 
-	async function loadCommittedDocumentForTabSync(): Promise<CanvasDocumentV1 | null> {
+	async function loadCommittedDocumentForCurrentScope(restoreAccess = false): Promise<CanvasDocumentV1 | null> {
 		const scopeKey = getTabSyncScopeKey();
 		const expectedUserId = authenticatedSessionUserId;
 		const requestContext = {
@@ -915,11 +920,12 @@ export function initCanvas(): void {
 			ownerUserId: activePersistenceContext.ownerUserId,
 			boardId: resolveCloudScopeRootBoardId(),
 		};
-		// Isolate reload versions/access callbacks from the writer and any outgoing document scope.
+		const cloudReader = createCanvasCloudDocumentPersistenceAdapter({ requestContextProvider: () => requestContext });
+		// Only an applied, authorized snapshot may advance the writer's base version.
 		const reader = createAuthAwareCanvasDocumentPersistenceAdapter({
 			sessionClient: {
-				getSession: async () => {
-					const session = await persistenceSessionClient.getSession();
+				getSession: async (signal) => {
+					const session = await persistenceSessionClient.getSession(signal);
 					if (scopeKey !== getTabSyncScopeKey() || !session.authenticated ||
 						resolveSessionUserId(session) !== expectedUserId) {
 						scheduleAuthContextRefresh();
@@ -930,12 +936,21 @@ export function initCanvas(): void {
 			},
 			cloudAdapter: isLocalhostShareDevMode
 				? createDevelopmentCanvasDocumentPersistenceAdapter()
-				: createCanvasCloudDocumentPersistenceAdapter({ requestContextProvider: () => requestContext }),
+				: cloudReader,
 			onResolvedAccessState: (state) => {
-				if (scopeKey === getTabSyncScopeKey() && !state.canRead) applyResolvedAccessState(state);
+				if (scopeKey === getTabSyncScopeKey() && (restoreAccess || !state.canRead)) applyResolvedAccessState(state);
 			},
 		});
-		return reader.loadDocument();
+		const document = await reader.loadDocument(persistenceAdapter.getScopeSignal());
+		const version = cloudReader.getCommittedVersion();
+		if (document && version !== null) {
+			acceptCommittedDocumentVersion.set(document, () => {
+				if (scopeKey === getTabSyncScopeKey()) {
+					cloudDocumentPersistenceAdapter.adoptCommittedVersion(version, requestContext);
+				}
+			});
+		}
+		return document;
 	}
 
 	function flushDeferredRemoteDocumentIfIdle(): void {
@@ -4182,6 +4197,12 @@ export function initCanvas(): void {
 	window.addEventListener("pageshow", () => {
 		scheduleAuthContextRefresh();
 	});
+	window.addEventListener("online", () => {
+		scheduleAuthContextRefresh();
+		void autosaveController?.retryPending().catch((error: unknown) => {
+			console.error("Failed to resume pending cloud saves after reconnect.", error);
+		});
+	});
 	document.addEventListener("visibilitychange", () => {
 		if (document.visibilityState !== "visible") {
 			return;
@@ -4262,14 +4283,23 @@ export function initCanvas(): void {
 			const shouldHydrate =
 				forceHydrate ||
 				resolvedBoardContext ||
-				authContextChanged;
+				authContextChanged ||
+				(permissionsController.getAccessState().unavailableReason === "load-failed" &&
+					!autosaveController?.hasPendingChanges());
 
 			lastHydratedAuthContextKey = nextAuthContextKey;
 			if (shouldHydrate) {
 				await hydrateCanvasFromPersistence();
+			} else if (permissionsController.getAccessState().unavailableReason === "load-failed") {
+				await loadCommittedDocumentForCurrentScope(true);
+				if (permissionsController.canEditDocument()) {
+					void autosaveController?.retryPending().catch((error: unknown) => {
+						console.error("Failed to resume cloud saves after authentication recovered.", error);
+					});
+				}
 			}
 		} catch (error) {
-			lastHydratedAuthContextKey = SESSION_UNAVAILABLE_CONTEXT_KEY;
+			lastHydratedAuthContextKey ??= SESSION_UNAVAILABLE_CONTEXT_KEY;
 			applyResolvedAccessState(createDeniedCanvasDocumentAccessState("load-failed"));
 			console.error("Failed to refresh notes auth context.", error);
 		} finally {

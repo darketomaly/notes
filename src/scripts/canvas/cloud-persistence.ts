@@ -8,6 +8,11 @@ import {
 	type NotesEffectiveAccess,
 } from "./sharing/contracts";
 import type { CanvasDocumentPersistenceAdapter } from "./persistence";
+import {
+	CanvasCloudRequestError, CanvasCloudRetryExhaustedError,
+	isTransientCloudError, requestCanvasCloudJson, type CanvasFetch,
+} from "./cloud-requests";
+export { CanvasCloudRequestError } from "./cloud-requests";
 
 export interface CanvasCloudSession {
 	authenticated: boolean;
@@ -15,11 +20,18 @@ export interface CanvasCloudSession {
 }
 
 export interface CanvasCloudSessionClient {
-	getSession: () => Promise<CanvasCloudSession>;
+	getSession: (signal?: AbortSignal) => Promise<CanvasCloudSession>;
+}
+
+export interface CanvasCloudDocumentPersistenceAdapter extends CanvasDocumentPersistenceAdapter {
+	getLastAccessState: () => CanvasDocumentAccessState | null;
+	getCommittedVersion: () => number | null;
+	adoptCommittedVersion: (version: number, context: CanvasCloudDocumentRequestContext) => void;
 }
 
 export interface AuthAwareCanvasDocumentPersistenceAdapter extends CanvasDocumentPersistenceAdapter {
 	setSession: (session: CanvasCloudSession) => void;
+	getScopeSignal: () => AbortSignal;
 }
 
 export interface CreateCanvasCloudSessionClientOptions {
@@ -83,11 +95,6 @@ interface CanvasDocumentAccessStateProvider {
 	getLastAccessState: () => CanvasDocumentAccessState | null;
 }
 
-type CanvasFetch = (
-	input: RequestInfo | URL,
-	init?: RequestInit,
-) => Promise<Response>;
-
 const DEFAULT_CLOUD_API_BASE_URL = "https://api.darketomaly.com";
 const DEFAULT_SESSION_ENDPOINT_PATH = "/v1/auth/session";
 const DEFAULT_DOCUMENT_ENDPOINT_PATH = "/v1/notes/document";
@@ -102,22 +109,12 @@ export class CanvasCloudAuthError extends Error {
 	}
 }
 
-export class CanvasCloudRequestError extends Error {
-	public readonly status: number;
-
-	constructor(status: number, message: string) {
-		super(message);
-		this.status = status;
-		this.name = "CanvasCloudRequestError";
-	}
-}
-
 export class CanvasCloudConflictError extends Error {
 	public readonly currentVersion: number;
 	public readonly currentDocument: CanvasDocumentV1 | null;
 
 	constructor(currentVersion: number, currentDocument: CanvasDocumentV1 | null) {
-		super("Cloud document version conflict.");
+		super("Cloud notes changed elsewhere. Your unsaved edits remain in this page; resolve the conflict before saving.");
 		this.currentVersion = currentVersion;
 		this.currentDocument = currentDocument;
 		this.name = "CanvasCloudConflictError";
@@ -160,14 +157,19 @@ export function createCanvasCloudSessionClient({
 }: CreateCanvasCloudSessionClientOptions = {}): CanvasCloudSessionClient {
 	const requestUrl = resolveEndpointUrl(apiBaseUrl, authEndpointPath);
 	const resolvedFetch = resolveCanvasFetch(fetchImpl);
+	let retryNotBefore = 0;
 
 	return {
-		getSession: async () => {
-			const response = await resolvedFetch(requestUrl, {
+		getSession: async (signal) => {
+			const { response, payload } = await requestCanvasCloudJson(resolvedFetch, requestUrl, {
 				method: "GET",
 				credentials: "include",
 				cache: "no-store",
+			}, signal, retryNotBefore).catch((error: unknown) => {
+				if (error instanceof CanvasCloudRetryExhaustedError) retryNotBefore = error.retryNotBefore;
+				throw error;
 			});
+			retryNotBefore = 0;
 			if (response.status === 401) {
 				return { authenticated: false };
 			}
@@ -178,7 +180,6 @@ export function createCanvasCloudSessionClient({
 				);
 			}
 
-			const payload = (await response.json()) as unknown;
 			return parseCloudSessionPayload(payload);
 		},
 	};
@@ -192,13 +193,27 @@ export function createCanvasCloudDocumentPersistenceAdapter({
 	boardId = null,
 	requestContextProvider,
 	fetchImpl,
-}: CreateCanvasCloudDocumentPersistenceAdapterOptions = {}): CanvasDocumentPersistenceAdapter &
-	CanvasDocumentAccessStateProvider {
+}: CreateCanvasCloudDocumentPersistenceAdapterOptions = {}): CanvasCloudDocumentPersistenceAdapter {
 	const resolvedFetch = resolveCanvasFetch(fetchImpl);
 	const endpointUrl = resolveEndpointUrl(apiBaseUrl, documentEndpointPath);
 	let knownVersion: number | null = null;
 	let knownAccessState: CanvasDocumentAccessState | null = null;
 	let knownContextKey: string | null = null;
+	let scopeController = new AbortController();
+	let pendingSave: {
+		document: CanvasDocumentV1; body: string; saveId: string; baseVersion: number; retryNotBefore: number;
+	} | null = null;
+	let blockedConflict: CanvasCloudConflictError | null = null;
+	let loadRetryNotBefore = 0;
+	const cancelPending = (): void => {
+		scopeController.abort(new CanvasCloudAuthError("Cloud document scope changed during the request."));
+		scopeController = new AbortController();
+		knownVersion = null;
+		knownAccessState = null;
+		pendingSave = null;
+		blockedConflict = null;
+		loadRetryNotBefore = 0;
+	};
 	const defaultRequestContext = normalizeCloudDocumentRequestContext(
 		{ workspaceId, ownerUserId, boardId },
 		workspaceId,
@@ -215,13 +230,12 @@ export function createCanvasCloudDocumentPersistenceAdapter({
 	const resetKnownStateForContext = (
 		context: CanvasCloudDocumentRequestContext,
 	): void => {
-		const contextKey = `${context.workspaceId}:${context.ownerUserId ?? ""}:${context.boardId ?? ""}`;
+		const contextKey = JSON.stringify(context);
 		if (contextKey === knownContextKey) {
 			return;
 		}
 		knownContextKey = contextKey;
-		knownVersion = null;
-		knownAccessState = null;
+		cancelPending();
 	};
 
 	const buildDocumentUrl = (context: CanvasCloudDocumentRequestContext): string => {
@@ -235,16 +249,41 @@ export function createCanvasCloudDocumentPersistenceAdapter({
 		}
 		return url.toString();
 	};
+	const fetchForContext = (context: CanvasCloudDocumentRequestContext): CanvasFetch => (input, init) => {
+		if (JSON.stringify(resolveRequestContext()) !== JSON.stringify(context)) {
+			throw new CanvasCloudAuthError("Cloud document scope changed before the request.");
+		}
+		return resolvedFetch(input, init);
+	};
 
 	return {
-		loadDocument: async () => {
+		cancelPending,
+		getCommittedVersion: () => knownVersion,
+		adoptCommittedVersion: (version, context) => {
+			if (!pendingSave && JSON.stringify(context) === knownContextKey &&
+				JSON.stringify(resolveRequestContext()) === knownContextKey &&
+				Number.isSafeInteger(version) && version >= (knownVersion ?? 0)) {
+				knownVersion = version;
+				blockedConflict = null;
+			}
+		},
+		loadDocument: async (signal) => {
 			const requestContext = resolveRequestContext();
 			resetKnownStateForContext(requestContext);
-			const response = await resolvedFetch(buildDocumentUrl(requestContext), {
+			const requestSignal = AbortSignal.any([scopeController.signal, ...(signal ? [signal] : [])]);
+			const { response, payload } = await requestCanvasCloudJson(fetchForContext(requestContext), buildDocumentUrl(requestContext), {
 				method: "GET",
 				credentials: "include",
 				cache: "no-store",
+			}, requestSignal, loadRetryNotBefore).catch((error: unknown) => {
+				if (error instanceof CanvasCloudRetryExhaustedError) loadRetryNotBefore = error.retryNotBefore;
+				throw error;
 			});
+			loadRetryNotBefore = 0;
+			requestSignal.throwIfAborted();
+			if (JSON.stringify(resolveRequestContext()) !== knownContextKey) {
+				throw new CanvasCloudAuthError("Cloud document scope changed during the request.");
+			}
 
 			if (response.status === 401) {
 				throw new CanvasCloudAuthError();
@@ -256,9 +295,9 @@ export function createCanvasCloudDocumentPersistenceAdapter({
 				);
 			}
 
-			const payload = (await response.json()) as unknown;
 			const envelope = parseCloudDocumentEnvelope(payload);
 			knownVersion = envelope.version;
+			if (!pendingSave) blockedConflict = null;
 			if (envelope.document === null) {
 				knownAccessState = normalizeCloudAccessState(envelope, null);
 				return null;
@@ -274,57 +313,61 @@ export function createCanvasCloudDocumentPersistenceAdapter({
 			knownAccessState = normalizeCloudAccessState(envelope, parsedDocument);
 			return parsedDocument;
 		},
-		saveDocument: async (document) => {
+		saveDocument: async (document, signal) => {
 			const requestContext = resolveRequestContext();
 			resetKnownStateForContext(requestContext);
-			const ownerUserId = parseOwnerUserIdAsNumber(requestContext.ownerUserId);
-			const requestPayload = {
-				workspaceId: requestContext.workspaceId,
-				ownerUserId,
-				scopeRootBoardId: requestContext.boardId ?? undefined,
-				baseVersion: knownVersion ?? 0,
-				document: JSON.parse(serializeCanvasDocument(document)) as unknown,
-			};
-			const response = await resolvedFetch(endpointUrl, {
-				method: "PUT",
-				credentials: "include",
-				headers: {
-					"Content-Type": "application/json",
-				},
-				body: JSON.stringify(requestPayload),
-			});
-
-			if (response.status === 401) {
-				throw new CanvasCloudAuthError();
-			}
-
-			const payload = (await response.json()) as unknown;
-			if (response.status === 409) {
-				const conflict = parseCloudConflictPayload(payload);
-				if (conflict.currentVersion !== null) {
-					knownVersion = conflict.currentVersion;
+			if (blockedConflict) throw blockedConflict;
+			const requestSignal = AbortSignal.any([scopeController.signal, ...(signal ? [signal] : [])]);
+			do {
+				pendingSave ??= (() => {
+					const saveId = crypto.randomUUID();
+					const baseVersion = knownVersion ?? 0;
+					return {
+						document, saveId, baseVersion, retryNotBefore: 0,
+						body: JSON.stringify({
+							saveId, baseVersion,
+							workspaceId: requestContext.workspaceId,
+							ownerUserId: parseOwnerUserIdAsNumber(requestContext.ownerUserId),
+							scopeRootBoardId: requestContext.boardId ?? undefined,
+							document: JSON.parse(serializeCanvasDocument(document)) as unknown,
+						}),
+					};
+				})();
+				const attempt = pendingSave;
+				const { response, payload } = await requestCanvasCloudJson(fetchForContext(requestContext), endpointUrl, {
+					method: "PUT", credentials: "include",
+					headers: { "Content-Type": "application/json" }, body: attempt.body,
+				}, requestSignal, attempt.retryNotBefore).catch((error: unknown) => {
+					if (error instanceof CanvasCloudRetryExhaustedError) attempt.retryNotBefore = error.retryNotBefore;
+					if (pendingSave === attempt && error instanceof CanvasCloudRequestError && !isTransientCloudError(error)) {
+						pendingSave = null;
+					}
+					throw error;
+				});
+				requestSignal.throwIfAborted();
+				if (JSON.stringify(resolveRequestContext()) !== knownContextKey) {
+					throw new CanvasCloudAuthError("Cloud document scope changed during the request.");
 				}
-				if (conflict.currentAccessState) {
-					knownAccessState = conflict.currentAccessState;
+				if (response.status === 401) throw new CanvasCloudAuthError();
+				if (response.status === 409) {
+					const conflict = parseCloudConflictPayload(payload);
+					blockedConflict = new CanvasCloudConflictError(conflict.currentVersion ?? 0, conflict.currentDocument);
+					throw blockedConflict;
 				}
-				throw new CanvasCloudConflictError(
-					conflict.currentVersion ?? 0,
-					conflict.currentDocument,
-				);
-			}
-
-			if (!response.ok) {
-				throw new CanvasCloudRequestError(
-					response.status,
-					`Cloud document save failed with status ${response.status}.`,
-				);
-			}
-
-			const envelope = parseCloudDocumentEnvelope(payload);
-			knownVersion = envelope.version;
-			knownAccessState = normalizeCloudAccessState(envelope, document);
+				const envelope = parseCloudDocumentEnvelope(payload);
+				const acknowledgedId = typeof payload === "object" && payload !== null && "saveId" in payload
+					? payload.saveId : undefined;
+				if (envelope.version !== attempt.baseVersion + 1 ||
+					(acknowledgedId != null && acknowledgedId !== attempt.saveId)) {
+					throw new Error("Cloud save acknowledgement does not match the attempted write.");
+				}
+				knownVersion = envelope.version;
+				knownAccessState = normalizeCloudAccessState(envelope, attempt.document);
+				pendingSave = null;
+				if (attempt.document === document) return;
+			} while (true);
 		},
-		getLastAccessState: () => knownAccessState,
+		getLastAccessState: () => JSON.stringify(resolveRequestContext()) === knownContextKey ? knownAccessState : null,
 	};
 }
 
@@ -340,6 +383,13 @@ export function createAuthAwareCanvasDocumentPersistenceAdapter({
 	let cachedSession: CanvasCloudSession | null = null;
 	let cachedSessionTimestamp = 0;
 	let sessionRevision = 0;
+	let sessionController = new AbortController();
+	const cancelPending = (): void => {
+		sessionRevision += 1;
+		sessionController.abort(new CanvasCloudAuthError("Cloud session changed during the request."));
+		sessionController = new AbortController();
+		cloudAdapter.cancelPending?.();
+	};
 
 	const notifyResolvedAccessState = (state: CanvasDocumentAccessState): void => {
 		onResolvedAccessState?.(state);
@@ -350,14 +400,14 @@ export function createAuthAwareCanvasDocumentPersistenceAdapter({
 			cachedSession.authenticated !== session.authenticated ||
 			String(cachedSession.userId ?? "") !== String(session.userId ?? "")
 		) {
-			sessionRevision += 1;
+			cancelPending();
 			cachedSession = { ...session };
 		}
 		cachedSessionTimestamp = Date.now();
 		return cachedSession;
 	};
 
-	const resolveSessionState = async (): Promise<CanvasCloudSession> => {
+	const resolveSessionState = async (signal?: AbortSignal): Promise<CanvasCloudSession> => {
 		const now = Date.now();
 		if (cachedSession && now - cachedSessionTimestamp < authCacheMs) {
 			return cachedSession;
@@ -365,17 +415,12 @@ export function createAuthAwareCanvasDocumentPersistenceAdapter({
 
 		const revision = sessionRevision;
 		try {
-			const session = await sessionClient.getSession();
-			if (revision !== sessionRevision && cachedSession) {
-				return cachedSession;
-			}
+			const session = await sessionClient.getSession(AbortSignal.any([sessionController.signal, ...(signal ? [signal] : [])]));
+			assertCurrentSession(revision);
 			return cacheSession(session);
 		} catch (error) {
-			if (revision !== sessionRevision && cachedSession) {
-				return cachedSession;
-			}
-			cachedSession = null;
-			sessionRevision += 1;
+			assertCurrentSession(revision);
+			cachedSessionTimestamp = -Infinity;
 			notifyResolvedAccessState(createDeniedCanvasDocumentAccessState("load-failed"));
 			onCloudSyncError?.(error);
 			throw error;
@@ -393,9 +438,11 @@ export function createAuthAwareCanvasDocumentPersistenceAdapter({
 	};
 
 	return {
+		cancelPending,
+		getScopeSignal: () => sessionController.signal,
 		setSession: cacheSession,
-		loadDocument: async () => {
-			const sessionState = await resolveSessionState();
+		loadDocument: async (signal) => {
+			const sessionState = await resolveSessionState(signal);
 			if (sessionState !== cachedSession) {
 				throw new CanvasCloudAuthError("Cloud session changed during the request.");
 			}
@@ -406,7 +453,7 @@ export function createAuthAwareCanvasDocumentPersistenceAdapter({
 			const revision = sessionRevision;
 
 			try {
-				const cloudDocument = await cloudAdapter.loadDocument();
+				const cloudDocument = await cloudAdapter.loadDocument(AbortSignal.any([sessionController.signal, ...(signal ? [signal] : [])]));
 				assertCurrentSession(revision);
 				const cloudAccessState = resolveCloudAdapterAccessState(cloudAdapter);
 				const resolvedAccessState =
@@ -434,8 +481,8 @@ export function createAuthAwareCanvasDocumentPersistenceAdapter({
 				throw error;
 			}
 		},
-		saveDocument: async (document) => {
-			const sessionState = await resolveSessionState();
+		saveDocument: async (document, signal) => {
+			const sessionState = await resolveSessionState(signal);
 			if (sessionState !== cachedSession) {
 				throw new CanvasCloudAuthError("Cloud session changed during the request.");
 			}
@@ -446,38 +493,9 @@ export function createAuthAwareCanvasDocumentPersistenceAdapter({
 			const revision = sessionRevision;
 
 			try {
-				for (let attempt = 0; attempt < 3; attempt += 1) {
-					try {
-						assertCurrentSession(revision);
-						await cloudAdapter.saveDocument(document);
-						assertCurrentSession(revision);
-						return;
-					} catch (error) {
-						assertCurrentSession(revision);
-						if (!(error instanceof CanvasCloudConflictError)) {
-							throw error;
-						}
-						const currentDocument =
-							error.currentDocument ?? await cloudAdapter.loadDocument();
-						assertCurrentSession(revision);
-						if (!currentDocument) {
-							throw error;
-						}
-
-						const conflictResolution = compareDocumentsFreshness(
-							document,
-							currentDocument,
-						);
-						if (conflictResolution > 0) {
-							continue;
-						}
-
-						await onRemoteDocument?.(currentDocument);
-						return;
-					}
-				}
-
-				throw new Error("Cloud conflict resolution exhausted retry budget.");
+				assertCurrentSession(revision);
+				await cloudAdapter.saveDocument(document, AbortSignal.any([sessionController.signal, ...(signal ? [signal] : [])]));
+				assertCurrentSession(revision);
 			} catch (error) {
 				assertCurrentSession(revision);
 				if (error instanceof CanvasCloudAuthError) {
@@ -485,6 +503,9 @@ export function createAuthAwareCanvasDocumentPersistenceAdapter({
 				} else if (error instanceof CanvasCloudRequestError && error.status === 403) {
 					notifyResolvedAccessState(createDeniedCanvasDocumentAccessState());
 				} else {
+					if (error instanceof CanvasCloudConflictError && error.currentDocument) {
+						await onRemoteDocument?.(error.currentDocument);
+					}
 					onCloudSyncError?.(error);
 				}
 				throw error;
@@ -783,27 +804,4 @@ function parseNullableNonEmptyString(value: unknown): string | null | undefined 
 	}
 	const normalized = value.trim();
 	return normalized.length > 0 ? normalized : null;
-}
-
-function compareDocumentsFreshness(
-	localDocument: CanvasDocumentV1,
-	remoteDocument: CanvasDocumentV1,
-): number {
-	const localTimestamp = Date.parse(localDocument.metadata.updatedAt);
-	const remoteTimestamp = Date.parse(remoteDocument.metadata.updatedAt);
-	const localTimestampFinite = Number.isFinite(localTimestamp);
-	const remoteTimestampFinite = Number.isFinite(remoteTimestamp);
-	if (localTimestampFinite && remoteTimestampFinite && localTimestamp !== remoteTimestamp) {
-		return localTimestamp - remoteTimestamp;
-	}
-	if (localTimestampFinite !== remoteTimestampFinite) {
-		return localTimestampFinite ? 1 : -1;
-	}
-
-	const localSerialized = serializeCanvasDocument(localDocument);
-	const remoteSerialized = serializeCanvasDocument(remoteDocument);
-	if (localSerialized === remoteSerialized) {
-		return 0;
-	}
-	return localSerialized > remoteSerialized ? 1 : -1;
 }

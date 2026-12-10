@@ -8,7 +8,7 @@ The order is **define the synchronization contract -> fix saving and optimize ->
 
 - **Phase 1 technical planning and bounded local proof:** complete within the scope recorded in the readiness review.
 - **Phase 1 sign-off:** approved by the user on 2026-12-10; phase 2 remains not started.
-- **Phase 2 - Optimization:** not started.
+- **Phase 2 - Optimization:** prompt checklist prepared; implementation not started.
 - **Phase 3 - Live sync:** not started.
 - **Production readiness:** not complete. Real authentication/ACL integration, migrations, deployment, backup/restore verification and the other implementation/rollout gates below remain outstanding.
 
@@ -22,7 +22,7 @@ This summary and each phase's task/readiness section describe the current state.
 ## How to use this document
 
 - This is a **living plan, not a chronological log**. Update the relevant sections in place throughout all three phases. Git preserves previous versions; do not append dated session reports or retain superseded status announcements.
-- Each phase states its purpose, agreed decisions, completed work/evidence and remaining tasks. After each bounded task, update **Current status**, the relevant task/readiness row, and any affected requirements, dependencies or blockers.
+- Each phase states its purpose, agreed decisions, completed work/evidence and remaining tasks. After each bounded task, update **Current status**, the relevant task checkbox or readiness row, and any affected requirements, dependencies or blockers.
 - Keep important rationale, unresolved risks and reproducible verification results beside the relevant phase/task. Record fixture/environment details and distinguish measured evidence from assumptions or unverified production behavior. Replace obsolete conclusions rather than accumulating contradictory entries.
 - If implementation requires an agreed deviation, update the affected design and dependent tasks in place and explain the current rationale there. Documentation cleanup alone must not change a task's completion status, waive verification gates or authorize the next phase.
 - This is a target design, not a description of shipped functionality. `AGENTS.md` remains the current behavior reference and must be updated alongside later runtime changes.
@@ -363,7 +363,7 @@ The table records completed planning/feasibility work and user sign-off. Product
 
 The bounded phase 1B proof and technical decision record above complete this planning gate, not the live product. Actual Railway provisioning, backup enablement/cost verification and production restore rehearsal remain rollout prerequisites.
 
-**Phase 1's technical planning/feasibility work and user sign-off are complete; phase 2 has not started.** Phase 2A is the next implementation prompt. The deliberately bounded proof does not cover real account/ASP.NET ticket exchange, transactional production ACL races, hierarchy commands, large-scale load, multi-instance failover, all OS/browser IMEs or production backup/restore. Their explicit phase 3/rollout gates remain mandatory; none is marked shipped or verified by this planning review.
+**Phase 1's technical planning/feasibility work and user sign-off are complete; phase 2 implementation has not started.** Prompt 2A.1 is the next implementation task. The deliberately bounded proof does not cover real account/ASP.NET ticket exchange, transactional production ACL races, hierarchy commands, large-scale load, multi-instance failover, all OS/browser IMEs or production backup/restore. Their explicit phase 3/rollout gates remain mandatory; none is marked shipped or verified by this planning review.
 
 ### Phase 1 reference material
 
@@ -385,20 +385,153 @@ Official documentation reviewed on 2026-12-10; recheck selected package versions
 
 **Purpose:** fix saving reliability and optimize the existing application before introducing live collaboration.
 
-**Status:** not started.
+**Status:** prompt checklist prepared; implementation not started. Checkboxes track verified completion, not approval to execute.
 
 **Planning prerequisite:** satisfied by the user's approval of phase 1's technical review, including the engine/provider proof and hosting design, on 2026-12-10. Actual service provisioning, backup/restore verification and other production gates remain required before deploying/enabling the affected changes; they are not claims made by the local proof. Optimization must keep the current app functional before live transport exists.
 
-| Prompt | Status | Bounded deliverable and completion gate |
-| --- | --- | --- |
-| 2A - Saving reliability and observability | Not started | Reproduce the reported single-tab quota case independently of cloud stalls. Make BroadcastChannel primary with a real, bounded fallback and explicit degraded-state reporting. Add input-driven debounced/max-wait saves, bounded requests, safe automatic retry and persistent acknowledgement-based save status. Regressions cover stalled requests, quota, no-blur typing, newer queued edits and auth changes. Do not report quota cleanup alone as an autosave fix. |
-| 2B - Content/view-state separation | Not started | Navigation, camera and local selection no longer dirty, timestamp, save or broadcast shared content. Applying updates preserves each tab's current readable board/camera. Retain deep links and own-Home semantics; explicitly handle legacy saved view fields without an unnecessary schema bump. |
-| 2C - Collaborator cache and request lifecycle | Not started | Bounded in-memory results keyed by authenticated user/owner/workspace/board, including empty results. Render cached data immediately, deduplicate per key, avoid global request blocking, and guard success AND error paths against stale scopes. Failed loads remain retryable. Invalidate affected descendant results after inherited grant changes and clear on auth/scope changes; never cache authorization as permission to edit. |
-| 2D - Backend sharing/query work | Not started | Use authoritative indexed board existence/ancestry for grant queries and inherited collaborator/access resolution without projecting note bodies. Match indexes to actual active-grant queries, validate query plans and avoid new blanket JSONB indexes. Deliver backend contracts before dependent frontend changes; preserve fail-closed behavior. |
-| 2E - Asset storage | Not started | Implement authorized upload/read/reference lifecycle in the backend/storage deployment, then integrate image/background creation in notes. Preserve old data URLs during a resumable verified migration; never delete originals before replacement is durable. Bound uploads and make retries safe. |
-| 2F - Bounded persistence and rendering work | Not started | Avoid full board-index rebuilds for nonstructural edits; keep index changes atomic with structure. Establish focused content-change/apply boundaries and affected-item rendering without installing a second competing sync model. Reduce redundant whole-tree cloning/serialization only where measurements justify it. Preserve active editor/selection and existing gesture behavior. |
+## How to run the prompt checklist
 
-Dependencies: 2A precedes later runtime changes; 2B precedes 2F. 2C can proceed independently of 2D for current direct-grant caching, but inherited-list UX waits for 2D's backend contract. 2E is backend-first. Update task statuses and place baselines/results beside the relevant task or in a focused subsection of this phase; update `AGENTS.md` with each shipped behavior change.
+- Each checkbox is one bounded implementation prompt, not permission to execute the whole phase. A request such as **"Implement phase 2 prompt 2A.1 only"** identifies the task; read its scope, dependencies and completion gate before changing code.
+- Follow the default order below unless a different order is requested and all explicit dependencies are satisfied. Dependency lists are authoritative; adjacent prompts are not automatically prerequisites.
+- Mark a prompt complete only after its deliverable and completion gate are verified. Update this phase's status and **Current status**, and put concise results, exact validation commands, measurements and any blocker beside that prompt, updating them in place. An unavailable environment or missing deployment approval is a blocker, not a passing result.
+- Use the existing test runners and smallest relevant unit/browser/backend checks. Browser regressions must exercise the actual application with isolated accounts/API mocks; database behavior needs isolated PostgreSQL, not a mocked query result. Never use production notes or credentials as fixtures.
+- Keep modules focused and `canvas.ts` as composition. Update applicable DOM/controller/styles and `AGENTS.md` for runtime changes. Preserve authentication, permissions, own-Home/iframe navigation, editor/undo behavior and the localhost-only development adapter.
+- Phase 2 does not install Yjs/Tiptap into the app, deploy the collaboration service, introduce a second shared-state protocol or add persistent browser drafts. Future incremental-message limits are not caps on the entire legacy JSON document; preserve existing image-heavy documents while snapshot persistence is still in use.
+- Production provisioning, asset migration and destructive cleanup require their stated operational approvals and recovery checks. Finishing a local prompt does not waive them or automatically begin phase 3.
+
+**Default order:** `2A.1 -> 2A.2 -> 2A.3 -> 2A.4 -> 2A.5 -> 2B.1 -> 2C.1 -> 2D.1 -> 2C.2 -> 2E.1 -> 2E.2 -> 2E.3 -> 2F.1 -> 2F.2 -> 2F.3`.
+
+### 2A - Saving reliability and observability
+
+- [ ] **2A.1 - Establish the application baseline and reproduce save failures**
+
+  **Repositories:** `notes`; inspect `framework-backend` where necessary. **Depends on:** approved phase 1.
+
+  **Prompt:** build reproducible fixtures and browser fault controls around the current saver. Separate full/blocked localStorage from a delayed document PUT, transient failure and a lost response after a commit. Exercise single-tab editing, continuous typing without blur, navigation and collaborator loading before changing behavior. Capture browser timings, payload/request counts and cold/warm avatar-data versus actual image-paint time using the phase 1 fixture sizes. Keep any diagnostics opt-in and free of note text, tokens or personal data. Collect database baselines in the relevant backend prompts before optimizing their queries.
+
+  **Done when:** the observed quota error and stalled-save scenarios are independently reproducible, with evidence of which stage stopped or continued; baseline fixtures, sample counts, network conditions and measurements are recorded here. Do not infer the reported one-minute recovery's cause from the console exception alone or leave the suite failing merely to document a reproduction.
+
+- [ ] **2A.2 - Remove mandatory storage writes from same-origin tab sync**
+
+  **Repository:** `notes`. **Depends on:** 2A.1.
+
+  **Prompt:** make BroadcastChannel the primary path in `tab-sync.ts`, removing redundant full-document localStorage writes when it works. Implement a bounded, real fallback without turning browser storage into a document cache; if using invalidation notices, reload only authorized committed data. Keep scope/freshness/deferred-apply guards and prevent remote-apply rebroadcast loops. Isolate tab-sync failures from cloud saving and report degraded tab sync explicitly without repeated error spam.
+
+  **Done when:** blocked/full storage cannot prevent cloud persistence; successful BroadcastChannel delivery makes no tab-sync storage write; the no-BroadcastChannel fallback works between two tabs. When both transports are unavailable, cloud saving still succeeds and degraded tab sync is visible. Cover one tab, two tabs, scope changes, duplicate/stale delivery and editor-active deferral.
+
+- [ ] **2A.3 - Bound requests and recover the save queue safely**
+
+  **Repositories:** `notes`; `framework-backend` only if a required retry/acknowledgement contract is missing. **Depends on:** 2A.1.
+
+  **Prompt:** add cancellable 15-second auth/document request deadlines and automatic transient-failure retry using the selected jitter/backoff and retry budget. Keep one in-flight save and coalesce to the newest pending snapshot; retries must work without another edit. Preserve `flush()` and auth/owner-scope cancellation semantics. Prove ambiguous-commit reconciliation before retrying a timed-out PUT: distinguish this client's already-committed attempt from a genuinely newer remote document using authoritative versions/identity. If the current API cannot establish that safely, implement the narrowly required typed backend acknowledgement/deduplication contract first rather than relying on client timestamps or blind snapshot replay.
+
+  **Done when:** a hung request cannot indefinitely block the queue; retry exhaustion is explicit; longer `Retry-After` is respected; auth/validation/real conflicts are not blindly retried. Lost responses, overlapping edits and scope switches cannot duplicate effects, mark newer changes saved, discard unresolved edits silently or write to an outgoing account. Retry of an acknowledged attempt reconciles without overwriting newer server content. Test these with controlled clocks/request barriers rather than long sleeps.
+
+- [ ] **2A.4 - Save content on input with a maximum wait**
+
+  **Repository:** `notes`. **Depends on:** 2A.3.
+
+  **Prompt:** connect note input and group/organizer title edits to explicit content-mutation/save scheduling, not blur alone. Use the 450 ms debounce with a 2-second maximum wait, and retain appropriate blur/navigation flush behavior. Coalesce snapshot work instead of introducing an extra full-tree clone per input event. Preserve rich text, IME composition, intentional empty lines, existing history transactions and read-only guards.
+
+  **Done when:** a focused edited note/title persists without blur; with a responsive API, continuous typing starts a save within 2 seconds of the first pending change. Newer edits during a save remain pending, formatting-only changes save, and permission-denied editors never enqueue writes. Browser regressions cover composition, blank lines, blur and scope navigation.
+
+- [ ] **2A.5 - Add persistent, acknowledgement-based save feedback**
+
+  **Repository:** `notes`. **Depends on:** 2A.2, 2A.3, 2A.4.
+
+  **Prompt:** expose a typed saver state and a focused UI controller for unsaved, saving, saved, retrying/disconnected and failed states. Wire the Canvas shell and subtle accessible styling without overloading `canvas.ts` or replacing existing source/invite outcome toasts. Only a server persistence acknowledgement covering the current local revision may clear dirty state. Add explicit retry and authorized recovery/unload-warning behavior without a browser draft store.
+
+  **Done when:** status remains visible while work is pending/failed; an older acknowledgement, timeout or discarded/conflicting snapshot never produces false "Saved". Storage-sync degradation is distinguishable from cloud-save failure. Retry works, read-only/loading/access screens do not show misleading state, and shared-to-own Home still flushes the original scope or stays put with an error.
+
+### 2B - Content/view-state separation
+
+- [ ] **2B.1 - Stop navigation and view changes from writing shared content**
+
+  **Repository:** `notes`. **Depends on:** 2A.5.
+
+  **Prompt:** separate local board/path, camera, selection and URL changes from content mutations at the state boundary. Only content changes dirty/timestamp/enqueue/broadcast content. Preserve existing startup handling of legacy view fields while snapshot persistence exists; do not remove persisted fields or bump schema for behavior-only changes. Remote content apply must retain this tab's readable board, camera, selection and focus instead of adopting another tab's view.
+
+  **Done when:** pan, zoom, selection and board navigation alone cause zero content saves, content timestamp changes or content broadcasts. Real edits still save. Browser tests preserve per-board camera memory, undo/redo navigation, group/breadcrumb/own-Home behavior, deep links, iframe URL messages and fail-closed auth/scope transitions.
+
+### 2C - Collaborator cache and request lifecycle
+
+- [ ] **2C.1 - Cache collaborator results and remove global request blocking**
+
+  **Repository:** `notes`. **Depends on:** 2A.5.
+
+  **Prompt:** extract a bounded in-memory collaborator/request controller keyed by authenticated user, owner, workspace and board. Use the selected 100-entry/30-second freshness settings, cache empty results and deduplicate per key without globally serializing unrelated boards. Render cached data immediately and revalidate stale entries in the background. Preserve forced post-hydration refresh and invalidate/refresh the current board after direct grant changes. Guard both success and error paths against stale navigation/auth scopes, keep failures retryable, and inspect avatar loading/decoding so avoidable lazy-image delay does not hide ready data.
+
+  **Done when:** a fresh warm-board visit renders cached collaborators without an awaited request or duplicate fetch; a stale cached visit renders before revalidation settles. A slow old-board request cannot hold up the active board or show its avatars/errors there. Empty results, direct invite/revoke, failed retry, eviction, account/owner/workspace changes and image paint are covered. Cache contents never authorize edit/share actions. This prompt preserves current direct-grant semantics; inherited-list wiring waits for 2D.1.
+
+- [ ] **2C.2 - Wire effective collaborators and correct grant-scope actions**
+
+  **Repository:** `notes`. **Depends on:** 2C.1, 2D.1.
+
+  **Prompt:** integrate the backend effective-collaborator contract into typed parsing, client requests, avatars and profile/manage-access UI. Distinguish direct/inherited access and act on the real granting scope, or direct an authorized owner there with clear copy. Invalidate affected descendant cache entries after invite/revoke/hierarchy changes; if relationships are unavailable, clear the matching scope cache rather than querying hidden boards. Update localhost mocks consistently. Do not invent online status before phase 3 presence exists.
+
+  **Done when:** inherited collaborators display correctly, removal cannot pretend to revoke one child or target the wrong grant, and restricted users never receive management controls or inaccessible ancestor names/links. Tests cover owner/viewer behavior, inherited invalidation, auth changes and late responses; unchanged boards retain the immediate cached path.
+
+### 2D - Backend sharing/query work
+
+- [ ] **2D.1 - Use indexed board metadata and define effective collaborator results**
+
+  **Repository:** `framework-backend`; consult `notes` for the consumer contract. **Depends on:** 2A.5.
+
+  **Prompt:** measure the existing sharing queries against isolated PostgreSQL, then replace full note-body document loading/subtree projection for grant-list board validation with authoritative indexed existence/ancestry checks. Resolve effective direct/inherited collaborators using active grants, preserve role/manage-scope semantics and add only indexes supported by query plans. Deliver typed response/error fixtures for 2C.2. Use a versioned/capability-gated contract if necessary so existing clients do not misinterpret inherited grants before the new UI lands.
+
+  **Done when:** query-plan/query-count and row-access evidence is recorded before/after; listing collaborators does not deserialize/project note bodies; revoked rows cannot influence active access. Isolated database/API tests cover owners, shared readers, nested inheritance, denied/missing boards and grant changes. No unreadable ancestor content/names leak, and any schema/index migration preserves existing data and old-client safety.
+
+### 2E - Asset storage
+
+- [ ] **2E.1 - Implement the authorized asset/storage boundary**
+
+  **Repository:** `framework-backend`. **Depends on:** 2D.1.
+
+  **Prompt:** verify a supported object-storage fit for the Railway deployment and document required configuration, credentials/ownership and costs before provisioning. Implement focused upload/finalize/read/reference lifecycle contracts with stable asset IDs, safe idempotent retry, bounded size/type/concurrency settings and appropriate validation. Authorization must follow current readable/editable document references, including shared boards and moves; neither opaque IDs nor permanent public URLs are access control. Use isolated storage/DB fixtures and retain backup-compatible cleanup rules.
+
+  **Done when:** the chosen provider path and explicit limits are documented; upload/read denial and retry behavior are tested; a finalized asset is durably readable only through authorized access. Expiring URLs are not canonical persisted references. Missing infrastructure/approval is recorded as a blocker, not replaced with a production local-filesystem or data-URL success fallback.
+
+- [ ] **2E.2 - Use asset references for new images and group backgrounds**
+
+  **Repositories:** `notes`, with the backend contract from 2E.1. **Depends on:** 2E.1.
+
+  **Prompt:** integrate bounded upload/progress/failure/retry behavior into image and group-background creation. Commit a stable asset reference only after successful finalization; do not reupload bytes on each save or persist expiring signed URLs. Keep legacy data URLs readable until verified migration. Update canonical types, parsing and schema migrations only where the persisted shape actually changes. Gate rollout on real storage readiness and preserve the explicit localhost development experience without weakening production authentication.
+
+  **Done when:** new cloud content saves references rather than embedded image bytes; reload/shared read, duplication, move, resize and background rendering work. Failures are explicit and retry does not duplicate items/uploads or attach results to a stale board/account. Legacy images remain intact, and any required document-version migration has fixtures.
+
+- [ ] **2E.3 - Deliver resumable legacy-asset migration and recovery rehearsal**
+
+  **Repositories:** `framework-backend`, plus `notes` parsing/migration support as needed. **Depends on:** 2E.1, 2E.2.
+
+  **Prompt:** implement an idempotent per-scope migration from existing image/background data URLs to verified asset references. Provide inventory, dry-run, resume and integrity reporting; preserve IDs and original content until uploaded bytes and the reference write are durable and verified. Rehearse interrupted/repeated runs on isolated copies. Verify actual backup/restore readiness and obtain operational authorization before any production run; do not conflate a passing rehearsal with migrated production data.
+
+  **Done when:** repeated/interrupted runs do not duplicate or lose assets, integrity/reference counts match, and partial failures leave recoverable originals. The recovery/retention procedure covers both database and external bytes; no source or orphan cleanup can defeat retained backups. Record separately whether code/rehearsal, infrastructure and any authorized production migration are complete or blocked.
+
+### 2F - Bounded persistence and rendering work
+
+- [ ] **2F.1 - Stop rebuilding the entire board index on content-only saves**
+
+  **Repository:** `framework-backend`. **Depends on:** 2B.1, 2D.1.
+
+  **Prompt:** baseline board-index work and replace blanket delete/rebuild maintenance with server-verified board-metadata comparison and targeted transactional changes. Note content/geometry saves must not churn unchanged index rows. Keep IDs, titles, ancestry and deletions correct for structural changes; do not trust a browser-supplied change-kind hint to skip authoritative maintenance. Keep the solution focused enough to retire cleanly when phase 3 adopts normalized structural rows.
+
+  **Done when:** nonstructural edits change zero board-index rows; rename, nested move, deletion and fresh-board creation produce exactly the required index changes atomically. PostgreSQL tests, query/row-change measurements, share access and board-link resolution demonstrate correctness with no stale or missing indexed boards.
+
+- [ ] **2F.2 - Narrow content apply/render and redundant snapshot work**
+
+  **Repository:** `notes`. **Depends on:** 2B.1, 2E.2.
+
+  **Prompt:** profile snapshot construction, history/cloning, serialization and board rendering after the earlier changes. Establish typed content-change/affected-item boundaries and narrow DOM updates where measurements show unnecessary whole-board work. Preserve active editor DOM/selection/focus, note scrollbars and current undo/gesture contracts. Retain safe deferred content apply where the legacy editor requires it, but do not defer handling an observed access revocation or target deletion behind editor activity. Do not introduce a custom rich-text merge engine or competing persistence model.
+
+  **Done when:** measured redundant whole-tree work is reduced on the agreed fixtures; unchanged items/editors are not recreated on unrelated updates. Note/group/organizer/image/connection actions, new asset references, drag/drop, clipboard, undo/redo and auth/scope changes remain correct. Record remaining measured costs honestly rather than treating an internal refactor as a demonstrated performance win.
+
+- [ ] **2F.3 - Verify phase 2 end to end and prepare the live-sync handoff**
+
+  **Repositories:** `notes`, `framework-backend`; verify `framework-site` iframe behavior. **Depends on:** all other phase 2 prompts.
+
+  **Prompt:** rerun the applicable reliability/permission/iframe regressions and compare browser/database results against 2A.1 and the per-backend baselines using the same fixtures and stated network conditions. Verify input-to-save maximum wait, timeout/retry behavior, quota independence, zero navigation-only content writes and immediate cached collaborator rendering. Review asset migration/recovery readiness and the focused interfaces phase 3 will reuse. Update this plan and each changed repository's behavior documentation in place.
+
+  **Done when:** every required phase 2 prompt and its evidence is complete, no required infrastructure/migration blocker is hidden, and regressions preserve existing UX/auth contracts. Record cold/warm collaborator data/paint latency, durable-save timing, payload sizes, save/query/index-row counts and remaining bottlenecks without claiming localhost numbers are production performance. Confirm the application has no new live-editing transport or persistent browser drafts; leave phase 3 not started until explicitly requested.
 
 # Phase 3/3: Live sync implementation
 

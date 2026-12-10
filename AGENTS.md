@@ -19,7 +19,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 ## Current architecture map
 
 - `src/components/Canvas.astro`
-  - Canvas shell and static UI elements (layers, persistent own-Home button + breadcrumbs toolbar, share header/invite + collaborator popovers, no-access empty state, context menu, scrollbars, persistence-source status HUD).
+  - Canvas shell and static UI elements (layers, persistent own-Home button + breadcrumbs toolbar, share header/invite + collaborator popovers, no-access empty state, context menu, scrollbars, persistence-source status HUD, and a separate persistent tab-sync status).
 - `src/scripts/canvas.ts`
   - Composition root: wires modules, board state, item rendering, top-level event plumbing, and startup auth-aware document hydration.
 - `src/scripts/canvas/model.ts`
@@ -52,7 +52,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
   - `contracts.ts`: typed realtime protocol session/event envelope parsers (`notes-realtime.v1`) for cursor/selection/caret/leave presence payload families.
   - `session-client.ts`: authenticated realtime session negotiation client for `GET /v1/notes/realtime/session` (foundation only; no live transport wiring yet).
 - `src/scripts/canvas/autosave.ts`
-  - Debounced autosave coordinator with revision/timestamp race guards; `flush()` drains pending/in-flight saves and retains failures for retry, while `reset()` discards queued work from an outgoing auth scope without reviving failed in-flight snapshots.
+  - Debounced autosave coordinator with revision/timestamp race guards; `flush()` drains pending/in-flight saves and retains failures for retry, while `reset()` discards queued work from an outgoing auth scope without reviving failed in-flight snapshots. Exposes current-scope pending work and a persistence-success callback for committed-state tab invalidations.
 - `src/scripts/canvas/persistence.ts`
   - Persistence adapter contract (`loadDocument`/`saveDocument`) plus the localhost-only development document adapter, isolated in `notes.canvas.document.development` and round-tripped through document parsing/normalization (in-memory development fallback if storage is blocked).
 - `src/scripts/canvas/cloud-persistence.ts`
@@ -62,7 +62,11 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - `src/scripts/canvas/cloud-conflict-apply.ts`
   - Deferred remote-apply controller for cloud conflict snapshots, flushed when editing idles and explicitly reset when auth scopes change.
 - `src/scripts/canvas/tab-sync.ts`
-  - Multi-tab sync coordinator (BroadcastChannel + storage-event fallback) that propagates local document snapshots and applies fresher remote snapshots with self/duplicate guards.
+  - BroadcastChannel-first multi-tab coordinator with scope/freshness/duplicate/editor guards. The storage fallback carries only bounded after-save invalidations, coalesces authenticated committed-document reloads, and reports transport degradation separately from cloud saving.
+- `src/scripts/canvas/tab-sync-protocol.ts`
+  - Snapshot/invalidation wire parsing, the 2 KiB UTF-8 notice bound, and deterministic freshness markers; legacy full-document storage events are rejected.
+- `src/scripts/canvas/tab-sync-status.ts`
+  - Readable-scope-only status controller for persistent "Tab sync after saving" / "Tab sync unavailable" feedback, styled by `src/styles/canvas/tab-sync-status.css`.
 - `src/scripts/canvas/state.ts`
   - Canonical canvas state boundary for board-path navigation and per-board camera memory, history transaction plumbing (including explicit history clearing on document-scope changes), and document snapshot/apply hooks, including metadata timestamp updates on local state changes.
 - `src/scripts/canvas/url-state.ts`
@@ -241,8 +245,9 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Cloud `403 forbidden` hydration now fails closed as an explicit no-access state (no fallback to local guest/cache snapshots).
 - Cloud save conflicts (`409 version_conflict`) now resolve deterministically by comparing document freshness (`metadata.updatedAt`, then stable serialized tie-break); local-winner conflicts retry bounded cloud saves, server-winner conflicts queue/apply the server snapshot.
 - Invalid persisted payloads fail closed (ignored load) while parseable-but-messy payloads are normalized through migration/normalization helpers before apply.
-- Open tabs now sync snapshots peer-to-peer (same-origin) so edits in one tab apply live in other tabs.
+- Same-origin tabs use BroadcastChannel for immediate snapshot delivery. If it is unavailable or sending fails, other tabs reload committed changes after a successful save through authenticated persistence; this fallback is not immediate unsaved-edit transport.
 - Tab-sync envelopes are scoped by workspace, authenticated user, and owner/self context; deferred snapshots are rechecked against that scope before apply.
+- A subtle bottom-left tab-sync indicator stays hidden for healthy BroadcastChannel. It shows "Tab sync after saving" for the fallback and "Tab sync unavailable" when transport/reload fails, without replacing cloud/source/invite feedback. It is hidden on loading/login/no-access screens, blocks canvas hit-through, and does not fade while degraded. Cloud saving remains independent; errors log once per degraded episode rather than per edit.
 
 ### Persistence contract
 
@@ -258,10 +263,13 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Hydration restores board path, current selection, metadata, and camera transform via the state boundary/camera controls (single canonical apply path).
 - Autosave now subscribes to `createCanvasStateController` change events (`onDidChange`) and writes through a debounced persistence queue.
 - Autosave race handling keeps only the newest pending change and compares revision first, then `metadata.updatedAt`, so stale queued/in-flight writes do not win over newer snapshots.
-- Tab sync broadcasts local snapshots over `BroadcastChannel` with a localStorage storage-event fallback payload key.
+- Successful BroadcastChannel publication never resolves or writes localStorage, including after cloud saves. Constructor/send/storage-getter failures cannot escape into the save queue.
+- Without a working broadcaster, a current-scope persistence success writes one version-2 `document-saved` notice (at most 2,048 UTF-8 bytes) to `notes.canvas.tab-sync-event`. Notices contain identity/scope only, never document text/images; the bound is on the notice, not the legacy document. Failed saves and outgoing-scope completions publish no invalidation. The storage key is bounded to one notice, not a document cache or persistent draft/outbox; old version-1 full-document storage events are ignored.
+- The receiver captures its own internally resolved request scope, verifies the session, and reads only authorized committed data using an isolated auth-aware adapter. Notices never choose the request's owner/board or authorize access; reloads cannot change the active writer's known version/access state. Access denials still fail closed.
+- Fallback reloads have at most one in-flight request plus one newest pending notice. Scope changes discard old deferred work; local mutations or a newly active editor during a read force a fresh idle read instead of applying that response.
 - Tab sync applies only fresher remote snapshots (ordered by `updatedAt`, then deterministic tie-breakers), ignores self-originated events, and de-duplicates repeated deliveries.
 - Deterministic tie-break for same-timestamp snapshots uses sync envelope identity (`tabId`, then per-tab `sequence`/`eventId`) so ordering is stable across tabs.
-- While a local note/title editor is active, remote snapshots are deferred; the newest deferred snapshot is applied after editing ends (blur/idle flush) to avoid clobbering active typing.
+- While a local note/title editor, current-scope unsaved save work, hydration or Home transition is active, remote application is deferred. Idle/blur/save-completion/hydration flushes resume eligible work; snapshots older than hydrated content are rejected and freshness tracking resets across document scopes.
 - Remote-applied snapshots flow through `applyDocumentSnapshot(...)`; `document-apply` changes are excluded from autosave/rebroadcast to prevent sync ping-pong loops.
 - Sharing/invitation now uses a dedicated typed contract parser surface (`src/scripts/canvas/sharing/contracts.ts`) aligned with backend payload shapes and active invitation/access enforcement wiring.
 - Sharing contracts now also include a typed board-link resolver response envelope (`workspaceId`, `ownerUserId`, `boardId`, `boardTitle`) so board-only public links can be resolved without exposing owner context in copied URLs.
@@ -290,6 +298,7 @@ Do not leave `AGENTS.md` stale.
 - Open the dev or preview server at `localhost`, `127.0.0.1`, or `[::1]` to edit notes as a simulated signed-in account without deploying or logging in. Development notes survive reloads in their own browser bucket and never sync to a real account. Other hostnames always use real authentication and cloud persistence.
 - `npm run test` runs unit tests. `npm run test:e2e` builds and runs isolated Playwright browser regressions against a local server with mocked API responses (no real accounts/database); Windows uses installed Edge, and other platforms require `npx playwright install chromium`.
 - Phase-2 baseline scenarios live in `tests\save-baseline.e2e.ts` and `tests\performance-baseline.e2e.ts`, with synthetic documents, API faults and browser-only probes split across `tests\fixtures\baseline-*.ts`. After building, run `npm.cmd exec -- playwright test save-baseline.e2e.ts performance-baseline.e2e.ts --workers=1`. Sanitized measurements persist as ignored `test-results\...\notes-baseline.json` files/attachments. Image paint uses Chromium Element Timing, not response completion; routed tests disable HTTP caching, so warm means a previously visited board, not a warm image cache. Save-failure characterizations describe the pre-optimization defects: update their expectations as the corresponding prompts fix behavior, rather than treating those defects as UX contracts. No probes or persistent draft storage are added to the application.
+- `tests\tab-sync.e2e.ts` covers real two-page BroadcastChannel/storage delivery, committed-only fallback with large documents, blocked/full/inaccessible storage, persistent non-spamming degradation, revoked access, and stale reloads after logout. Tab-sync unit coverage is split between `tab-sync.test.ts` (primary/freshness) and `tab-sync-storage.test.ts` (bounded invalidation/reload lifecycle).
 - The optional phase-1 proof has separate dependencies: `npm.cmd ci --prefix 'tests\collaboration-spike'`, then `npm.cmd test --prefix 'tests\collaboration-spike'`. It starts/stops loopback-only services and a disposable PostgreSQL cluster; never point it at Railway or pass production credentials. See its README for platform requirements and limitations.
 
 When starting the dev server, use background mode:

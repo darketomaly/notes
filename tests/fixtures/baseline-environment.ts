@@ -25,12 +25,13 @@ export async function mockBaselineEnvironment(
 	document: CanvasDocumentV1,
 	latency = { documentMs: 0, grantsMs: 0, imageMs: 0 },
 ) {
-	await mockNotesEnvironment(context, { ownDocument: document });
+	const notesEnvironment = await mockNotesEnvironment(context, { ownDocument: document });
 	const parsedDocument = parseCanvasDocumentValue(document);
 	if (!parsedDocument) throw new Error("Invalid initial baseline document.");
 	let storedDocument = parsedDocument;
 	let version = 1;
 	let nextSaveGate: ReturnType<typeof createGate> | null = null;
+	let nextLoadGate: ReturnType<typeof createGate> | null = null;
 	let nextFailure: "503" | "response-lost" | null = null;
 	const attempts: SaveAttempt[] = [];
 	const grantRequests: string[] = [];
@@ -40,6 +41,12 @@ export async function mockBaselineEnvironment(
 	await context.route("https://api.darketomaly.com/v1/notes/document**", async (route) => {
 		expect(new URL(route.request().url()).searchParams.has("ownerUserId")).toBe(false);
 		if (route.request().method() === "GET") {
+			const gate = nextLoadGate;
+			nextLoadGate = null;
+			if (gate) {
+				gate.requested();
+				await gate.wait;
+			}
 			await wait(latency.documentMs);
 			await route.fulfill({ json: { workspaceId: "default", version, document: storedDocument } });
 			return;
@@ -135,9 +142,15 @@ export async function mockBaselineEnvironment(
 		imageRequests,
 		getDocument: () => storedDocument,
 		getVersion: () => version,
+		setSession: notesEnvironment.setSession,
 		blockNextSave: () => {
 			const gate = createGate();
 			nextSaveGate = gate;
+			return { requested: gate.started, release: gate.release };
+		},
+		blockNextLoad: () => {
+			const gate = createGate();
+			nextLoadGate = gate;
 			return { requested: gate.started, release: gate.release };
 		},
 		failNextSave: () => { nextFailure = "503"; },

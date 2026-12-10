@@ -6,12 +6,14 @@ export interface CanvasAutosaveController {
 	enqueueChange: (change: CanvasStateChange) => void;
 	flush: () => Promise<void>;
 	reset: () => void;
+	hasPendingChanges: () => boolean;
 }
 
 export interface CreateCanvasAutosaveControllerOptions {
 	persistenceAdapter: CanvasDocumentPersistenceAdapter;
 	debounceMs?: number;
 	onSaveError?: (error: unknown) => void;
+	onSaveSuccess?: () => void;
 }
 
 interface SaveMarker {
@@ -25,6 +27,7 @@ export function createCanvasAutosaveController({
 	persistenceAdapter,
 	debounceMs = DEFAULT_CANVAS_AUTOSAVE_DEBOUNCE_MS,
 	onSaveError,
+	onSaveSuccess,
 }: CreateCanvasAutosaveControllerOptions): CanvasAutosaveController {
 	let queuedChange: CanvasStateChange | null = null;
 	let queuedMarker: SaveMarker | null = null;
@@ -32,6 +35,7 @@ export function createCanvasAutosaveController({
 	let activeSave: Promise<void> | null = null;
 	let lastSavedMarker: SaveMarker | null = null;
 	let scopeRevision = 0;
+	let savingScopeRevision: number | null = null;
 
 	const enqueueChange = (change: CanvasStateChange): void => {
 		const changeMarker = createSaveMarker(change.revision, change.document);
@@ -64,6 +68,7 @@ export function createCanvasAutosaveController({
 				continue;
 			}
 
+			savingScopeRevision = saveScopeRevision;
 			try {
 				await persistenceAdapter.saveDocument(changeToSave.document);
 			} catch (error) {
@@ -76,9 +81,12 @@ export function createCanvasAutosaveController({
 					queuedMarker = markerToSave;
 				}
 				throw error;
+			} finally {
+				savingScopeRevision = null;
 			}
 			if (saveScopeRevision === scopeRevision) {
 				lastSavedMarker = markerToSave;
+				onSaveSuccess?.();
 			}
 		}
 	};
@@ -107,7 +115,10 @@ export function createCanvasAutosaveController({
 		}
 	};
 
-	return { enqueueChange, flush, reset };
+	return {
+		enqueueChange, flush, reset,
+		hasPendingChanges: () => queuedChange !== null || savingScopeRevision === scopeRevision,
+	};
 }
 
 function createSaveMarker(revision: number, document: CanvasDocumentV1): SaveMarker {

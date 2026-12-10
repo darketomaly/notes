@@ -8,7 +8,7 @@ The order is **define the synchronization contract -> fix saving and optimize ->
 
 - **Phase 1 technical planning and bounded local proof:** complete within the scope recorded in the readiness review.
 - **Phase 1 sign-off:** approved by the user on 2026-12-10.
-- **Phase 2 - Optimization:** in progress; 2A.1 baseline complete. Runtime fixes and optimizations remain unimplemented; 2A.2 is next.
+- **Phase 2 - Optimization:** in progress; 2A.1 and 2A.2 complete. BroadcastChannel-first tab sync and its bounded fallback are implemented; 2A.3 is next, with later prompts unstarted.
 - **Phase 3 - Live sync:** not started.
 - **Production readiness:** not complete. Real authentication/ACL integration, migrations, deployment, backup/restore verification and the other implementation/rollout gates below remain outstanding.
 
@@ -45,7 +45,7 @@ Source review on 2026-12-10 established:
 - `model.ts` embeds child boards in group items. `document.ts` snapshots the entire tree together with board path, selection and camera. Schema version 1 is not an edit revision.
 - `state.ts` marks navigation as a document change. `canvas.ts` sends editable changes into autosave and same-origin tab sync.
 - `items/note.ts` updates text in memory on input but notifies persistence on blur. `autosave.ts` debounces queued saves by 450 ms, serializes requests, retains failed work, and has no independent scheduled failure retry. The cloud fetches have no explicit application request deadline.
-- `tab-sync.ts` broadcasts full documents and also writes them to `notes.canvas.tab-sync-event` in localStorage. This happens even with one tab and even when BroadcastChannel succeeds. The existing test explicitly expects both writes.
+- `tab-sync.ts` now uses BroadcastChannel without localStorage access when it works (2A.2). Its fallback writes only a bounded after-save invalidation to `notes.canvas.tab-sync-event` and reloads authorized committed data; it no longer stores full document snapshots there. The pre-optimization quota reproduction is preserved as the comparison baseline in 2A.1, while executable regressions now enforce zero storage writes on the healthy primary path.
 - The reported `QuotaExceededError` is a browser storage limit, not an API rate limit. It does not by itself explain the user's observed autosave interruption and recovery about a minute later: autosave is queued first and the storage exception is caught. Investigate both symptoms, not only the console error.
 - Images and group backgrounds are stored as data URLs. Grant lists are fetched per board without a multi-board result cache; requests are globally serialized.
 - The backend stores one versioned JSONB document per owner/workspace, separate grants/invitations, and a board index. The index trigger deletes/rebuilds all indexed boards after document updates. Grant-list validation loads/projects the document rather than relying on indexed board metadata.
@@ -359,11 +359,11 @@ The table records completed planning/feasibility work and user sign-off. Product
 | Storage/protocol/migration design | Decided above: normalized structure, per-note binary journal/checkpoints, versioned events/receipts, transactional outbox/cursors, epoch fencing and atomic legacy-writer cutover. Production SQL/import remains implementation work. |
 | Bounded executable proof | Passed against real PostgreSQL and independent Edge contexts, including supported HTML, composition, relative carets, concurrent formatting/local undo, persist-before-broadcast, failures, delete-only/lost/duplicate acknowledgements and crash/reconnect. |
 | Limits and measurable gates | Concrete initial bounds, measured small-fixture/bundle gates and representative phase 2 baseline fixtures recorded. No production latency/capacity claim. |
-| User review/sign-off | Approved by the user on 2026-12-10; phase 2 has begun with the application baseline. |
+| User review/sign-off | Approved by the user on 2026-12-10; phase 2 optimization is in progress. |
 
 The bounded phase 1B proof and technical decision record above complete this planning gate, not the live product. Actual Railway provisioning, backup enablement/cost verification and production restore rehearsal remain rollout prerequisites.
 
-**Phase 1's technical planning/feasibility work and user sign-off are complete; phase 2 has begun with prompt 2A.1's baseline.** The deliberately bounded proof does not cover real account/ASP.NET ticket exchange, transactional production ACL races, hierarchy commands, large-scale load, multi-instance failover, all OS/browser IMEs or production backup/restore. Their explicit phase 3/rollout gates remain mandatory; none is marked shipped or verified by this planning review.
+**Phase 1's technical planning/feasibility work and user sign-off are complete; phase 2 optimization is in progress.** The deliberately bounded proof does not cover real account/ASP.NET ticket exchange, transactional production ACL races, hierarchy commands, large-scale load, multi-instance failover, all OS/browser IMEs or production backup/restore. Their explicit phase 3/rollout gates remain mandatory; none is marked shipped or verified by this planning review.
 
 ### Phase 1 reference material
 
@@ -385,7 +385,7 @@ Official documentation reviewed on 2026-12-10; recheck selected package versions
 
 **Purpose:** fix saving reliability and optimize the existing application before introducing live collaboration.
 
-**Status:** in progress; 2A.1 complete, with runtime behavior unchanged. All remaining prompts are unstarted. Checkboxes track verified completion, not approval to execute.
+**Status:** in progress; 2A.1 and 2A.2 complete. 2A.3 and all later prompts are unstarted. Checkboxes track verified completion, not approval to execute.
 
 **Planning prerequisite:** satisfied by the user's approval of phase 1's technical review, including the engine/provider proof and hosting design, on 2026-12-10. Actual service provisioning, backup/restore verification and other production gates remain required before deploying/enabling the affected changes; they are not claims made by the local proof. Optimization must keep the current app functional before live transport exists.
 
@@ -411,7 +411,7 @@ Official documentation reviewed on 2026-12-10; recheck selected package versions
 
   **Done when:** the observed quota error and stalled-save scenarios are independently reproducible, with evidence of which stage stopped or continued; baseline fixtures, sample counts, network conditions and measurements are recorded here. Do not infer the reported one-minute recovery's cause from the console exception alone or leave the suite failing merely to document a reproduction.
 
-  **Deliverable:** `tests\save-baseline.e2e.ts` and `tests\performance-baseline.e2e.ts` exercise the built application; `tests\fixtures\baseline-document.ts`, `baseline-environment.ts` and `baseline-probe.ts` own synthetic documents, versioned mock API/fault controls and opt-in browser measurements respectively. Nothing in application source, the database or deployment changed. Characterizations intentionally describe current defects and must be updated by their fixing prompts, not preserved as desired behavior.
+  **Deliverable:** `tests\save-baseline.e2e.ts` and `tests\performance-baseline.e2e.ts` exercise the built application; `tests\fixtures\baseline-document.ts`, `baseline-environment.ts` and `baseline-probe.ts` own synthetic documents, versioned mock API/fault controls and opt-in browser measurements respectively. 2A.1 itself changed no application/database/deployment behavior. The measurements below remain the **pre-2A.2 comparison baseline**, not a claim about the current transport. Executable characterizations are updated by their fixing prompts; the healthy-BroadcastChannel storage regressions now assert zero writes, not the old quota error.
 
   **Reproduction evidence:**
 
@@ -451,15 +451,27 @@ Official documentation reviewed on 2026-12-10; recheck selected package versions
 
   Board content was deep-compared unchanged after navigation: its PUTs were not text edits. Debounce/coalescing and browser scheduling affect the exact navigation write count. Response-header timings are **not a final Saved acknowledgement**. Both large-board runs independently verified **all 200 items in the viewport at 25% zoom**, with 180 x 2,000-character notes, 20 loaded image references and a 384,578-byte document; each generated zero PUTs during startup. DOM-ready timestamps are not paint timings or isolated render-only costs.
 
-  **Reproduce/validate:** `npm.cmd run build`, then `npm.cmd exec -- playwright test save-baseline.e2e.ts performance-baseline.e2e.ts --workers=1 --reporter=line` (**11 passed, approximately one minute**). Persistence checks: `npm.cmd test -- autosave.test.ts tab-sync.test.ts cloud-persistence.test.ts` (**41 passed**). Each measured save is matched to its actual mock commit before its corresponding request timing is selected. Raw numeric samples persist in ignored `test-results\...\notes-baseline.json` files and Playwright attachments; no note text, identities, tokens or document payloads are included in those diagnostics. The runner stops its loopback server afterward. Database query plans/row counts remain for 2D.1/2F.1 before those queries are optimized; real deployment latency and warm HTTP-asset-cache measurements remain separate from this controlled browser baseline.
+  **Original baseline validation:** `npm.cmd run build`, then `npm.cmd exec -- playwright test save-baseline.e2e.ts performance-baseline.e2e.ts --workers=1 --reporter=line` (**11 passed, approximately one minute**, before later prompts updated/extended the regressions). Persistence checks: `npm.cmd test -- autosave.test.ts tab-sync.test.ts cloud-persistence.test.ts` (**41 passed** at baseline). Each measured save is matched to its actual mock commit before its corresponding request timing is selected. Raw numeric samples persist in ignored `test-results\...\notes-baseline.json` files and Playwright attachments; no note text, identities, tokens or document payloads are included in those diagnostics. The runner stops its loopback server afterward. Database query plans/row counts remain for 2D.1/2F.1 before those queries are optimized; real deployment latency and warm HTTP-asset-cache measurements remain separate from this controlled browser baseline.
 
-- [ ] **2A.2 - Remove mandatory storage writes from same-origin tab sync**
+- [x] **2A.2 - Remove mandatory storage writes from same-origin tab sync**
 
   **Repository:** `notes`. **Depends on:** 2A.1.
 
   **Prompt:** make BroadcastChannel the primary path in `tab-sync.ts`, removing redundant full-document localStorage writes when it works. Implement a bounded, real fallback without turning browser storage into a document cache; if using invalidation notices, reload only authorized committed data. Keep scope/freshness/deferred-apply guards and prevent remote-apply rebroadcast loops. Isolate tab-sync failures from cloud saving and report degraded tab sync explicitly without repeated error spam.
 
   **Done when:** blocked/full storage cannot prevent cloud persistence; successful BroadcastChannel delivery makes no tab-sync storage write; the no-BroadcastChannel fallback works between two tabs. When both transports are unavailable, cloud saving still succeeds and degraded tab sync is visible. Cover one tab, two tabs, scope changes, duplicate/stale delivery and editor-active deferral.
+
+  **Implemented:** BroadcastChannel is the primary snapshot transport, with no storage getter or write on successful publication or save completion. Missing/throwing constructors and send failures switch to a real storage-event fallback: the existing persistence-success boundary publishes a version-2 `document-saved` notice, never a document. Failed saves and completions discarded by an auth-scope reset publish nothing. This is not a new cloud-save acknowledgement contract; safe ambiguous-commit reconciliation remains 2A.3.
+
+  **Bounded fallback and safety:** one storage key, notices at most **2,048 UTF-8 bytes**, no text/image payload or persistent draft, one in-flight authenticated reload plus one newest pending notice, and the existing 256-entry event dedupe bound. The notice bound does not limit legacy document size. Only a fresh session and the receiver's internally captured owner/workspace/board context select the read; notices do not grant access or supply request scope. Isolated auth-aware readers cannot overwrite the writer's version state. Scope/freshness/local-mutation checks run again before apply; editor/unsaved-work/hydration/Home transitions defer work. Legacy full-document storage events are rejected, scope changes reset freshness, and remote apply is still excluded from autosave/rebroadcast.
+
+  **UX/module ownership:** `tab-sync.ts` coordinates transports and reloads; `tab-sync-protocol.ts` owns parsing/bounds/freshness. `tab-sync-status.ts`, the Canvas shell and `styles\canvas\tab-sync-status.css` provide a separate subtle persistent status: healthy primary is hidden, fallback says **Tab sync after saving**, and failures say **Tab sync unavailable**, with cloud-saving independence explained. It is hidden on unavailable access screens, blocks canvas hit-through, and logs one error per degraded episode rather than per edit. Existing cloud/source/invite status feedback is unchanged.
+
+  **Verified outcomes:** one tab with native full storage, blocked writes or an inaccessible storage getter still saves with zero tab-sync storage access/errors when BroadcastChannel works. Real two-page tests cover immediate primary delivery before a held cloud acknowledgement, committed-only fallback of a >1 MiB document, editor-idle deferral, bidirectional fallback after version-conflict reconciliation, revoked-access denial, and a completed stale reload after logout. Both transports unavailable still allows successive cloud commits; the distinct warning stays visible after ten seconds of browser-clock advancement and emits one console error. Unit cases cover duplicate/stale/foreign/oversized events, primary constructor/send failures, coalesced loads, local-edit races, scope changes, and failure recovery without retry loops.
+
+  **Comparison:** rerunning the standalone 100-board/1,000-item fixture (1,927,674-byte document, 20 navigations + 10 blur edits) recorded **30 BroadcastChannel messages / 0 storage writes / 0 storage failures**, versus the pre-optimization **30 / 30 / 0**. Its 200-visible-item companion also passed. Navigation still made content PUTs (15 in this run; debounce/scheduling changes the count), and startup/navigation still made 21 grant requests: neither 2B.1 nor collaborator caching has been implemented. These are isolated mocked-API browser measurements, not Railway/database latency claims.
+
+  **Validation:** `npm.cmd test -- autosave.test.ts tab-sync.test.ts tab-sync-storage.test.ts cloud-persistence.test.ts` (**57 passed**); `npm.cmd run build`; `npm.cmd exec -- playwright test tab-sync.e2e.ts save-baseline.e2e.ts cloud-auth.e2e.ts home-navigation.e2e.ts no-access-home.e2e.ts --workers=1 --reporter=line` (**37 passed**); `npm.cmd exec -- playwright test performance-baseline.e2e.ts --grep standalone --workers=1 --reporter=line` (**2 passed**). The loopback server stopped after each runner. No dependency, backend, database schema, deployment, live-editing transport or document-schema version change was made. Timeouts/retries, input-triggered saving and Saved feedback remain the later 2A prompts.
 
 - [ ] **2A.3 - Bound requests and recover the save queue safely**
 

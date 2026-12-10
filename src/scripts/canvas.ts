@@ -80,6 +80,7 @@ import {
 	createCanvasCloudDocumentPersistenceAdapter,
 	createDeniedCanvasDocumentAccessState,
 	createCanvasCloudSessionClient,
+	CanvasCloudAuthError,
 	type CanvasDocumentLoadSource,
 	type CanvasDocumentAccessState,
 	type CanvasCloudSessionClient,
@@ -95,6 +96,7 @@ import { createItemActions } from "./canvas/item-actions";
 import { createCanvasPermissionsController } from "./canvas/permissions";
 import { createCanvasStateController } from "./canvas/state";
 import { createCanvasTabSyncController } from "./canvas/tab-sync";
+import { createCanvasTabSyncStatusController } from "./canvas/tab-sync-status";
 import { createTextToolbarController } from "./canvas/text-toolbar";
 import { createShareInviteControls } from "./canvas/share-invite-controls";
 import { createCanvasStatusPillController } from "./canvas/status-pill";
@@ -143,6 +145,7 @@ interface DomRefs {
 	horizontalScrollbarThumb: HTMLElement;
 	zoomIndicator: HTMLElement;
 	sourceStatus: HTMLElement;
+	tabSyncStatus: HTMLElement;
 	zoomMenu: HTMLElement;
 	zoomResetAction: HTMLButtonElement;
 	contextMenu: HTMLElement;
@@ -215,6 +218,7 @@ export function initCanvas(): void {
 	const horizontalScrollbarThumb = document.getElementById("canvas-horizontal-scrollbar-thumb");
 	const zoomIndicator = document.getElementById("zoom-indicator");
 	const sourceStatus = document.getElementById("canvas-source-status");
+	const tabSyncStatus = document.getElementById("canvas-tab-sync-status");
 	const zoomMenu = document.getElementById("zoom-menu");
 	const zoomResetAction = document.getElementById("zoom-reset-action");
 	const contextMenu = document.getElementById("context-menu");
@@ -269,6 +273,7 @@ export function initCanvas(): void {
 		!(horizontalScrollbarThumb instanceof HTMLElement) ||
 		!(zoomIndicator instanceof HTMLElement) ||
 		!(sourceStatus instanceof HTMLElement) ||
+		!(tabSyncStatus instanceof HTMLElement) ||
 		!(zoomMenu instanceof HTMLElement) ||
 		!(zoomResetAction instanceof HTMLButtonElement) ||
 		!(contextMenu instanceof HTMLElement) ||
@@ -331,6 +336,7 @@ export function initCanvas(): void {
 		horizontalScrollbarThumb,
 		zoomIndicator,
 		sourceStatus,
+		tabSyncStatus,
 		zoomMenu,
 		zoomResetAction,
 		contextMenu,
@@ -378,6 +384,7 @@ export function initCanvas(): void {
 	};
 
 	const noteElements = new Map<string, HTMLElement>();
+	const tabSyncStatusController = createCanvasTabSyncStatusController(dom.tabSyncStatus);
 	const itemElements = new Map<string, HTMLElement>();
 	let connectionDraft: ConnectionDraft | null = null;
 	let connectionPreviewMousePoint: Point | null = null;
@@ -459,6 +466,10 @@ export function initCanvas(): void {
 		{ workspaceId: DEFAULT_SHARE_WORKSPACE_ID, ownerUserId: null },
 	);
 	let authenticatedSessionUserId: string | null = null;
+	const getTabSyncScopeKey = (): string => {
+		const ownerScope = activePersistenceContext.ownerUserId ?? "self";
+		return `${activePersistenceContext.workspaceId}:${authenticatedSessionUserId ?? "signed-out"}:${ownerScope}`;
+	};
 	const normalizeUserIdForComparison = (
 		value: string | number | null | undefined,
 	): string | null => {
@@ -553,6 +564,10 @@ export function initCanvas(): void {
 	});
 	autosaveController = createCanvasAutosaveController({
 		persistenceAdapter,
+		onSaveSuccess: () => {
+			tabSyncController?.notifyDocumentSaved();
+			scheduleDeferredRemoteFlushIfIdle();
+		},
 		onSaveError: (error) => {
 			console.error("Failed to save canvas document snapshot.", error);
 			if (permissionsController.canReadDocument()) {
@@ -565,11 +580,13 @@ export function initCanvas(): void {
 		},
 	});
 	tabSyncController = createCanvasTabSyncController({
-		getScopeKey: () => {
-			const ownerScope = activePersistenceContext.ownerUserId ?? "self";
-			return `${activePersistenceContext.workspaceId}:${authenticatedSessionUserId ?? "signed-out"}:${ownerScope}`;
-		},
-		shouldDeferRemoteDocumentApply: () => hasActiveInlineEditor(),
+		getScopeKey: getTabSyncScopeKey,
+		getCurrentDocumentUpdatedAt: () => canvasState.getDocumentMetadata().updatedAt,
+		shouldDeferRemoteDocumentApply: () => !permissionsController.canReadDocument() || hasActiveInlineEditor() ||
+			Boolean(autosaveController?.hasPendingChanges()) || isHydratingPersistenceDocument ||
+			returnToOwnHomeAfterHydration,
+		loadCommittedDocument: loadCommittedDocumentForTabSync,
+		onStatusChange: (status) => tabSyncStatusController.setStatus(status),
 		onRemoteDocument: (document) => {
 			applyRemoteDocument(document);
 		},
@@ -888,6 +905,37 @@ export function initCanvas(): void {
 		}
 
 		return false;
+	}
+
+	async function loadCommittedDocumentForTabSync(): Promise<CanvasDocumentV1 | null> {
+		const scopeKey = getTabSyncScopeKey();
+		const expectedUserId = authenticatedSessionUserId;
+		const requestContext = {
+			workspaceId: activePersistenceContext.workspaceId,
+			ownerUserId: activePersistenceContext.ownerUserId,
+			boardId: resolveCloudScopeRootBoardId(),
+		};
+		// Isolate reload versions/access callbacks from the writer and any outgoing document scope.
+		const reader = createAuthAwareCanvasDocumentPersistenceAdapter({
+			sessionClient: {
+				getSession: async () => {
+					const session = await persistenceSessionClient.getSession();
+					if (scopeKey !== getTabSyncScopeKey() || !session.authenticated ||
+						resolveSessionUserId(session) !== expectedUserId) {
+						scheduleAuthContextRefresh();
+						throw new CanvasCloudAuthError("Tab sync session changed before reload.");
+					}
+					return session;
+				},
+			},
+			cloudAdapter: isLocalhostShareDevMode
+				? createDevelopmentCanvasDocumentPersistenceAdapter()
+				: createCanvasCloudDocumentPersistenceAdapter({ requestContextProvider: () => requestContext }),
+			onResolvedAccessState: (state) => {
+				if (scopeKey === getTabSyncScopeKey() && !state.canRead) applyResolvedAccessState(state);
+			},
+		});
+		return reader.loadDocument();
 	}
 
 	function flushDeferredRemoteDocumentIfIdle(): void {
@@ -1577,6 +1625,7 @@ export function initCanvas(): void {
 				element.closest("#text-toolbar") ||
 				element.closest(".toolbar") ||
 				element.closest("#zoom-indicator") ||
+				element.closest("#canvas-tab-sync-status") ||
 				element.closest("#zoom-menu") ||
 				element.closest("#canvas-no-access-state") ||
 				element.closest("#share-toolbar") ||
@@ -3229,7 +3278,9 @@ export function initCanvas(): void {
 	}
 
 	function renderBoard(): void {
-		if (!ensureCurrentBoardReadable()) {
+		const canReadCurrentBoard = ensureCurrentBoardReadable();
+		tabSyncStatusController.setReadable(canReadCurrentBoard && !returnToOwnHomeAfterHydration);
+		if (!canReadCurrentBoard) {
 			closeContextMenu();
 			hideTextToolbar();
 			clearOrganizerInsertPreview();
@@ -4290,6 +4341,7 @@ export function initCanvas(): void {
 		} finally {
 			hasCompletedInitialPersistenceHydration = true;
 			isHydratingPersistenceDocument = false;
+			scheduleDeferredRemoteFlushIfIdle();
 			scheduleShareCollaboratorsRefresh({ force: true, suppressErrorStatus: true });
 			if (queuedPersistenceHydration) {
 				queuedPersistenceHydration = false;

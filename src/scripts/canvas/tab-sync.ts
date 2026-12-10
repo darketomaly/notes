@@ -1,8 +1,16 @@
-import { parseCanvasDocumentValue, type CanvasDocumentV1 } from "./document";
+import type { CanvasDocumentV1 } from "./document";
 import type { CanvasStateChange } from "./state";
+import {
+	TAB_SYNC_CHANNEL_NAME, TAB_SYNC_STORAGE_EVENT_KEY, TAB_SYNC_NOTICE_MAX_BYTES, TAB_SYNC_SEEN_EVENTS_MAX,
+	compareTabSyncMarkers, createTabSyncMarker, normalizeTabSyncScope, parseTabSyncEnvelope, parseTabSyncNotice,
+	type CanvasTabSyncEnvelope, type CanvasTabSyncFreshnessMarker, type CanvasTabSyncIdentity, type CanvasTabSyncNotice,
+} from "./tab-sync-protocol";
+
+export type CanvasTabSyncStatus = "broadcast" | "saved-only" | "unavailable";
 
 export interface CanvasTabSyncController {
 	publishChange: (change: CanvasStateChange) => void;
+	notifyDocumentSaved: () => void;
 	flushDeferredRemoteDocument: () => boolean;
 	hasDeferredRemoteDocument: () => boolean;
 }
@@ -41,54 +49,76 @@ export interface CreateCanvasTabSyncControllerOptions {
 	channelName?: string;
 	storageEventKey?: string;
 	getScopeKey?: () => string | null;
-	storage?: CanvasTabSyncStorage;
+	storage?: CanvasTabSyncStorage | null;
 	storageEventTarget?: CanvasTabSyncStorageEventTarget | null;
 	createBroadcastChannel?: (channelName: string) => CanvasTabSyncBroadcastChannel | null;
 	tabId?: string;
 	shouldDeferRemoteDocumentApply?: () => boolean;
+	getCurrentDocumentUpdatedAt?: () => string;
+	loadCommittedDocument?: () => Promise<CanvasDocumentV1 | null>;
+	onStatusChange?: (status: CanvasTabSyncStatus) => void;
 	onSyncError?: (error: unknown) => void;
 }
-
-interface CanvasTabSyncEnvelopeV1 {
-	version: 1;
-	eventId: string;
-	tabId: string;
-	sequence: number;
-	scopeKey: string | null;
-	updatedAt: string;
-	document: CanvasDocumentV1;
-}
-
-interface CanvasTabSyncFreshnessMarker {
-	updatedAt: string;
-	tabId: string;
-	sequence: number;
-	eventId: string;
-}
-
-const TAB_SYNC_CHANNEL_NAME = "notes.canvas.tab-sync";
-const TAB_SYNC_STORAGE_EVENT_KEY = "notes.canvas.tab-sync-event";
-const SEEN_EVENT_IDS_MAX = 256;
 
 export function createCanvasTabSyncController({
 	onRemoteDocument,
 	channelName = TAB_SYNC_CHANNEL_NAME,
 	storageEventKey = TAB_SYNC_STORAGE_EVENT_KEY,
 	getScopeKey,
-	storage = resolveCanvasTabSyncStorage(),
+	storage,
 	storageEventTarget = resolveCanvasTabSyncStorageEventTarget(),
 	createBroadcastChannel = createBrowserBroadcastChannel,
 	tabId = createCanvasTabId(),
 	shouldDeferRemoteDocumentApply,
+	getCurrentDocumentUpdatedAt,
+	loadCommittedDocument,
+	onStatusChange,
 	onSyncError,
 }: CreateCanvasTabSyncControllerOptions): CanvasTabSyncController {
-	const broadcastChannel = createBroadcastChannel(channelName);
+	let broadcastChannel: CanvasTabSyncBroadcastChannel | null = null;
+	let canBroadcast = false;
+	let canListenToStorage = false;
+	let storageFailed = false;
+	let reloadFailed = false;
+	let status: CanvasTabSyncStatus | null = null;
 	const seenEventIds = new Set<string>();
 	const seenEventIdQueue: string[] = [];
 	let outboundSequence = 0;
 	let lastAppliedMarker: CanvasTabSyncFreshnessMarker | null = null;
-	let deferredRemoteEnvelope: CanvasTabSyncEnvelopeV1 | null = null;
-	const resolveScopeKey = (): string | null => normalizeScopeKey(getScopeKey?.());
+	let deferredRemoteEnvelope: CanvasTabSyncEnvelope | null = null;
+	let pendingNotice: CanvasTabSyncNotice | null = null;
+	let isReloading = false;
+	let localGeneration = 0;
+	let currentScope = normalizeTabSyncScope(getScopeKey?.());
+
+	const resolveScopeKey = (): string | null => {
+		const scope = normalizeTabSyncScope(getScopeKey?.());
+		if (scope !== currentScope) {
+			currentScope = scope;
+			localGeneration += 1;
+			lastAppliedMarker = null;
+			deferredRemoteEnvelope = null;
+			pendingNotice = null;
+			seenEventIds.clear();
+			seenEventIdQueue.length = 0;
+			reloadFailed = false;
+			updateStatus();
+		}
+		return scope;
+	};
+	const updateStatus = (error?: unknown): void => {
+		const nextStatus = reloadFailed || (!canBroadcast && (!canListenToStorage || storageFailed))
+			? "unavailable" : canBroadcast ? "broadcast" : "saved-only";
+		if (status === nextStatus) return;
+		status = nextStatus;
+		onStatusChange?.(status);
+		if (status === "unavailable") onSyncError?.(error ?? new Error("No working same-origin tab sync transport."));
+	};
+	const resolveStorage = (): CanvasTabSyncStorage => {
+		const candidate = storage === undefined ? resolveCanvasTabSyncStorage() : storage;
+		if (!candidate) throw new Error("Browser storage is unavailable for tab sync.");
+		return candidate;
+	};
 
 	const markEventAsSeen = (eventId: string): void => {
 		if (seenEventIds.has(eventId)) {
@@ -96,7 +126,7 @@ export function createCanvasTabSyncController({
 		}
 		seenEventIds.add(eventId);
 		seenEventIdQueue.push(eventId);
-		if (seenEventIdQueue.length <= SEEN_EVENT_IDS_MAX) {
+		if (seenEventIdQueue.length <= TAB_SYNC_SEEN_EVENTS_MAX) {
 			return;
 		}
 		const evictedEventId = seenEventIdQueue.shift();
@@ -106,194 +136,171 @@ export function createCanvasTabSyncController({
 		seenEventIds.delete(evictedEventId);
 	};
 
-	const handleIncomingEnvelope = (incomingEnvelope: unknown): void => {
-		const envelope = parseCanvasTabSyncEnvelope(incomingEnvelope);
-		if (!envelope || envelope.tabId === tabId) {
-			return;
+	const applyEnvelope = (envelope: CanvasTabSyncEnvelope, allowEqual = false): boolean => {
+		const envelopeMarker = createTabSyncMarker(envelope);
+		const comparison = lastAppliedMarker ? compareTabSyncMarkers(envelopeMarker, lastAppliedMarker) : 1;
+		if (comparison < 0 || (!allowEqual && comparison === 0) ||
+			Date.parse(envelope.updatedAt) < Date.parse(getCurrentDocumentUpdatedAt?.() ?? "")) {
+			return false;
 		}
-		if (envelope.scopeKey !== resolveScopeKey()) {
-			return;
-		}
-		if (seenEventIds.has(envelope.eventId)) {
-			return;
-		}
-		markEventAsSeen(envelope.eventId);
-
-		const envelopeMarker = createFreshnessMarker(envelope);
-		if (lastAppliedMarker && compareFreshnessMarkers(envelopeMarker, lastAppliedMarker) <= 0) {
-			return;
-		}
-
+		lastAppliedMarker = envelopeMarker;
 		if (shouldDeferRemoteDocumentApply?.()) {
 			deferredRemoteEnvelope = envelope;
-			lastAppliedMarker = envelopeMarker;
-			return;
+			return false;
 		}
-
-		lastAppliedMarker = envelopeMarker;
+		deferredRemoteEnvelope = null;
 		onRemoteDocument(envelope.document);
+		return true;
 	};
-
-	const handleBroadcastMessage = (event: CanvasTabSyncMessageEvent): void => {
-		handleIncomingEnvelope(event.data);
-	};
-
-	const handleStorageEvent = (event: CanvasTabSyncStorageEvent): void => {
-		if (event.key !== storageEventKey || !event.newValue) {
-			return;
+	const acceptIdentity = (identity: CanvasTabSyncIdentity): boolean => {
+		if (identity.tabId === tabId || identity.scopeKey !== resolveScopeKey() || seenEventIds.has(identity.eventId)) {
+			return false;
 		}
-
-		let parsedPayload: unknown = null;
+		markEventAsSeen(identity.eventId);
+		return true;
+	};
+	const reloadCommittedDocument = async (): Promise<void> => {
+		resolveScopeKey();
+		if (isReloading || !pendingNotice || shouldDeferRemoteDocumentApply?.()) return;
+		const notice = pendingNotice;
+		pendingNotice = null;
+		const generation = localGeneration;
+		isReloading = true;
+		let failed = false;
 		try {
-			parsedPayload = JSON.parse(event.newValue);
-		} catch {
-			return;
+			if (!loadCommittedDocument) throw new Error("Committed tab sync reload is not configured.");
+			const document = await loadCommittedDocument();
+			if (notice.scopeKey !== resolveScopeKey()) return;
+			if (generation !== localGeneration || shouldDeferRemoteDocumentApply?.()) {
+				pendingNotice ??= notice;
+				return;
+			}
+			reloadFailed = false;
+			updateStatus();
+			if (document) applyEnvelope({ ...notice, version: 1, updatedAt: document.metadata.updatedAt, document });
+		} catch (error) {
+			if (notice.scopeKey !== resolveScopeKey()) return;
+			pendingNotice ??= notice;
+			failed = true;
+			reloadFailed = true;
+			updateStatus(error);
+		} finally {
+			isReloading = false;
+			if (pendingNotice && !failed) void reloadCommittedDocument();
 		}
-		handleIncomingEnvelope(parsedPayload);
+	};
+	const handleBroadcastMessage = (event: CanvasTabSyncMessageEvent): void => {
+		const envelope = parseTabSyncEnvelope(event.data);
+		if (envelope && acceptIdentity(envelope)) applyEnvelope(envelope);
+	};
+	const handleStorageEvent = (event: CanvasTabSyncStorageEvent): void => {
+		if (event.key !== storageEventKey || !event.newValue) return;
+		const notice = parseTabSyncNotice(event.newValue);
+		if (!notice || !acceptIdentity(notice)) return;
+		pendingNotice = notice;
+		void reloadCommittedDocument();
 	};
 
-	broadcastChannel?.addEventListener("message", handleBroadcastMessage);
-	storageEventTarget?.addEventListener("storage", handleStorageEvent);
+	try {
+		broadcastChannel = createBroadcastChannel(channelName);
+		broadcastChannel?.addEventListener("message", handleBroadcastMessage);
+		canBroadcast = broadcastChannel !== null;
+	} catch {
+		canBroadcast = false;
+		// A failed primary is recoverable; only report an error if the fallback also fails.
+		broadcastChannel = null;
+	}
+	try {
+		storageEventTarget?.addEventListener("storage", handleStorageEvent);
+		canListenToStorage = storageEventTarget !== null;
+		if (!canBroadcast) resolveStorage();
+		updateStatus();
+	} catch (error) {
+		storageFailed = true;
+		updateStatus(error);
+	}
 
 	return {
 		publishChange: (change) => {
+			const scopeKey = resolveScopeKey();
+			localGeneration += 1;
 			outboundSequence += 1;
-			const envelope: CanvasTabSyncEnvelopeV1 = {
+			const envelope: CanvasTabSyncEnvelope = {
 				version: 1,
 				eventId: `${tabId}:${outboundSequence}`,
 				tabId,
 				sequence: outboundSequence,
-				scopeKey: resolveScopeKey(),
+				scopeKey,
 				updatedAt: change.document.metadata.updatedAt,
 				document: change.document,
 			};
-
 			markEventAsSeen(envelope.eventId);
-			const marker = createFreshnessMarker(envelope);
-			if (!lastAppliedMarker || compareFreshnessMarkers(marker, lastAppliedMarker) > 0) {
-				lastAppliedMarker = marker;
-			}
-
+			const marker = createTabSyncMarker(envelope);
+			if (!lastAppliedMarker || compareTabSyncMarkers(marker, lastAppliedMarker) > 0) lastAppliedMarker = marker;
+			if (!canBroadcast) return;
 			try {
 				broadcastChannel?.postMessage(envelope);
-				if (storage) {
-					storage.setItem(storageEventKey, JSON.stringify(envelope));
+			} catch {
+				canBroadcast = false;
+				try {
+					resolveStorage();
+					updateStatus();
+				} catch (storageError) {
+					storageFailed = true;
+					updateStatus(storageError);
 				}
+			}
+		},
+		notifyDocumentSaved: () => {
+			const scopeKey = resolveScopeKey();
+			if (canBroadcast) return;
+			outboundSequence += 1;
+			const notice: CanvasTabSyncNotice = {
+				version: 2,
+				kind: "document-saved",
+				eventId: `${tabId}:${outboundSequence}`,
+				tabId,
+				sequence: outboundSequence,
+				scopeKey,
+			};
+			try {
+				const serialized = JSON.stringify(notice);
+				if (new TextEncoder().encode(serialized).byteLength > TAB_SYNC_NOTICE_MAX_BYTES) {
+					throw new Error("Tab sync notice exceeds its bounded transport size.");
+				}
+				resolveStorage().setItem(storageEventKey, serialized);
+				markEventAsSeen(notice.eventId);
+				storageFailed = false;
+				updateStatus();
 			} catch (error) {
-				onSyncError?.(error);
+				storageFailed = true;
+				updateStatus(error);
 			}
 		},
 		flushDeferredRemoteDocument: () => {
-			if (!deferredRemoteEnvelope) {
-				return false;
+			resolveScopeKey();
+			if (shouldDeferRemoteDocumentApply?.()) return false;
+			if (deferredRemoteEnvelope) {
+				const envelope = deferredRemoteEnvelope;
+				deferredRemoteEnvelope = null;
+				return applyEnvelope(envelope, true);
 			}
-
-			const envelopeToApply = deferredRemoteEnvelope;
-			deferredRemoteEnvelope = null;
-			if (envelopeToApply.scopeKey !== resolveScopeKey()) {
-				return false;
+			if (pendingNotice) {
+				void reloadCommittedDocument();
+				return true;
 			}
-			const deferredMarker = createFreshnessMarker(envelopeToApply);
-			if (
-				lastAppliedMarker &&
-				compareFreshnessMarkers(deferredMarker, lastAppliedMarker) < 0
-			) {
-				return false;
-			}
-
-			onRemoteDocument(envelopeToApply.document);
-			return true;
+			return false;
 		},
-		hasDeferredRemoteDocument: () => deferredRemoteEnvelope !== null,
+		hasDeferredRemoteDocument: () => {
+			resolveScopeKey();
+			return deferredRemoteEnvelope !== null || pendingNotice !== null;
+		},
 	};
-}
-
-function parseCanvasTabSyncEnvelope(value: unknown): CanvasTabSyncEnvelopeV1 | null {
-	if (!isRecord(value)) {
-		return null;
-	}
-	if (value.version !== 1) {
-		return null;
-	}
-	if (typeof value.eventId !== "string" || value.eventId.length === 0) {
-		return null;
-	}
-	if (typeof value.tabId !== "string" || value.tabId.length === 0) {
-		return null;
-	}
-	if (typeof value.sequence !== "number" || !Number.isInteger(value.sequence) || value.sequence <= 0) {
-		return null;
-	}
-	const scopeKey = normalizeScopeKey(value.scopeKey);
-	if (typeof value.updatedAt !== "string") {
-		return null;
-	}
-
-	const parsedDocument = parseCanvasDocumentValue(value.document);
-	if (!parsedDocument) {
-		return null;
-	}
-
-	return {
-		version: 1,
-		eventId: value.eventId,
-		tabId: value.tabId,
-		sequence: value.sequence,
-		scopeKey,
-		updatedAt: parsedDocument.metadata.updatedAt,
-		document: parsedDocument,
-	};
-}
-
-function normalizeScopeKey(value: unknown): string | null {
-	if (typeof value !== "string") {
-		return null;
-	}
-	const normalized = value.trim();
-	return normalized.length > 0 ? normalized : null;
-}
-
-function createFreshnessMarker(envelope: CanvasTabSyncEnvelopeV1): CanvasTabSyncFreshnessMarker {
-	return {
-		updatedAt: envelope.updatedAt,
-		tabId: envelope.tabId,
-		sequence: envelope.sequence,
-		eventId: envelope.eventId,
-	};
-}
-
-function compareFreshnessMarkers(
-	left: CanvasTabSyncFreshnessMarker,
-	right: CanvasTabSyncFreshnessMarker,
-): number {
-	const leftTimestamp = Date.parse(left.updatedAt);
-	const rightTimestamp = Date.parse(right.updatedAt);
-	const leftTimestampFinite = Number.isFinite(leftTimestamp);
-	const rightTimestampFinite = Number.isFinite(rightTimestamp);
-	if (leftTimestampFinite && rightTimestampFinite && leftTimestamp !== rightTimestamp) {
-		return leftTimestamp - rightTimestamp;
-	}
-	if (leftTimestampFinite !== rightTimestampFinite) {
-		return leftTimestampFinite ? 1 : -1;
-	}
-
-	if (left.tabId !== right.tabId) {
-		return left.tabId.localeCompare(right.tabId);
-	}
-
-	if (left.sequence !== right.sequence) {
-		return left.sequence - right.sequence;
-	}
-
-	if (left.eventId === right.eventId) {
-		return 0;
-	}
-	return left.eventId.localeCompare(right.eventId);
 }
 
 function resolveCanvasTabSyncStorage(): CanvasTabSyncStorage | undefined {
 	const storageCandidate = (globalThis as { localStorage?: unknown }).localStorage;
-	if (!storageCandidate || !isStorageLike(storageCandidate)) {
+	if (!isStorageLike(storageCandidate)) {
 		return undefined;
 	}
 	return storageCandidate;
@@ -301,23 +308,15 @@ function resolveCanvasTabSyncStorage(): CanvasTabSyncStorage | undefined {
 
 function resolveCanvasTabSyncStorageEventTarget(): CanvasTabSyncStorageEventTarget | null {
 	const windowCandidate = (globalThis as { window?: unknown }).window;
-	if (!windowCandidate || !isStorageEventTargetLike(windowCandidate)) {
+	if (!isStorageEventTargetLike(windowCandidate)) {
 		return null;
 	}
 	return windowCandidate;
 }
 
-function createBrowserBroadcastChannel(
-	channelName: string,
-): CanvasTabSyncBroadcastChannel | null {
-	const broadcastChannelCtor = (globalThis as {
-		BroadcastChannel?: new (name: string) => BroadcastChannel;
-	}).BroadcastChannel;
-	if (!broadcastChannelCtor) {
-		return null;
-	}
-
-	return new broadcastChannelCtor(channelName);
+function createBrowserBroadcastChannel(channelName: string): CanvasTabSyncBroadcastChannel | null {
+	const ctor = (globalThis as { BroadcastChannel?: new (name: string) => BroadcastChannel }).BroadcastChannel;
+	return ctor ? new ctor(channelName) : null;
 }
 
 function createCanvasTabId(): string {
@@ -333,9 +332,5 @@ function isStorageLike(value: unknown): value is CanvasTabSyncStorage {
 }
 
 function isStorageEventTargetLike(value: unknown): value is CanvasTabSyncStorageEventTarget {
-	return (
-		isRecord(value) &&
-		typeof value.addEventListener === "function" &&
-		typeof value.removeEventListener === "function"
-	);
+	return isRecord(value) && typeof value.addEventListener === "function" && typeof value.removeEventListener === "function";
 }

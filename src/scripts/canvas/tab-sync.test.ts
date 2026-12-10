@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { CANVAS_DOCUMENT_VERSION, type CanvasDocumentV1 } from "./document";
 import {
 	createCanvasTabSyncController,
@@ -8,7 +8,7 @@ import {
 } from "./tab-sync";
 
 describe("createCanvasTabSyncController", () => {
-	it("publishes local changes to broadcast and storage fallback", () => {
+	it("publishes through BroadcastChannel without touching storage, including after saving", () => {
 		const broadcastChannel = new FakeBroadcastChannel();
 		const storage = new FakeStorage();
 		const storageEventTarget = new FakeStorageEventTarget();
@@ -24,18 +24,14 @@ describe("createCanvasTabSyncController", () => {
 		});
 
 		controller.publishChange(createStateChange(3, "2026-01-01T00:00:03.000Z", "local-3"));
+		controller.notifyDocumentSaved();
 
 		expect(broadcastChannel.postedMessages).toHaveLength(1);
 		const envelope = broadcastChannel.postedMessages[0] as Record<string, unknown>;
 		expect(envelope.tabId).toBe("tab-a");
 		expect(envelope.eventId).toBe("tab-a:1");
 		expect(envelope.updatedAt).toBe("2026-01-01T00:00:03.000Z");
-		expect(storage.writes).toEqual([
-			{
-				key: "sync-key",
-				value: JSON.stringify(envelope),
-			},
-		]);
+		expect(storage.writes).toEqual([]);
 	});
 
 	it("applies incoming remote document once and ignores duplicate storage echo", () => {
@@ -58,6 +54,7 @@ describe("createCanvasTabSyncController", () => {
 			updatedAt: "2026-01-01T00:00:05.000Z",
 			title: "remote-5",
 		});
+		broadcastChannel.emit(envelope);
 		broadcastChannel.emit(envelope);
 		storageEventTarget.emit({
 			key: "sync-key",
@@ -290,7 +287,7 @@ describe("createCanvasTabSyncController", () => {
 		isEditing = false;
 		expect(controller.flushDeferredRemoteDocument()).toBe(false);
 		expect(appliedTitles).toEqual([]);
-		expect(storage.writes).toHaveLength(1);
+		expect(storage.writes).toHaveLength(0);
 	});
 
 	it("discards deferred snapshots after the authenticated sync scope changes", () => {
@@ -315,6 +312,50 @@ describe("createCanvasTabSyncController", () => {
 
 		expect(controller.flushDeferredRemoteDocument()).toBe(false);
 		expect(appliedTitles).toEqual([]);
+	});
+
+	it("resets freshness across scopes and rejects snapshots older than hydrated content", () => {
+		const channel = new FakeBroadcastChannel();
+		const applied = vi.fn();
+		let scopeKey = "user-a";
+		let updatedAt = "2026-01-01T00:00:05.000Z";
+		const controller = createCanvasTabSyncController({
+			onRemoteDocument: applied,
+			getScopeKey: () => scopeKey,
+			getCurrentDocumentUpdatedAt: () => updatedAt,
+			createBroadcastChannel: () => channel,
+			storageEventTarget: new FakeStorageEventTarget(),
+		});
+		controller.publishChange(createStateChange(1, updatedAt, "old-scope"));
+		scopeKey = "user-b";
+		updatedAt = "2026-01-01T00:00:01.000Z";
+		channel.emit(createEnvelope({ tabId: "peer", sequence: 1, updatedAt, title: "new-scope", scopeKey }));
+		channel.emit(createEnvelope({ tabId: "peer", sequence: 2, updatedAt: "2025-01-01T00:00:00.000Z", title: "stale", scopeKey }));
+		expect(applied).toHaveBeenCalledOnce();
+		expect(applied.mock.calls[0][0].rootBoard.title).toBe("new-scope");
+	});
+
+	it("does not even resolve a blocked storage getter when broadcasting works", () => {
+		const descriptor = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+		Object.defineProperty(globalThis, "localStorage", {
+			configurable: true,
+			get: () => { throw new Error("Storage access denied."); },
+		});
+		try {
+			const onSyncError = vi.fn();
+			const controller = createCanvasTabSyncController({
+				onRemoteDocument: vi.fn(),
+				onSyncError,
+				createBroadcastChannel: () => new FakeBroadcastChannel(),
+				storageEventTarget: new FakeStorageEventTarget(),
+			});
+			controller.publishChange(createStateChange(1, "2026-01-01T00:00:00.000Z", "local"));
+			controller.notifyDocumentSaved();
+			expect(onSyncError).not.toHaveBeenCalled();
+		} finally {
+			if (descriptor) Object.defineProperty(globalThis, "localStorage", descriptor);
+			else Reflect.deleteProperty(globalThis, "localStorage");
+		}
 	});
 });
 

@@ -7,6 +7,7 @@ interface RequestSample {
 	method: string;
 	start: number;
 	end?: number;
+	parsed?: number;
 	status?: number;
 	error?: string;
 	bytes: number;
@@ -34,6 +35,9 @@ interface BaselineProbe {
 	elementTimingSupported: boolean;
 }
 
+export type BaselineStorageFault = "none" | "quota" | "blocked" | "inaccessible";
+export type BaselineBroadcastFault = "none" | "unavailable" | "constructor" | "send";
+
 declare global {
 	interface Window {
 		notesBaseline: BaselineProbe;
@@ -42,9 +46,10 @@ declare global {
 
 export async function installBaselineProbe(
 	context: BrowserContext,
-	storageFault: "none" | "quota" | "blocked" = "none",
+	storageFault: BaselineStorageFault = "none",
+	broadcastFault: BaselineBroadcastFault = "none",
 ) {
-	await context.addInitScript(({ origin, storageFault }) => {
+	await context.addInitScript(({ origin, storageFault, broadcastFault }) => {
 		if (location.origin !== origin) return;
 		const probe: BaselineProbe = window.notesBaseline = {
 			phase: "startup",
@@ -81,11 +86,28 @@ export async function installBaselineProbe(
 				throw error;
 			}
 		};
-		const originalPostMessage = BroadcastChannel.prototype.postMessage;
-		BroadcastChannel.prototype.postMessage = function(message) {
-			if (this.name === "notes.canvas.tab-sync") probe.broadcasts += 1;
-			return originalPostMessage.call(this, message);
-		};
+		if (typeof BroadcastChannel !== "undefined") {
+			const originalPostMessage = BroadcastChannel.prototype.postMessage;
+			BroadcastChannel.prototype.postMessage = function(message) {
+				if (this.name === "notes.canvas.tab-sync") probe.broadcasts += 1;
+				if (broadcastFault === "send") throw new DOMException("Synthetic broadcast failure.", "InvalidStateError");
+				return originalPostMessage.call(this, message);
+			};
+		}
+		if (broadcastFault === "unavailable" || broadcastFault === "constructor") {
+			Object.defineProperty(window, "BroadcastChannel", {
+				configurable: true,
+				value: broadcastFault === "unavailable" ? undefined : function() {
+					throw new DOMException("Synthetic broadcast denial.", "SecurityError");
+				},
+			});
+		}
+		if (storageFault === "inaccessible") {
+			Object.defineProperty(window, "localStorage", {
+				configurable: true,
+				get: () => { throw new DOMException("Synthetic storage access denial.", "SecurityError"); },
+			});
+		}
 		const originalFetch = window.fetch.bind(window);
 		window.fetch = async (input, init) => {
 			const url = new URL(input instanceof Request ? input.url : input.toString(), location.href);
@@ -98,6 +120,14 @@ export async function installBaselineProbe(
 			try {
 				const response = await originalFetch(input, init);
 				sample.status = response.status;
+				const originalJson = response.json.bind(response);
+				response.json = async () => {
+					try {
+						return await originalJson();
+					} finally {
+						sample.parsed = performance.now();
+					}
+				};
 				return response;
 			} catch (error) {
 				sample.error = error instanceof Error ? error.name : "UnknownError";
@@ -146,7 +176,7 @@ export async function installBaselineProbe(
 			}).observe(container, { childList: true, subtree: true });
 		};
 		document.addEventListener("DOMContentLoaded", observeAvatars, { once: true });
-	}, { origin: NOTES_ORIGIN, storageFault });
+	}, { origin: NOTES_ORIGIN, storageFault, broadcastFault });
 }
 
 export async function readBaselineProbe(page: Page | Frame) {

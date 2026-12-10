@@ -1,11 +1,11 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { BASELINE_NOTE_TEXT, createBaselineDocument } from "./fixtures/baseline-document";
 import { mockBaselineEnvironment } from "./fixtures/baseline-environment";
-import { attachBaseline, installBaselineProbe, readBaselineProbe } from "./fixtures/baseline-probe";
+import { attachBaseline, installBaselineProbe, readBaselineProbe, type BaselineStorageFault } from "./fixtures/baseline-probe";
 import { NOTES_ORIGIN } from "./fixtures/notes-environment";
 
 // Characterize the current saver; later 2A prompts must update these expectations, not preserve the defects.
-async function openBaseline(context: BrowserContext, page: Page, fault: "none" | "quota" | "blocked" = "none") {
+async function openBaseline(context: BrowserContext, page: Page, fault: BaselineStorageFault = "none") {
 	const environment = await mockBaselineEnvironment(context, createBaselineDocument());
 	await installBaselineProbe(context, fault);
 	await page.clock.install();
@@ -29,19 +29,19 @@ async function editAndBlur(page: Page, text: string) {
 	await page.clock.fastForward(500);
 }
 
-for (const fault of ["quota", "blocked"] as const) {
-	test(`baseline: single-tab ${fault} storage fails independently of cloud saving`, async ({ page, context }, testInfo) => {
+for (const fault of ["quota", "blocked", "inaccessible"] as const) {
+	test(`single-tab ${fault} storage is unused while BroadcastChannel works`, async ({ page, context }, testInfo) => {
 		const { environment, errors } = await openBaseline(context, page, fault);
 		await editAndBlur(page, "Synthetic saved edit despite storage failure.");
 		await expect.poll(() => environment.attempts[0]?.outcome).toBe("committed");
-		await expect.poll(() => errors.tabSync).toBe(1);
 		const probe = await readBaselineProbe(page);
 		expect(context.pages()).toHaveLength(1);
 		expect(probe.broadcasts).toBe(1);
-		expect(probe.storage).toHaveLength(1);
-		expect(probe.storage[0].error).toBe(fault === "quota" ? "QuotaExceededError" : "SecurityError");
+		expect(probe.storage).toHaveLength(0);
 		if (fault === "quota") expect(probe.quotaSeedCodeUnits).toBeGreaterThan(1_000_000);
 		expect(errors.save).toBe(0);
+		expect(errors.tabSync).toBe(0);
+		await expect(page.locator("#canvas-tab-sync-status")).toBeHidden();
 		expect(environment.getVersion()).toBe(2);
 		await attachBaseline(testInfo, { scenario: fault, virtualClock: true, errors, attempts: environment.attempts, probe });
 	});

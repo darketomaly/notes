@@ -206,6 +206,42 @@ describe("createCanvasAutosaveController", () => {
 		expect(saveDocument).toHaveBeenCalledOnce();
 		expect(onSaveError).toHaveBeenCalledWith(failure);
 	});
+
+	it("notifies tab sync only after current-scope persistence succeeds", async () => {
+		let release = () => {};
+		const pending = new Promise<void>((resolve) => { release = resolve; });
+		const onSaveSuccess = vi.fn();
+		const controller = createCanvasAutosaveController({
+			persistenceAdapter: createPersistenceAdapter({ saveDocument: () => pending }),
+			onSaveSuccess,
+		});
+		controller.enqueueChange(createStateChange(1, "2026-01-01T00:00:00.000Z"));
+		const flushing = controller.flush();
+		await Promise.resolve();
+		expect(controller.hasPendingChanges()).toBe(true);
+		expect(onSaveSuccess).not.toHaveBeenCalled();
+		controller.reset();
+		expect(controller.hasPendingChanges()).toBe(false);
+		release();
+		await flushing;
+		expect(onSaveSuccess).not.toHaveBeenCalled();
+		controller.enqueueChange(createStateChange(2, "2026-01-01T00:00:01.000Z"));
+		await controller.flush();
+		expect(onSaveSuccess).toHaveBeenCalledOnce();
+		expect(controller.hasPendingChanges()).toBe(false);
+	});
+
+	it("does not publish an invalidation for a failed save", async () => {
+		const onSaveSuccess = vi.fn();
+		const controller = createCanvasAutosaveController({
+			persistenceAdapter: createPersistenceAdapter({ saveDocument: async () => { throw new Error("Offline."); } }),
+			onSaveSuccess,
+		});
+		controller.enqueueChange(createStateChange(1, "2026-01-01T00:00:00.000Z"));
+		await expect(controller.flush()).rejects.toThrow("Offline.");
+		expect(controller.hasPendingChanges()).toBe(true);
+		expect(onSaveSuccess).not.toHaveBeenCalled();
+	});
 });
 
 function createPersistenceAdapter({

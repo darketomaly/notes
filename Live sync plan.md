@@ -108,10 +108,14 @@ Moving a note must preserve its rich-text identity and accepted updates while ch
 
 Keep connection status separate from saving status. The existing timed toast is suitable for outcomes, not the only place to show an ongoing unsaved/error state.
 
+**Planned placement and appearance (2A.5):** a small save-status indicator in the bottom-right toolbar, immediately to the left of the zoom button/display. Show **Saving...** with a subtle spinner while a save is in flight, then **Saved** only after the current local revision is durably acknowledged. Keep unsaved/retrying/failed states visible in the same location, without replacing the separate tab-sync indicator or obscuring zoom/scrollbar controls. Honor reduced-motion preferences and announce state changes accessibly.
+
+**Current deployed behavior (user-verified):** completed cloud saves reload correctly; refreshing while a PUT is still pending can lose unacknowledged edits. A pending request is not a Saved acknowledgement. This observation does not establish the cause of every earlier delay; request recovery belongs to 2A.3, saving during focused typing to 2A.4, and status/unload-warning UX to 2A.5. Faster requests reduce the waiting window but do not guarantee that an interrupted save completes.
+
 | Save state | Meaning shown to the user |
 | --- | --- |
 | Unsaved changes | A local content change exists that is not durably acknowledged. Input, not just blur, enters this state. |
-| Saving | An attempt is in flight. Newer edits keep the document dirty even if an older attempt succeeds. |
+| Saving... | An attempt is in flight. Newer edits keep the document dirty even if an older attempt succeeds. |
 | Saved | Every local change through the displayed revision/generation has a durable server acknowledgement. A sent message, peer echo, open socket or provider `synced` event is insufficient. |
 | Reconnecting / unsaved changes | Connection is unavailable; pending work remains in this page's memory. Last acknowledged edits remain saved, but new work is not. |
 | Save failed / action required | Retry budget, access or validation needs attention. Keep a persistent indication and an explicit retry/recovery action; never silently label discarded or server-winner edits as saved. |
@@ -493,9 +497,9 @@ Official documentation reviewed on 2026-12-10; recheck selected package versions
 
   **Repository:** `notes`. **Depends on:** 2A.2, 2A.3, 2A.4.
 
-  **Prompt:** expose a typed saver state and a focused UI controller for unsaved, saving, saved, retrying/disconnected and failed states. Wire the Canvas shell and subtle accessible styling without overloading `canvas.ts` or replacing existing source/invite outcome toasts. Only a server persistence acknowledgement covering the current local revision may clear dirty state. Add explicit retry and authorized recovery/unload-warning behavior without a browser draft store.
+  **Prompt:** expose a typed saver state and a focused UI controller for unsaved, saving, saved, retrying/disconnected and failed states. Implement the small bottom-right indicator specified under **Saving, disconnects and recovery**, immediately beside and to the left of the zoom button/display, including the subtle **Saving...** animation and reduced-motion behavior. Wire the Canvas shell and subtle accessible styling without overloading `canvas.ts` or replacing existing source/invite outcome toasts. Only a server persistence acknowledgement covering the current local revision may clear dirty state. Add explicit retry and authorized recovery/unload-warning behavior without a browser draft store; refreshing during an unacknowledged save still has no recovery guarantee.
 
-  **Done when:** status remains visible while work is pending/failed; an older acknowledgement, timeout or discarded/conflicting snapshot never produces false "Saved". Storage-sync degradation is distinguishable from cloud-save failure. Retry works, read-only/loading/access screens do not show misleading state, and shared-to-own Home still flushes the original scope or stays put with an error.
+  **Done when:** a held save visibly shows **Saving...** beside zoom, with animation disabled for reduced motion; zoom remains usable. Status remains visible while work is pending/failed; an older acknowledgement, timeout or discarded/conflicting snapshot never produces false "Saved". Storage-sync degradation is distinguishable from cloud-save failure. Retry and browser-permitted dirty-page unload warnings work, read-only/loading/access screens do not show misleading state, and shared-to-own Home still flushes the original scope or stays put with an error.
 
 ### 2B - Content/view-state separation
 

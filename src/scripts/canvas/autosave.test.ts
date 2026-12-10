@@ -36,7 +36,7 @@ describe("createCanvasAutosaveController", () => {
 	it("persists the newest queued change after an older save resolves", async () => {
 		vi.useFakeTimers();
 		const persistedRevisions: number[] = [];
-		let resolveFirstSave: (() => void) | null = null;
+		const firstSave = Promise.withResolvers<void>();
 		const autosaveController = createCanvasAutosaveController({
 			persistenceAdapter: createPersistenceAdapter({
 				saveDocument: async (document) => {
@@ -45,9 +45,7 @@ describe("createCanvasAutosaveController", () => {
 						return;
 					}
 
-					await new Promise<void>((resolve) => {
-						resolveFirstSave = resolve;
-					});
+					await firstSave.promise;
 				},
 			}),
 			debounceMs: 100,
@@ -63,7 +61,7 @@ describe("createCanvasAutosaveController", () => {
 		await Promise.resolve();
 		expect(persistedRevisions).toEqual([1]);
 
-		resolveFirstSave?.();
+		firstSave.resolve();
 		await Promise.resolve();
 		await Promise.resolve();
 

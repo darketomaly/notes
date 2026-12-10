@@ -92,9 +92,9 @@ export function createCanvasContextMenu({
 
 	const refreshSelectionActionLabels = (): void => {
 		const contextItemId = getContextMenuItemId();
-		const usingSelection =
-			Boolean(contextItemId) &&
-			deps.isSelectionContextItem(contextItemId);
+		const usingSelection = contextItemId
+			? deps.isSelectionContextItem(contextItemId)
+			: false;
 		dom.duplicateSelectionAction.textContent = usingSelection
 			? "Duplicate selection"
 			: "Duplicate";

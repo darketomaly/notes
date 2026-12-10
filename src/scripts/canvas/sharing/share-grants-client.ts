@@ -515,16 +515,18 @@ function normalizeIsoDate(value: unknown): string | null {
 	return new Date(parsed).toISOString();
 }
 
+function normalizeRequiredField(value: unknown, errorMessage: string): string;
+function normalizeRequiredField(value: unknown, errorMessage: null): string | null;
 function normalizeRequiredField(value: unknown, errorMessage: string | null): string | null {
 	if (typeof value !== "string") {
-		if (errorMessage) {
+		if (errorMessage !== null) {
 			throw new NotesShareGrantsRequestError(400, errorMessage, "invalid_payload");
 		}
 		return null;
 	}
 	const normalized = value.trim();
 	if (normalized.length === 0) {
-		if (errorMessage) {
+		if (errorMessage !== null) {
 			throw new NotesShareGrantsRequestError(400, errorMessage, "invalid_payload");
 		}
 		return null;

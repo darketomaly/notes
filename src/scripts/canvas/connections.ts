@@ -1,4 +1,4 @@
-import { type Connection, type Point } from "./model";
+import { type Connection, type Point, type SVG_NS } from "./model";
 
 export function getElementCenter(element: HTMLElement): Point {
 	return {
@@ -29,7 +29,7 @@ interface RenderConnectionsLayerOptions {
 	connections: Connection[];
 	itemElements: Map<string, HTMLElement>;
 	connectionsPermanent: SVGGElement;
-	svgNs: string;
+	svgNs: typeof SVG_NS;
 	markerEnd: string;
 }
 

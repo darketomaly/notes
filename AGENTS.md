@@ -90,7 +90,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - `src/scripts/canvas/share-collaborators.ts`
   - Share-header collaborator avatar controller for invited GitHub usernames (normalized dedupe, GitHub avatar URL mapping, compact circle-avatar rendering with overflow count, and hover/focus username tooltip rendering).
 - `src/scripts/canvas/share-collaborator-popover-controls.ts`
-  - Collaborator profile popover controller for avatar click/focus actions (profile card rendering, outside-click close behavior, and remove-access action lifecycle).
+  - Collaborator profile popover controller for avatar click/focus actions (profile card rendering, outside-click close behavior, and awaited synchronous/asynchronous remove-access callbacks with explicit failure logging and retryable UI state).
 - `src/scripts/canvas/access-state-ui.ts`
   - Shared access screen controller for loading, login-required, cloud-load failure, and no-access messaging; Home actions are only available for authenticated permission denials, never as a login bypass.
 - `src/scripts/canvas/status-pill.ts`
@@ -176,6 +176,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 
 - Directed connections with arrowheads between connectable items (notes/images).
 - Connection preview during draft and context-menu deletion for edges.
+- SVG connection previews use `display`/`visibility`, not the HTML-only `hidden` property; connection rendering keeps the shared SVG namespace's literal type so generated lines retain their SVG DOM types.
 - Connection right-click hit-testing resolves by pointer position so edge context actions work even when overlay layers sit above the SVG connection layer.
 - Hovering a connection edge switches the canvas cursor to a hand (`pointer`) to make edge interactivity obvious.
 
@@ -213,6 +214,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Automatic collaborator list refresh now waits until initial persistence hydration completes, then performs a forced post-hydration refresh for the active board scope; transient scope bootstrap errors (`invalid_board_id`/`document_not_initialized`) are suppressed from status-pill error toasts.
 - Hovering or keyboard-focusing a collaborator avatar now shows a canvas-styled tooltip with that collaborator’s GitHub username.
 - Clicking a collaborator avatar opens a share-style popover with expanded profile avatar and username; the **Remove access** action is shown only when the current user can manage sharing for that board scope.
+- Remove-access callbacks may complete synchronously or asynchronously. Success closes the popover only after completion; a synchronous throw or rejected promise logs the failure, keeps the profile open and re-enables the action for retry. The caller retains responsibility for user-facing error feedback.
 - The share header and invite popover are offset slightly left to avoid overlapping the dynamic right-edge canvas scrollbar.
 - Invite submit outcomes now reuse the top-right status pill: successful submits show a green-check success message, while failed submits show a red-cross failure message.
 - Share toolbar/popover interactions block canvas hit-through and close on outside click/Escape to match existing canvas overlay behavior.
@@ -304,9 +306,11 @@ Do not leave `AGENTS.md` stale.
 
 - Open the dev or preview server at `localhost`, `127.0.0.1`, or `[::1]` to edit notes as a simulated signed-in account without deploying or logging in. Development notes survive reloads in their own browser bucket and never sync to a real account. Other hostnames always use real authentication and cloud persistence.
 - `npm run test` runs unit tests. `npm run test:e2e` builds and runs isolated Playwright browser regressions against a local server with mocked API responses (no real accounts/database); Windows uses installed Edge, and other platforms require `npx playwright install chromium`.
+- `npm.cmd exec --yes --package typescript@5.9.3 -- tsc --noEmit --project tsconfig.json --pretty false` runs the standalone semantic TypeScript check without changing dependency manifests; it must remain free of diagnostics, not bypassed with suppressions or unsafe casts.
 - Phase-2 baseline scenarios live in `tests\save-baseline.e2e.ts` and `tests\performance-baseline.e2e.ts`, with synthetic documents, API faults and browser-only probes split across `tests\fixtures\baseline-*.ts`. After building, run `npm.cmd exec -- playwright test save-baseline.e2e.ts performance-baseline.e2e.ts --workers=1`. Sanitized measurements persist as ignored `test-results\...\notes-baseline.json` files/attachments. Image paint uses Chromium Element Timing, not response completion; routed tests disable HTTP caching, so warm means a previously visited board, not a warm image cache. Save-failure characterizations describe the pre-optimization defects: update their expectations as the corresponding prompts fix behavior, rather than treating those defects as UX contracts. No probes or persistent draft storage are added to the application.
 - `tests\tab-sync.e2e.ts` covers real two-page BroadcastChannel/storage delivery, committed-only fallback with large documents, blocked/full/inaccessible storage, persistent non-spamming degradation, revoked access, and stale reloads after logout. Tab-sync unit coverage is split between `tab-sync.test.ts` (primary/freshness) and `tab-sync-storage.test.ts` (bounded invalidation/reload lifecycle).
 - `cloud-requests.test.ts` and `cloud-save-recovery.test.ts` cover deadlines, eight-attempt exhaustion/cooldowns, immutable lost-response reconciliation, genuine conflicts and scope cancellation. `tests\save-baseline.e2e.ts` exercises queue recovery, overlapping edits, online resume and same-account auth recovery through the actual application with controlled clocks/request barriers.
+- `tests\share-collaborator-popover.e2e.ts` exercises the actual controller with native browser DOM nodes, covering synchronous/asynchronous completion, synchronous throws, rejected promises and successful retry, without a new DOM-test dependency.
 - The optional phase-1 proof has separate dependencies: `npm.cmd ci --prefix 'tests\collaboration-spike'`, then `npm.cmd test --prefix 'tests\collaboration-spike'`. It starts/stops loopback-only services and a disposable PostgreSQL cluster; never point it at Railway or pass production credentials. See its README for platform requirements and limitations.
 
 When starting the dev server, use background mode:

@@ -117,8 +117,8 @@ import {
 	NotesShareGrantsAuthError,
 	NotesShareGrantsRequestError,
 	createNotesShareGrantsClient,
-	type NotesShareGrant,
 } from "./canvas/sharing/share-grants-client";
+import type { NotesShareGrant } from "./canvas/sharing/contracts";
 import {
 	NotesBoardLinkResolverRequestError,
 	createNotesBoardLinkResolverClient,
@@ -2112,7 +2112,6 @@ export function initCanvas(): void {
 	function clearConnectionPreview(): void {
 		connectionDraft = null;
 		connectionPreviewMousePoint = null;
-		dom.connectionPreview.hidden = true;
 		dom.connectionPreview.style.display = "none";
 		dom.connectionPreview.setAttribute("visibility", "hidden");
 	}
@@ -2507,7 +2506,6 @@ export function initCanvas(): void {
 
 	function refreshConnectionPreview(): void {
 		if (!connectionDraft || !connectionPreviewMousePoint) {
-			dom.connectionPreview.hidden = true;
 			dom.connectionPreview.style.display = "none";
 			dom.connectionPreview.setAttribute("visibility", "hidden");
 			return;
@@ -2525,7 +2523,6 @@ export function initCanvas(): void {
 		dom.connectionPreview.setAttribute("x2", String(connectionPreviewMousePoint.x));
 		dom.connectionPreview.setAttribute("y2", String(connectionPreviewMousePoint.y));
 		dom.connectionPreview.setAttribute("marker-end", "url(#connection-arrowhead)");
-		dom.connectionPreview.hidden = false;
 		dom.connectionPreview.style.display = "inline";
 		dom.connectionPreview.setAttribute("visibility", "visible");
 	}
@@ -3772,14 +3769,14 @@ export function initCanvas(): void {
 			return;
 		}
 
+		const fromItemId = connectionDraft.fixedItemId;
 		const clickedItem = currentBoard().items.find((item) => item.id === clickedItemId);
-		const fixedItem = currentBoard().items.find((item) => item.id === connectionDraft.fixedItemId);
+		const fixedItem = currentBoard().items.find((item) => item.id === fromItemId);
 		if (!clickedItem || !fixedItem) {
 			clearConnectionPreview();
 			return;
 		}
 
-		const fromItemId = connectionDraft.fixedItemId;
 		const toItemId = clickedItemId;
 
 		if (!canConnectItem(fixedItem) || !canConnectItem(clickedItem)) {

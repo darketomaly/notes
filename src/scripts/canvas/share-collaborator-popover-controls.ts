@@ -74,7 +74,7 @@ export function createShareCollaboratorPopoverControls({
 		renderActiveCollaborator();
 	};
 
-	removeAccessAction.addEventListener("click", (event) => {
+	removeAccessAction.addEventListener("click", async (event) => {
 		event.preventDefault();
 		if (isRemoving || !activeCollaborator || !canRemoveActiveCollaborator()) {
 			return;
@@ -82,16 +82,16 @@ export function createShareCollaboratorPopoverControls({
 
 		isRemoving = true;
 		syncRemovingState();
-		void onRemoveAccess(activeCollaborator)
-			.then(() => {
-				isRemoving = false;
-				syncRemovingState();
-				close();
-			})
-			.catch(() => {
-				isRemoving = false;
-				syncRemovingState();
-			});
+		try {
+			await onRemoveAccess(activeCollaborator);
+			isRemoving = false;
+			syncRemovingState();
+			close();
+		} catch (error) {
+			isRemoving = false;
+			syncRemovingState();
+			console.error("Failed to remove collaborator access.", error);
+		}
 	});
 
 	return {

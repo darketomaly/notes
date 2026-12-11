@@ -8,7 +8,7 @@ The order is **define the synchronization contract -> fix saving and optimize ->
 
 - **Phase 1 technical planning and bounded local proof:** complete within the scope recorded in the readiness review.
 - **Phase 1 sign-off:** approved by the user on 2026-12-10.
-- **Phase 2 - Optimization:** in progress; 2A.1-2A.5, 2B.1 and the separate TypeScript cleanup are complete locally. Saving is content-only with bounded scheduling, acknowledgement feedback and open-page recovery; same-origin updates preserve independent tab views. 2C.1 and all later prompts remain unstarted.
+- **Phase 2 - Optimization:** in progress; 2A.1-2A.5, 2B.1 and the separate TypeScript/zoom-resize repairs are complete locally. Saving is content-only with bounded scheduling, acknowledgement feedback and open-page recovery; same-origin updates preserve independent tab views. 2C.1 and all later prompts remain unstarted.
 - **Phase 3 - Live sync:** not started.
 - **Production readiness:** not complete. Real authentication/ACL integration, migrations, deployment, backup/restore verification and the other implementation/rollout gates below remain outstanding.
 
@@ -102,7 +102,7 @@ Moving a note must preserve its rich-text identity and accepted updates while ch
 - Remote item selections use colored outlines; remote text carets/ranges use editor-relative anchors, not raw HTML/string offsets. These overlays do not change local selection or steal focus.
 - Throttle cursor/gesture previews, interpolate only visually, and send final committed geometry reliably. Presence cannot block durable edits. On reconnect discard old cursor/gesture packets instead of replaying them.
 - Do not follow another user's camera or board. Follow-user mode, global account presence, comments, public anonymous editing and persistent offline-first editing are outside the first release.
-- Preserve own-Home behavior, deep links/iframe URL bridging, viewer read-only behavior, custom scrollbars, drop animations, keyboard shortcuts and intentional empty note lines. Collaboration overlays/status need accessible names, non-color status cues, and reduced-motion handling.
+- Preserve own-Home behavior, deep links/iframe URL bridging, viewer read-only behavior, custom scrollbars, drop animations, keyboard shortcuts and intentional empty note lines. Note/image resizing converts viewport measurements to canvas units before minimum-size constraints so the corner tracks the pointer at any zoom. Collaboration overlays/status need accessible names, non-color status cues, and reduced-motion handling.
 
 ### Saving, disconnects and recovery
 
@@ -389,9 +389,11 @@ Official documentation reviewed on 2026-12-10; recheck selected package versions
 
 **Purpose:** fix saving reliability and optimize the existing application before introducing live collaboration.
 
-**Status:** in progress; 2A.1-2A.5, 2B.1 and the separate TypeScript cleanup complete locally. 2C.1 and all later prompts are unstarted. Checkboxes track verified local completion, not approval to execute or proof of deployment.
+**Status:** in progress; 2A.1-2A.5, 2B.1 and the separate TypeScript/zoom-resize repairs complete locally. 2C.1 and all later prompts are unstarted. Checkboxes track verified local completion, not approval to execute or proof of deployment.
 
 **Planning prerequisite:** satisfied by the user's approval of phase 1's technical review, including the engine/provider proof and hosting design, on 2026-12-10. Actual service provisioning, backup/restore verification and other production gates remain required before deploying/enabling the affected changes; they are not claims made by the local proof. Optimization must keep the current app functional before live transport exists.
+
+**Interaction compatibility (separate zoom-resize repair complete locally):** the note/image handlers now divide Interact resize rectangles by current camera zoom before applying existing canvas-space minimum sizes. This corrects a pre-existing viewport/world mismatch without changing DOM/styles, document schema, persistence or history contracts. Native regressions in `tests\item-resize.e2e.ts` reproduced four non-100% failures before the fix while both 100% cases passed. `npm.cmd run build`; `npm.cmd exec -- playwright test item-resize.e2e.ts content-view-state.e2e.ts board-camera.e2e.ts --workers=2 --reporter=dot` passes **20 cases**, including six note/image cases at 50%, 100% and 200% with camera pan, first/continued pointer movement, fixed anchors, minimum sizes, undo/redo acknowledgements and reload. The standalone TypeScript check passes with zero diagnostics. No later prompt or live transport was started.
 
 ## How to run the prompt checklist
 

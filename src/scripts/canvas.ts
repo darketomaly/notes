@@ -3206,8 +3206,9 @@ export function initCanvas(): void {
 					closeContextMenu();
 				},
 				move(event) {
-					const width = Math.max(170, event.rect.width);
-					const height = Math.max(46, event.rect.height);
+					const zoom = cameraControls.getState().zoom;
+					const width = Math.max(170, event.rect.width / zoom);
+					const height = Math.max(46, event.rect.height / zoom);
 					const editor = element.querySelector(".note-editor");
 					const noteStyles = window.getComputedStyle(element);
 					const verticalPadding =
@@ -3256,8 +3257,9 @@ export function initCanvas(): void {
 					closeContextMenu();
 				},
 				move(event) {
-					const width = Math.max(100, event.rect.width);
-					const height = Math.max(80, event.rect.height);
+					const zoom = cameraControls.getState().zoom;
+					const width = Math.max(100, event.rect.width / zoom);
+					const height = Math.max(80, event.rect.height / zoom);
 					item.width = width;
 					item.height = height;
 					element.style.width = `${item.width}px`;

@@ -9,6 +9,7 @@ import {
 } from "./document";
 import {
 	createCanvasHistoryController,
+	resolveBoardPathById,
 	resolveBoardPathByIds,
 	type CanvasHistorySnapshot,
 } from "./history";
@@ -19,7 +20,6 @@ export type CanvasStateChangeReason =
 	| "history-undo"
 	| "history-redo"
 	| "document-apply"
-	| "navigation"
 	| "document-mutation";
 
 export interface CanvasStateChange {
@@ -40,6 +40,12 @@ interface CreateCanvasStateControllerOptions {
 	getCameraState?: () => CanvasDocumentCamera | undefined;
 	setCameraState?: (camera: CanvasDocumentCamera) => void;
 	onDidChange?: (change: CanvasStateChange) => void;
+	onDidNavigate?: () => void;
+}
+
+interface CanvasDocumentApplyOptions {
+	preserveView?: boolean;
+	canReadBoard?: (rootBoard: Board, boardId: string) => boolean;
 }
 
 export interface CanvasStateController {
@@ -57,7 +63,7 @@ export interface CanvasStateController {
 	redoHistory: () => boolean;
 	clearHistory: () => void;
 	createDocumentSnapshot: () => CanvasDocumentV1;
-	applyDocumentSnapshot: (document: CanvasDocumentV1) => void;
+	applyDocumentSnapshot: (document: CanvasDocumentV1, options?: CanvasDocumentApplyOptions) => void;
 	notifyDocumentMutation: () => void;
 	markDocumentMutation: () => CanvasStateMutationMarker;
 }
@@ -69,6 +75,7 @@ export function createCanvasStateController({
 	getCameraState,
 	setCameraState,
 	onDidChange,
+	onDidNavigate,
 }: CreateCanvasStateControllerOptions): CanvasStateController {
 	const boardStack: Board[] = [initialRootBoard];
 	const boardCameras = new Map<string, CanvasDocumentCamera>();
@@ -170,14 +177,14 @@ export function createCanvasStateController({
 			rememberCurrentBoardCamera();
 			boardStack.splice(index + 1);
 			restoreCurrentBoardCamera();
-			emitChange("navigation", { touchUpdatedAt: true });
+			onDidNavigate?.();
 			return true;
 		},
 		openChildBoard: (board) => {
 			rememberCurrentBoardCamera();
 			boardStack.push(board);
 			restoreCurrentBoardCamera();
-			emitChange("navigation", { touchUpdatedAt: true });
+			onDidNavigate?.();
 		},
 		beginHistoryTransaction: () => historyController.beginTransaction(),
 		commitHistoryTransaction: (token) => {
@@ -221,12 +228,35 @@ export function createCanvasStateController({
 		createDocumentSnapshot,
 		markDocumentMutation,
 		clearHistory: () => historyController.clear(),
-		applyDocumentSnapshot: (document) => {
+		applyDocumentSnapshot: (document, options) => {
 			const normalizedDocument = normalizeCanvasDocument(document);
+			const previousBoardId = currentBoard().id;
 			const isSameDocument =
 				normalizedDocument.rootBoard.id === boardStack[0].id &&
 				normalizedDocument.metadata.ownerId === documentMetadata.ownerId &&
 				normalizedDocument.metadata.workspaceId === documentMetadata.workspaceId;
+			const preserveView = Boolean(options?.preserveView && isSameDocument);
+			let boardPath = resolveBoardPathByIds(normalizedDocument.rootBoard, normalizedDocument.boardPathIds);
+			if (preserveView) {
+				for (let index = boardStack.length - 1; index >= 0; index -= 1) {
+					const retainedPath = resolveBoardPathById(normalizedDocument.rootBoard, boardStack[index].id);
+					if (retainedPath) {
+						boardPath = retainedPath;
+						break;
+					}
+				}
+			}
+			const canReadBoard = options?.canReadBoard;
+			if (preserveView && canReadBoard) {
+				const unreadableIndex = boardPath.findIndex(
+					(board) => !canReadBoard(normalizedDocument.rootBoard, board.id),
+				);
+				if (unreadableIndex === 0) {
+					throw new Error("Cannot apply remote notes without readable document access.");
+				}
+				if (unreadableIndex > 0) boardPath = boardPath.slice(0, unreadableIndex);
+			}
+			const selection = preserveView ? [...selectedItemIds] : normalizedDocument.selectedItemIds;
 			if (isSameDocument) {
 				rememberCurrentBoardCamera();
 			} else {
@@ -234,10 +264,12 @@ export function createCanvasStateController({
 			}
 			applyHistorySnapshot({
 				rootBoard: normalizedDocument.rootBoard,
-				boardPathIds: normalizedDocument.boardPathIds,
-				selectedItemIds: normalizedDocument.selectedItemIds,
+				boardPathIds: boardPath.map((board) => board.id),
+				selectedItemIds: selection,
 			});
-			restoreCurrentBoardCamera(normalizedDocument.camera);
+			if (!preserveView || currentBoard().id !== previousBoardId) {
+				restoreCurrentBoardCamera(preserveView ? boardCameras.get(currentBoard().id) : normalizedDocument.camera);
+			}
 			documentMetadata = normalizedDocument.metadata;
 			emitChange("document-apply");
 		},

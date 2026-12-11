@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
 	DEFAULT_CANVAS_DOCUMENT_UPDATED_AT,
 	type CanvasDocumentCamera,
@@ -25,15 +25,20 @@ function createCameraNavigationFixture() {
 	const sibling = addGroup(root, "Sibling");
 	let camera: CanvasDocumentCamera = { x: 0, y: 0, zoom: 1 };
 	const emittedCameras: Array<CanvasDocumentCamera | undefined> = [];
+	const selectedItemIds = new Set<string>();
+	const applyCamera = vi.fn((nextCamera: CanvasDocumentCamera) => {
+		camera = nextCamera;
+	});
 	const state = createCanvasStateController({
 		initialRootBoard: root,
-		selectedItemIds: new Set<string>(),
+		selectedItemIds,
 		getCameraState: () => camera,
-		setCameraState: (nextCamera) => {
-			camera = nextCamera;
-		},
+		setCameraState: applyCamera,
 		onDidChange: (change) => {
 			emittedCameras.push(change.document.camera);
+		},
+		onDidNavigate: () => {
+			emittedCameras.push({ ...camera });
 		},
 	});
 	return {
@@ -41,6 +46,8 @@ function createCameraNavigationFixture() {
 		child,
 		nested,
 		sibling,
+		selectedItemIds,
+		applyCamera,
 		emittedCameras,
 		getCamera: () => camera,
 		setCamera: (nextCamera: CanvasDocumentCamera) => {
@@ -81,7 +88,7 @@ describe("createCanvasStateController", () => {
 		expect(changes[0].updatedAt).not.toBe(DEFAULT_CANVAS_DOCUMENT_UPDATED_AT);
 	});
 
-	it("tracks board navigation changes and touches metadata timestamps", () => {
+	it("notifies navigation without content snapshots, revisions or timestamp changes", () => {
 		const childBoard: Board = {
 			id: "board-child",
 			title: "Company",
@@ -104,30 +111,41 @@ describe("createCanvasStateController", () => {
 			connections: [],
 		};
 		const selectedItemIds = new Set<string>();
-		const changes: Array<{ reason: string; updatedAt: string }> = [];
+		const onDidChange = vi.fn();
+		const onDidNavigate = vi.fn();
 		const state = createCanvasStateController({
 			selectedItemIds,
 			initialRootBoard: rootBoard,
-			onDidChange: (change) => {
-				changes.push({
-					reason: change.reason,
-					updatedAt: change.document.metadata.updatedAt,
-				});
-			},
+			onDidChange,
+			onDidNavigate,
 		});
 
 		state.openChildBoard(childBoard);
 		const navigatedBack = state.navigateToPathIndex(0);
+		expect(state.navigateToPathIndex(0)).toBe(false);
 
 		expect(navigatedBack).toBe(true);
-		expect(changes).toHaveLength(2);
-		expect(changes.map((change) => change.reason)).toEqual([
-			"navigation",
-			"navigation",
-		]);
-		expect(changes[0].updatedAt).not.toBe(DEFAULT_CANVAS_DOCUMENT_UPDATED_AT);
-		expect(changes[1].updatedAt).not.toBe(DEFAULT_CANVAS_DOCUMENT_UPDATED_AT);
+		expect(onDidChange).not.toHaveBeenCalled();
+		expect(onDidNavigate).toHaveBeenCalledTimes(2);
+		expect(state.getRevision()).toBe(0);
+		expect(state.getDocumentMetadata().updatedAt).toBe(DEFAULT_CANVAS_DOCUMENT_UPDATED_AT);
 		expect(state.getBoardStack().map((board) => board.id)).toEqual(["board-root"]);
+	});
+
+	it.each(["selection", "navigation"])("does not commit %s-only history transactions", (change) => {
+		const { state, child, selectedItemIds } = createCameraNavigationFixture();
+		const token = state.beginHistoryTransaction();
+		if (change === "selection") {
+			selectedItemIds.add(state.currentBoard().items[0].id);
+		} else {
+			state.openChildBoard(child);
+		}
+
+		expect(state.commitHistoryTransaction(token)).toBe(false);
+		expect(state.getRevision()).toBe(0);
+		expect(state.getDocumentMetadata().updatedAt).toBe(DEFAULT_CANVAS_DOCUMENT_UPDATED_AT);
+		expect(state.undoHistory()).toBe(false);
+		expect(state.redoHistory()).toBe(false);
 	});
 
 	it("keeps independent views for Home, sibling groups, and nested groups", () => {
@@ -212,6 +230,103 @@ describe("createCanvasStateController", () => {
 		expect(getCamera()).toEqual(loadedView);
 	});
 
+	it("applies remote content while retaining this tab's board, camera and surviving selection", () => {
+		const { state, child, sibling, selectedItemIds, applyCamera, getCamera, setCamera } = createCameraNavigationFixture();
+		const homeView = { x: -140, y: -230, zoom: 0.8 };
+		const childView = { x: 75, y: -900, zoom: 1.5 };
+		setCamera(homeView);
+		state.openChildBoard(child);
+		setCamera(childView);
+		const selectedId = child.items[0].id;
+		selectedItemIds.add(selectedId);
+		const remote = state.createDocumentSnapshot();
+		remote.rootBoard.title = "Remote Home";
+		remote.boardPathIds = [remote.rootBoard.id, sibling.id];
+		remote.selectedItemIds = [];
+		remote.camera = { x: -700, y: -800, zoom: 0.5 };
+		remote.metadata.updatedAt = "2026-12-11T01:00:00.000Z";
+		applyCamera.mockClear();
+
+		state.applyDocumentSnapshot(remote, { preserveView: true });
+
+		expect(state.currentBoard().id).toBe(child.id);
+		expect(getCamera()).toEqual(childView);
+		expect(applyCamera).not.toHaveBeenCalled();
+		expect([...selectedItemIds]).toEqual([selectedId]);
+		expect(state.getDocumentMetadata().updatedAt).toBe(remote.metadata.updatedAt);
+		state.navigateToPathIndex(0);
+		expect(state.currentBoard().title).toBe("Remote Home");
+		expect(getCamera()).toEqual(homeView);
+		const group = state.currentBoard().items.find((item) => item.type === "group" && item.board.id === sibling.id);
+		if (!group || group.type !== "group") throw new Error("Missing sibling board.");
+		state.openChildBoard(group.board);
+		expect(getCamera()).toEqual({ x: 0, y: 0, zoom: 1 });
+	});
+
+	it("retains a readable active board when remote content moves it to a different parent", () => {
+		const { state, child, sibling, getCamera, setCamera } = createCameraNavigationFixture();
+		state.openChildBoard(child);
+		const childView = { x: 80, y: -240, zoom: 2 };
+		setCamera(childView);
+		const remote = state.createDocumentSnapshot();
+		const childGroup = remote.rootBoard.items.find((item) => item.type === "group" && item.board.id === child.id);
+		const siblingGroup = remote.rootBoard.items.find((item) => item.type === "group" && item.board.id === sibling.id);
+		if (!childGroup || !siblingGroup || siblingGroup.type !== "group") throw new Error("Missing fixture groups.");
+		remote.rootBoard.items = remote.rootBoard.items.filter((item) => item !== childGroup);
+		siblingGroup.board.items.push(childGroup);
+		remote.boardPathIds = [remote.rootBoard.id];
+		remote.camera = { x: -500, y: -400, zoom: 0.5 };
+
+		state.applyDocumentSnapshot(remote, { preserveView: true });
+
+		expect(state.getBoardStack().map((board) => board.id)).toEqual([remote.rootBoard.id, sibling.id, child.id]);
+		expect(getCamera()).toEqual(childView);
+	});
+
+	it.each(["deleted", "unreadable"])("falls back to a remembered ancestor when the active board is %s", (change) => {
+		const { state, child, selectedItemIds, getCamera, setCamera } = createCameraNavigationFixture();
+		const homeView = { x: -120, y: -200, zoom: 0.75 };
+		setCamera(homeView);
+		state.openChildBoard(child);
+		setCamera({ x: 300, y: 400, zoom: 2 });
+		selectedItemIds.add(child.items[0].id);
+		const remote = state.createDocumentSnapshot();
+		if (change === "deleted") {
+			remote.rootBoard.items = remote.rootBoard.items.filter((item) => item.type !== "group" || item.board.id !== child.id);
+		}
+		state.applyDocumentSnapshot(remote, {
+			preserveView: true,
+			canReadBoard: (_root, id) => id !== child.id,
+		});
+
+		expect(state.getBoardStack().map((board) => board.id)).toEqual([remote.rootBoard.id]);
+		expect(getCamera()).toEqual(homeView);
+		expect([...selectedItemIds]).toEqual([]);
+	});
+
+	it("retains the nearest surviving ancestor even when that ancestor has moved", () => {
+		const { state, child, nested, sibling, getCamera, setCamera } = createCameraNavigationFixture();
+		state.openChildBoard(child);
+		const childView = { x: 80, y: -240, zoom: 2 };
+		setCamera(childView);
+		state.openChildBoard(nested);
+		setCamera({ x: 300, y: -800, zoom: 0.5 });
+		const remote = state.createDocumentSnapshot();
+		const childGroup = remote.rootBoard.items.find((item) => item.type === "group" && item.board.id === child.id);
+		const siblingGroup = remote.rootBoard.items.find((item) => item.type === "group" && item.board.id === sibling.id);
+		if (!childGroup || childGroup.type !== "group" || !siblingGroup || siblingGroup.type !== "group") {
+			throw new Error("Missing fixture groups.");
+		}
+		childGroup.board.items = [];
+		remote.rootBoard.items = remote.rootBoard.items.filter((item) => item !== childGroup);
+		siblingGroup.board.items.push(childGroup);
+
+		state.applyDocumentSnapshot(remote, { preserveView: true });
+
+		expect(state.getBoardStack().map((board) => board.id)).toEqual([remote.rootBoard.id, sibling.id, child.id]);
+		expect(getCamera()).toEqual(childView);
+	});
+
 	it.each(["root", "owner", "workspace"] as const)(
 		"clears remembered board views when the document %s changes",
 		(scope) => {
@@ -230,7 +345,7 @@ describe("createCanvasStateController", () => {
 				snapshot.metadata.workspaceId = "different-workspace";
 			}
 
-			state.applyDocumentSnapshot(snapshot);
+			state.applyDocumentSnapshot(snapshot, { preserveView: true });
 			expect(getCamera()).toEqual({ x: 0, y: 0, zoom: 1 });
 			state.navigateToPathIndex(0);
 			expect(getCamera()).toEqual({ x: 0, y: 0, zoom: 1 });

@@ -38,7 +38,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - `src/scripts/canvas/item-actions.ts`
   - CRUD/duplicate/delete behavior for canvas items and dependent links.
 - `src/scripts/canvas/history.ts`
-  - Undo/redo history snapshots and board-path restoration helpers, including explicit clearing of undo/redo and pending transactions when leaving a document scope.
+  - Undo/redo snapshots with content-only transaction comparison, shared board-ID/path resolvers, and explicit scope cleanup. Genuine content entries retain navigation/selection for structural undo/redo; view-only transactions are not history entries.
 - `src/scripts/canvas/document.ts`
   - Canonical versioned canvas document model + serialization/parsing normalization helpers for persistence boundaries, including collaboration metadata envelope (`ownerId`, `workspaceId`, `updatedAt`, optional ACL/shared-with list).
 - `src/scripts/canvas/sharing/contracts.ts`
@@ -75,7 +75,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - `src/scripts/canvas/tab-sync-status.ts`
   - Readable-scope-only status controller for persistent "Tab sync after saving" / "Tab sync unavailable" feedback, styled by `src/styles/canvas/tab-sync-status.css`.
 - `src/scripts/canvas/state.ts`
-  - Canonical canvas state boundary for board-path navigation and per-board camera memory, history transaction plumbing (including explicit history clearing on document-scope changes), and document snapshot/apply hooks. Input mutation markers advance revision/metadata without cloning or emitting a full snapshot; existing canonical change events retain their snapshot contract.
+  - Canonical content/view boundary, per-board camera memory and history plumbing. Lightweight `onDidNavigate` notifications do not clone documents or advance mutation revision/timestamps; content/input changes retain their save contracts. Snapshot application distinguishes legacy initial hydration from same-document, readable local-view preservation.
 - `src/scripts/canvas/url-state.ts`
   - Canvas URL-state controller for board deep-link parsing/sync (`?board=<id>` with hash fallback), title query sync (`?title=<board-or-group-title>`), canonical public share-link shaping (`board` + `title` only), iframe parent message bridging (`notes-canvas-url-sync.v1`), and embed host board/title sync updates.
 - `src/lib/notes-seo.ts`
@@ -119,6 +119,14 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Camera/item-layer transforms use 2D translate+scale (no forced 3D compositor promotion) to keep zoomed content from sticking in low-quality raster states.
 - Each board, including Home, remembers its own pan position and zoom while its document is open. First visits start at the origin at 100%; group, breadcrumb, Home, deep-link, and undo/redo navigation restore the destination board's latest view and cancel outgoing pan animations.
 - Per-board camera memory is page-local, is retained across same-document snapshot updates, and is cleared when the root board, owner, or workspace changes. Persisted documents retain the existing single active-board camera shape; no document schema change is required.
+
+### Local view state + remote content
+
+- Board navigation, camera pan/zoom, selection and URL synchronization are tab-local view changes: they do not dirty notes, touch content timestamps, enqueue saves or publish content. Navigation uses a lightweight state callback so deep links/iframe URL sync continue without full-tree snapshots.
+- History commits compare board content, not navigation or selection. Selection-only clicks and navigation-only transactions create no content write or undo entry; real structural undo/redo retains its existing board-path and selection restoration.
+- Same-document peer/committed updates keep this tab's readable active board, camera and surviving selection instead of adopting the sender's view. Moved boards retain their identity with a rebuilt path; deleted/unreadable boards fall back to a surviving readable ancestor and its remembered camera.
+- Applying content to the same active board does not reset the camera controller or interrupt its pan animation. Active note/title editing still defers remote application until idle, preserving focus/composition; static toolbar focus survives remote rendering.
+- Initial hydration still restores legacy board path, selection and camera. Root/owner/workspace changes clear old camera memory; same-document refreshes retain the local view. Legacy view fields remain in content-save snapshots without a schema bump, but view-only changes no longer persist them and no browser view-state store is added.
 
 ### Boards + items
 
@@ -251,7 +259,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 
 - Canvas local state is autosaved through the state boundary with a 450 ms debounce and a 2-second maximum pending-batch wait. With a responsive API and no outstanding save, continuous input starts saving within two seconds; this is a scheduling bound, not an acknowledgement deadline.
 - Input marks revision/metadata immediately but captures only the newest document when the batch drains, avoiding a full-tree clone per keystroke. That same captured snapshot is published to healthy BroadcastChannel and saved; newer in-flight edits stay pending. Failed captures remain pending, and failed captured saves retain their immutable document identity for safe reconciliation.
-- Non-editable sessions (for example scoped viewers) suppress autosave + tab-sync publication for local navigation-only changes, preventing unauthorized cloud writes from client state churn.
+- View-only actions never reach autosave/tab-sync publication in any role. Content mutations still require edit access, so scoped viewers cannot write through state churn.
 - Access starts denied while the session is checked. Production hydration and saves require a verified authenticated session; logged-out users never load or save guest-local notes.
 - On localhost development origins (`localhost`, `127.0.0.1`, `::1`), the client simulates an authenticated development account and uses a separate development document store plus existing share mocks, with no real auth/document API requests. This is the only browser-backed document adapter.
 - Cloud document requests now honor active scoped context (`ownerUserId`, `workspaceId`, `boardId/scopeRootBoardId`), including server-resolved board-link context for board-only URLs.
@@ -285,8 +293,9 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Empty-cloud responses hydrate a fresh empty Home, never previously rendered content or a browser cache.
 - Cloud conflict server snapshots use the same remote apply path, deferred while editors or unsaved work exist or access is unreadable. A conflict failure does not advance the writer's known version or publish a successful-save invalidation.
 - Canvas startup now attempts document hydration via the auth-aware persistence adapter and applies loaded documents through `canvasState.applyDocumentSnapshot(...)`.
-- Hydration restores board path, current selection, metadata, and camera transform via the state boundary/camera controls (single canonical apply path).
+- Initial hydration restores legacy board path, selection, metadata and camera through the state boundary. Same-document remote application preserves this tab's readable view and still accepts authoritative content/metadata without rebroadcast.
 - Autosave accepts canonical `onDidChange` snapshots and lightweight `markDocumentMutation()` input markers with a scope-checked capture callback. Both use the same bounded queue; document-apply remains excluded.
+- Navigation uses separate `onDidNavigate` notifications with no content snapshot, revision or timestamp change. History transaction equality ignores view fields, but actual content entries preserve their legacy navigation/selection snapshots for undo/redo.
 - Autosave race handling keeps only the newest pending change and compares revision first, then `metadata.updatedAt`, so stale queued/in-flight writes do not win over newer snapshots.
 - Autosave exposes current local and acknowledged revisions separately; only current-scope persistence success advances acknowledgement. Scope reset clears both markers, errors and Saved feedback, and stale completion/progress cannot restore them. Connectivity updates immediately on online/offline events, including without another edit.
 - Successful BroadcastChannel publication never resolves or writes localStorage, including after cloud saves. Constructor/send/storage-getter failures cannot escape into the save queue.
@@ -329,6 +338,7 @@ Do not leave `AGENTS.md` stale.
 - `cloud-requests.test.ts` and `cloud-save-recovery.test.ts` cover deadlines, eight-attempt exhaustion/cooldowns, immutable lost-response reconciliation, genuine conflicts and scope cancellation. `tests\save-baseline.e2e.ts` exercises queue recovery, overlapping edits, online resume and same-account auth recovery through the actual application with controlled clocks/request barriers.
 - `tests\input-saving.e2e.ts` covers focused note/group/organizer saving at the exact debounce/maximum-wait boundaries, formatting and caret-bold intent, native Chromium IME (including another pending save), blank-line reloads, blur, in-flight input and read-only guards. Autosave unit tests verify coalesced capture counts, immutable retry identity and scope-reset timer cancellation.
 - `tests\save-status.e2e.ts` covers held/latest acknowledgements, spinner placement and reduced motion, persistent retry/exhaustion/conflict feedback, authorized recovery downloads, offline transitions without further input, denied retry, peer feedback clearing, Home scope/loading/failure and hidden unavailable-access status. Its native Edge unload regression dismisses the real warning, verifies continued editing/auth checks/zoom, and reloads acknowledged content without a warning. Autosave state and recovery-pruning unit tests cover the corresponding revision/scope boundaries.
+- `tests\content-view-state.e2e.ts` covers zero view-only writes/broadcasts in standalone and iframe modes, independent board/camera/selection/focus under primary and committed-fallback delivery, pending-content navigation, active-editor deferral and native structural undo/redo with the destination board's latest view. State tests verify unchanged navigation revisions/timestamps, content-only history and moved/deleted/unreadable board fallback. Workspace performance fixtures now require zero navigation PUTs/broadcasts before measuring real edits.
 - `tests\share-collaborator-popover.e2e.ts` exercises the actual controller with native browser DOM nodes, covering synchronous/asynchronous completion, synchronous throws, rejected promises and successful retry, without a new DOM-test dependency.
 - The optional phase-1 proof has separate dependencies: `npm.cmd ci --prefix 'tests\collaboration-spike'`, then `npm.cmd test --prefix 'tests\collaboration-spike'`. It starts/stops loopback-only services and a disposable PostgreSQL cluster; never point it at Railway or pass production credentials. See its README for platform requirements and limitations.
 

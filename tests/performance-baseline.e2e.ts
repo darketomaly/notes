@@ -60,7 +60,9 @@ for (const embedded of [false, true]) {
 				allPaintMs: Math.max(...paints) - start,
 			});
 		}
-		await expect.poll(() => environment.attempts.filter((attempt) => attempt.outcome === "committed").length).toBeGreaterThan(0);
+		expect(environment.attempts).toHaveLength(0);
+		expect((await readBaselineProbe(app)).broadcasts).toBe(0);
+		expect(environment.getDocument().metadata.updatedAt).toBe(document.metadata.updatedAt);
 		expect(isDeepStrictEqual(environment.getDocument().rootBoard, contentBeforeNavigation)).toBe(true);
 		const navigationWrites = environment.attempts.length;
 		const navigationBytes = environment.attempts.reduce((sum, attempt) => sum + attempt.bytes, 0);

@@ -1,0 +1,209 @@
+import { expect, test, type Frame, type Locator, type Page } from "@playwright/test";
+import { createBaselineDocument, BASELINE_NOTE_TEXT } from "./fixtures/baseline-document";
+import { mockBaselineEnvironment } from "./fixtures/baseline-environment";
+import { installBaselineProbe, readBaselineProbe } from "./fixtures/baseline-probe";
+import { HOST_ORIGIN, NOTES_ORIGIN, OWN_HOME_ID, SYNC_NAMESPACE, createOwnDocument } from "./fixtures/notes-environment";
+
+const rootNote = '[data-item-id="baseline-note-0-0"]';
+const childNote = '[data-item-id="baseline-note-1-0"]';
+const childGroup = '[data-item-id="baseline-group-baseline-board-1"]';
+
+function readCamera(items: Locator) {
+	return items.evaluate((element) => {
+		const transform = new DOMMatrixReadOnly(getComputedStyle(element).transform);
+		return { x: transform.e, y: transform.f, zoom: transform.a };
+	});
+}
+
+function getApp(page: Page, embedded: boolean): Page | Frame {
+	const app = embedded ? page.frames().find((frame) => frame.url().startsWith(NOTES_ORIGIN)) : page;
+	if (!app) throw new Error("Missing notes application frame.");
+	return app;
+}
+
+for (const embedded of [false, true]) {
+	test(`view-only navigation, selection, pan, zoom and URL messages never save or broadcast (${embedded ? "iframe" : "standalone"})`, async ({ page, context }) => {
+		const initialDocument = createBaselineDocument("workspace");
+		const environment = await mockBaselineEnvironment(context, initialDocument);
+		const errors: Error[] = [];
+		page.on("pageerror", (error) => errors.push(error));
+		await installBaselineProbe(context);
+		await page.clock.install();
+		await page.goto(embedded ? `${HOST_ORIGIN}/tools/note` : NOTES_ORIGIN);
+		const app = getApp(page, embedded);
+		await expect(app.locator("#board-breadcrumbs")).toHaveText("Home");
+		await app.locator(rootNote).click();
+		await expect(app.locator(rootNote)).toHaveClass(/is-selected/);
+		await app.locator("#canvas").hover({ position: { x: 900, y: 450 } });
+		await page.mouse.wheel(40, 30);
+		const homeView = { x: -40, y: -30, zoom: 1 };
+		await expect.poll(() => readCamera(app.locator("#canvas-items-layer"))).toEqual(homeView);
+		await app.locator(childGroup).dblclick();
+		await expect(app.locator("#board-breadcrumbs")).toHaveText("Home/Board 1");
+		await app.locator("#canvas").hover({ position: { x: 350, y: 400 } });
+		await page.keyboard.down("Control");
+		await page.mouse.wheel(0, -120);
+		await page.keyboard.up("Control");
+		await expect.poll(async () => (await readCamera(app.locator("#canvas-items-layer"))).zoom).toBeGreaterThan(1);
+		await app.locator("#zoom-indicator").click();
+		await app.locator("#zoom-reset-action").click();
+		await expect(app.locator("#zoom-indicator")).toHaveText("100%");
+		await app.getByRole("button", { name: "Go to Home", exact: true }).click();
+		await expect.poll(() => readCamera(app.locator("#canvas-items-layer"))).toEqual(homeView);
+		await app.locator(childGroup).dblclick();
+		await app.getByRole("button", { name: "Go to your Home", exact: true }).click();
+		await expect(app.locator("#board-breadcrumbs")).toHaveText("Home");
+		await page.evaluate(({ embedded, namespace, origin }) => {
+			const target = embedded ? document.querySelector("iframe")?.contentWindow : window;
+			if (!target) throw new Error("Missing URL-sync target.");
+			target.postMessage({ namespace, kind: "set-board", boardId: "baseline-board-2" }, origin);
+		}, { embedded, namespace: SYNC_NAMESPACE, origin: NOTES_ORIGIN });
+		await expect(app.locator("#board-breadcrumbs")).toHaveText("Home/Board 2");
+		expect(new URL(page.url()).searchParams.get("board")).toBe("baseline-board-2");
+		await page.clock.runFor(2_500);
+
+		const probe = await readBaselineProbe(app);
+		expect(probe.broadcasts).toBe(0);
+		expect(probe.storage).toHaveLength(0);
+		expect(probe.requests.filter((request) => request.method === "PUT")).toHaveLength(0);
+		expect(environment.attempts).toHaveLength(0);
+		expect(environment.getDocument()).toEqual(initialDocument);
+		expect(errors).toEqual([]);
+		await expect(app.locator("#canvas-save-status")).toBeHidden();
+	});
+}
+
+for (const broadcast of ["none", "unavailable"] as const) {
+	test(`incoming ${broadcast === "none" ? "BroadcastChannel" : "committed fallback"} content preserves the receiver's board, camera, selection and focus`, async ({ page, context }) => {
+		const environment = await mockBaselineEnvironment(context, createBaselineDocument("workspace"));
+		await installBaselineProbe(context, "none", broadcast);
+		await page.goto(NOTES_ORIGIN);
+		await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
+		const receiver = await context.newPage();
+		await receiver.goto(NOTES_ORIGIN);
+		await expect(receiver.locator("#board-breadcrumbs")).toHaveText("Home");
+		await receiver.locator(childGroup).dblclick();
+		await receiver.locator("#canvas").hover({ position: { x: 900, y: 450 } });
+		await receiver.mouse.wheel(-60, 70);
+		const view = { x: 60, y: -70, zoom: 1 };
+		await expect.poll(() => readCamera(receiver.locator("#canvas-items-layer"))).toEqual(view);
+		await receiver.locator(childNote).click();
+		await receiver.locator("#zoom-indicator").focus();
+		const renderCount = (await readBaselineProbe(receiver)).itemRenders.length;
+		expect(environment.attempts).toHaveLength(0);
+		await page.locator(rootNote).dblclick();
+		await page.locator(`${rootNote} .note-editor`).fill("Remote content with sender-local view.");
+		await page.locator(`${rootNote} .note-editor`).blur();
+		await expect.poll(async () => (await readBaselineProbe(receiver)).itemRenders.length).toBeGreaterThan(renderCount);
+
+		await expect(receiver.locator("#board-breadcrumbs")).toHaveText("Home/Board 1");
+		expect(new URL(receiver.url()).searchParams.get("board")).toBe("baseline-board-1");
+		expect(await readCamera(receiver.locator("#canvas-items-layer"))).toEqual(view);
+		await expect(receiver.locator(`${childNote}.is-selected`)).toBeVisible();
+		await expect(receiver.locator("#zoom-indicator")).toBeFocused();
+		expect((await readBaselineProbe(receiver)).broadcasts).toBe(0);
+		await receiver.getByRole("button", { name: "Go to your Home", exact: true }).click();
+		await expect(receiver.locator(`${rootNote} .note-editor`)).toHaveText("Remote content with sender-local view.");
+		await expect.poll(() => environment.attempts[0]?.outcome).toBe("committed");
+		expect(environment.attempts).toHaveLength(1);
+		expect((await readBaselineProbe(receiver)).broadcasts).toBe(0);
+	});
+}
+
+test("navigation while content is pending saves that content once without dirtying the new view", async ({ page, context }) => {
+	const environment = await mockBaselineEnvironment(context, createBaselineDocument("workspace"));
+	await installBaselineProbe(context);
+	await page.clock.install();
+	await page.goto(NOTES_ORIGIN);
+	await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
+	await page.locator(childGroup).dblclick();
+	await page.locator(childNote).dblclick();
+	await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1_000)));
+	const gate = environment.blockNextSave();
+	try {
+		await page.locator(`${childNote} .note-editor`).fill("Pending child content, independent Home view.");
+		await page.getByRole("button", { name: "Go to your Home", exact: true }).click({ force: true });
+		await gate.requested;
+		await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
+		gate.release();
+		await expect(page.locator(".canvas-save-status-label")).toHaveText("Saved");
+		await page.locator(childGroup).dblclick({ force: true });
+		await expect(page.locator(`${childNote} .note-editor`)).toHaveText("Pending child content, independent Home view.");
+		await page.clock.runFor(2_500);
+		await expect(page.locator(".canvas-save-status-label")).toHaveText("Saved");
+		expect(environment.attempts).toHaveLength(1);
+		expect((await readBaselineProbe(page)).broadcasts).toBe(1);
+		const group = environment.getDocument().rootBoard.items.find((item) =>
+			item.type === "group" && item.board.id === "baseline-board-1");
+		if (!group || group.type !== "group") throw new Error("Missing saved child board.");
+		expect(group.board.items[0]).toMatchObject({ htmlContent: "Pending child content, independent Home view." });
+	} finally { gate.release(); }
+});
+
+test("deferred peer content preserves an active editor until blur and then retains its board", async ({ page, context }) => {
+	const environment = await mockBaselineEnvironment(context, createBaselineDocument("workspace"));
+	await installBaselineProbe(context);
+	await page.goto(NOTES_ORIGIN);
+	await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
+	const receiver = await context.newPage();
+	await receiver.goto(NOTES_ORIGIN);
+	await expect(receiver.locator("#board-breadcrumbs")).toHaveText("Home");
+	await receiver.locator(childGroup).dblclick();
+	await receiver.locator(childNote).dblclick();
+	const renderCount = (await readBaselineProbe(receiver)).itemRenders.length;
+	await page.locator(rootNote).dblclick();
+	await page.locator(`${rootNote} .note-editor`).fill("Deferred root content.");
+	await page.locator(`${rootNote} .note-editor`).blur();
+	await expect(page.locator(".canvas-save-status-label")).toHaveText("Saved");
+	await expect(receiver.locator(`${childNote} .note-editor`)).toBeFocused();
+	await expect(receiver.locator(`${childNote} .note-editor`)).toHaveText(BASELINE_NOTE_TEXT);
+	expect((await readBaselineProbe(receiver)).itemRenders).toHaveLength(renderCount);
+	await receiver.locator(`${childNote} .note-editor`).blur();
+	await expect.poll(async () => (await readBaselineProbe(receiver)).itemRenders.length).toBeGreaterThan(renderCount);
+	await expect(receiver.locator("#board-breadcrumbs")).toHaveText("Home/Board 1");
+	expect(new URL(receiver.url()).searchParams.get("board")).toBe("baseline-board-1");
+	await receiver.getByRole("button", { name: "Go to your Home", exact: true }).click();
+	await expect(receiver.locator(`${rootNote} .note-editor`)).toHaveText("Deferred root content.");
+	expect(environment.attempts).toHaveLength(1);
+	expect(new URL(receiver.url()).searchParams.get("board")).toBe(OWN_HOME_ID);
+});
+
+test("structural undo and redo restore their board with its latest view, without navigation-only writes", async ({ page, context }) => {
+	const environment = await mockBaselineEnvironment(context, createOwnDocument());
+	await installBaselineProbe(context);
+	await page.clock.install();
+	await page.goto(NOTES_ORIGIN);
+	await expect(page.locator("#board-breadcrumbs")).toHaveText("Home/Child");
+	await page.locator("#canvas").hover({ position: { x: 900, y: 450 } });
+	await page.mouse.wheel(-120, 80);
+	const childView = { x: 120, y: -80, zoom: 1 };
+	await expect.poll(() => readCamera(page.locator("#canvas-items-layer"))).toEqual(childView);
+	await page.locator("#canvas").dblclick({ position: { x: 400, y: 300 } });
+	await expect(page.locator(".note-editor")).toBeFocused();
+	await page.locator(".note-editor").blur();
+	await expect(page.locator(".canvas-save-status-label")).toHaveText("Saved");
+	expect(environment.attempts).toHaveLength(1);
+
+	const home = page.getByRole("button", { name: "Go to your Home", exact: true });
+	await home.click();
+	await page.locator("#canvas").hover({ position: { x: 900, y: 450 } });
+	await page.mouse.wheel(40, 30);
+	const homeView = { x: -40, y: -30, zoom: 1 };
+	await expect.poll(() => readCamera(page.locator("#canvas-items-layer"))).toEqual(homeView);
+	await home.press("Control+z");
+	await expect(page.locator("#board-breadcrumbs")).toHaveText("Home/Child");
+	await expect(page.locator(".note")).toHaveCount(0);
+	expect(await readCamera(page.locator("#canvas-items-layer"))).toEqual(childView);
+	await expect(page.locator(".canvas-save-status-label")).toHaveText("Saved");
+	expect(environment.attempts).toHaveLength(2);
+
+	await home.click();
+	expect(await readCamera(page.locator("#canvas-items-layer"))).toEqual(homeView);
+	await home.press("Control+Shift+z");
+	await expect(page.locator("#board-breadcrumbs")).toHaveText("Home/Child");
+	await expect(page.locator(".note")).toHaveCount(1);
+	expect(await readCamera(page.locator("#canvas-items-layer"))).toEqual(childView);
+	await expect(page.locator(".canvas-save-status-label")).toHaveText("Saved");
+	expect(environment.attempts).toHaveLength(3);
+	expect((await readBaselineProbe(page)).broadcasts).toBe(3);
+});

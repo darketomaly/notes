@@ -94,6 +94,7 @@ import {
 	type CanvasDocumentV1,
 } from "./canvas/document";
 import { createItemActions } from "./canvas/item-actions";
+import { resolveBoardPathById } from "./canvas/history";
 import { createCanvasPermissionsController } from "./canvas/permissions";
 import { createCanvasStateController } from "./canvas/state";
 import { createCanvasTabSyncController } from "./canvas/tab-sync";
@@ -543,6 +544,11 @@ export function initCanvas(): void {
 		setCameraState: (camera) => {
 			cameraControls.setState(camera);
 		},
+		onDidNavigate: () => {
+			if (!returnToOwnHomeAfterHydration && !isApplyingBoardIdFromUrl) {
+				syncCurrentBoardIdToUrl();
+			}
+		},
 		onDidChange: (change) => {
 			if (returnToOwnHomeAfterHydration) {
 				return;
@@ -562,14 +568,20 @@ export function initCanvas(): void {
 		},
 	});
 	const acceptCommittedDocumentVersion = new WeakMap<CanvasDocumentV1, () => void>();
-	const applyRemoteDocument = (document: Parameters<typeof canvasState.applyDocumentSnapshot>[0]): void => {
+	const applyRemoteDocument = (
+		document: CanvasDocumentV1,
+		options = { preserveView: true },
+	): void => {
 		const sanitizedDocument = sanitizeDocumentForPermissions(document);
 		if (!sanitizedDocument) {
 			return;
 		}
 		isApplyingRemoteDocument = true;
 		try {
-			canvasState.applyDocumentSnapshot(sanitizedDocument);
+			canvasState.applyDocumentSnapshot(sanitizedDocument, {
+				...options,
+				canReadBoard: (root, boardId) => permissionsController.canReadBoard(root, boardId),
+			});
 			autosaveController?.clearSavedStatus();
 			acceptCommittedDocumentVersion.get(document)?.();
 		} finally {
@@ -1633,25 +1645,6 @@ export function initCanvas(): void {
 		}
 
 		return true;
-	}
-
-	function resolveBoardPathById(rootBoard: Board, boardId: string): Board[] | null {
-		if (rootBoard.id === boardId) {
-			return [rootBoard];
-		}
-
-		for (const item of rootBoard.items) {
-			if (item.type !== "group") {
-				continue;
-			}
-			const childPath = resolveBoardPathById(item.board, boardId);
-			if (!childPath) {
-				continue;
-			}
-			return [rootBoard, ...childPath];
-		}
-
-		return null;
 	}
 
 	function applyResolvedAccessState(state: CanvasDocumentAccessState): void {
@@ -4448,7 +4441,9 @@ export function initCanvas(): void {
 				serializeCanvasDocument(sanitizedPersistedDocument) !==
 				serializeCanvasDocument(currentDocument)
 			) {
-				applyRemoteDocument(sanitizedPersistedDocument);
+				applyRemoteDocument(sanitizedPersistedDocument, {
+					preserveView: hasCompletedInitialPersistenceHydration && !returnToOwnHomeAfterHydration,
+				});
 			} else if (returnToOwnHomeAfterHydration) {
 				renderBoard();
 			}

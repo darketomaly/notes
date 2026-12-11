@@ -59,6 +59,22 @@ export function resolveBoardPathByIds(rootBoard: Board, boardPathIds: string[]):
 	return path;
 }
 
+export function resolveBoardPathById(rootBoard: Board, boardId: string): Board[] | null {
+	if (rootBoard.id === boardId) {
+		return [rootBoard];
+	}
+	for (const item of rootBoard.items) {
+		if (item.type !== "group") {
+			continue;
+		}
+		const childPath = resolveBoardPathById(item.board, boardId);
+		if (childPath) {
+			return [rootBoard, ...childPath];
+		}
+	}
+	return null;
+}
+
 export function createCanvasHistoryController({
 	getLiveState,
 	maxEntries = DEFAULT_MAX_HISTORY_ENTRIES,
@@ -180,8 +196,7 @@ function serializeSnapshot(snapshot: CanvasHistorySnapshot): string {
 	return serializeCanvasDocument(
 		createCanvasDocumentSnapshot({
 			rootBoard: snapshot.rootBoard,
-			boardPathIds: snapshot.boardPathIds,
-			selectedItemIds: snapshot.selectedItemIds,
+			boardPathIds: [snapshot.rootBoard.id],
 		}),
 	);
 }

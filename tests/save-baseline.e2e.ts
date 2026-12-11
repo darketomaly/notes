@@ -4,7 +4,6 @@ import { mockBaselineEnvironment } from "./fixtures/baseline-environment";
 import { attachBaseline, installBaselineProbe, readBaselineProbe, type BaselineStorageFault } from "./fixtures/baseline-probe";
 import { NOTES_ORIGIN } from "./fixtures/notes-environment";
 
-// The focused-typing baseline remains for 2A.4; recovered save faults are regressions, not preserved defects.
 async function openBaseline(context: BrowserContext, page: Page, fault: BaselineStorageFault = "none") {
 	const environment = await mockBaselineEnvironment(context, createBaselineDocument());
 	await installBaselineProbe(context, fault);
@@ -56,25 +55,27 @@ for (const fault of ["quota", "blocked", "inaccessible"] as const) {
 	});
 }
 
-test("baseline: continuous focused typing is not enqueued until blur", async ({ page, context }, testInfo) => {
+test("continuous focused typing saves within two seconds without blur", async ({ page, context }, testInfo) => {
 	const { environment } = await openBaseline(context, page);
 	await page.locator(".note").dblclick();
 	const editor = page.locator(".note-editor");
+	await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1_000)));
 	for (let input = 0; input < 6; input += 1) {
 		await editor.fill(`${BASELINE_NOTE_TEXT}${input}`);
-		await page.clock.fastForward(400);
+		if (input < 5) await page.clock.runFor(400);
 	}
-	await page.clock.fastForward(5_000);
 	await expect(editor).toBeFocused();
-	expect(environment.attempts).toHaveLength(0);
+	await expect.poll(() => environment.attempts[0]?.outcome).toBe("committed");
 	const focused = await readBaselineProbe(page);
 	expect(focused.inputs).toHaveLength(6);
-	expect(focused.inputs[5] - focused.inputs[0]).toBeGreaterThanOrEqual(2_000);
+	expect(focused.requests.find((request) => request.method === "PUT")?.start).toBe(focused.inputs[0] + 2_000);
+	expect(focused.blurs).toHaveLength(0);
 	await editor.blur();
-	await page.clock.fastForward(500);
-	await expect.poll(() => environment.attempts[0]?.outcome).toBe("committed");
+	await page.clock.runFor(500);
+	await expect.poll(() => environment.attempts[1]?.outcome).toBe("committed");
+	expect(environment.getDocument().rootBoard.items[0]).toMatchObject({ htmlContent: `${BASELINE_NOTE_TEXT}5` });
 	await attachBaseline(testInfo, {
-		scenario: "focused-typing", virtualClock: true, focusedRequests: 0,
+		scenario: "focused-typing", virtualClock: true, focusedRequests: 1,
 		focusedInputSpanMs: focused.inputs[5] - focused.inputs[0],
 		attempts: environment.attempts, probe: await readBaselineProbe(page),
 	});

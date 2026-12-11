@@ -28,6 +28,11 @@ export interface CanvasStateChange {
 	document: CanvasDocumentV1;
 }
 
+export interface CanvasStateMutationMarker {
+	revision: number;
+	updatedAt: string;
+}
+
 interface CreateCanvasStateControllerOptions {
 	selectedItemIds: Set<string>;
 	initialRootBoard?: Board;
@@ -54,6 +59,7 @@ export interface CanvasStateController {
 	createDocumentSnapshot: () => CanvasDocumentV1;
 	applyDocumentSnapshot: (document: CanvasDocumentV1) => void;
 	notifyDocumentMutation: () => void;
+	markDocumentMutation: () => CanvasStateMutationMarker;
 }
 
 export function createCanvasStateController({
@@ -118,17 +124,24 @@ export function createCanvasStateController({
 			metadata: documentMetadata,
 		});
 
+	const markDocumentMutation = (): CanvasStateMutationMarker => {
+		documentMetadata = normalizeCanvasDocumentMetadata({
+			...documentMetadata,
+			updatedAt: new Date().toISOString(),
+		});
+		revision += 1;
+		return { revision, updatedAt: documentMetadata.updatedAt };
+	};
+
 	const emitChange = (
 		reason: CanvasStateChangeReason,
 		options?: { touchUpdatedAt?: boolean },
 	): void => {
 		if (options?.touchUpdatedAt) {
-			documentMetadata = normalizeCanvasDocumentMetadata({
-				...documentMetadata,
-				updatedAt: new Date().toISOString(),
-			});
+			markDocumentMutation();
+		} else {
+			revision += 1;
 		}
-		revision += 1;
 		onDidChange?.({
 			reason,
 			revision,
@@ -206,6 +219,7 @@ export function createCanvasStateController({
 			return true;
 		},
 		createDocumentSnapshot,
+		markDocumentMutation,
 		clearHistory: () => historyController.clear(),
 		applyDocumentSnapshot: (document) => {
 			const normalizedDocument = normalizeCanvasDocument(document);

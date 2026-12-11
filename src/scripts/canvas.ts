@@ -572,17 +572,7 @@ export function initCanvas(): void {
 			tabSyncController?.notifyDocumentSaved();
 			scheduleDeferredRemoteFlushIfIdle();
 		},
-		onSaveError: (error) => {
-			console.error("Failed to save canvas document snapshot.", error);
-			if (permissionsController.canReadDocument()) {
-				statusPillController.show({
-					message: error instanceof CanvasCloudConflictError ? error.message
-						: "Could not save your cloud notes. Pending edits remain in this page; reconnect or try again.",
-					tone: "error",
-					icon: "cross",
-				});
-			}
-		},
+		onSaveError: reportCanvasSaveError,
 	});
 	tabSyncController = createCanvasTabSyncController({
 		getScopeKey: getTabSyncScopeKey,
@@ -877,11 +867,43 @@ export function initCanvas(): void {
 		return true;
 	}
 
-	function notifyDocumentMutation(): void {
+	function reportCanvasSaveError(error: unknown): void {
+		console.error("Failed to save canvas document snapshot.", error);
+		if (permissionsController.canReadDocument()) {
+			statusPillController.show({
+				message: error instanceof CanvasCloudConflictError ? error.message
+					: "Could not save your cloud notes. Pending edits remain in this page; reconnect or try again.",
+				tone: "error",
+				icon: "cross",
+			});
+		}
+	}
+
+	function notifyDocumentInput(): void {
 		if (!canEditCurrentBoard()) {
 			return;
 		}
-		canvasState.notifyDocumentMutation();
+		const scopeKey = getTabSyncScopeKey();
+		autosaveController?.enqueueChange({
+			...canvasState.markDocumentMutation(),
+			capture: () => {
+				if (scopeKey !== getTabSyncScopeKey()) {
+					throw new CanvasCloudAuthError("Canvas input scope changed before snapshot capture.");
+				}
+				const change = {
+					reason: "document-mutation" as const,
+					revision: canvasState.getRevision(),
+					document: canvasState.createDocumentSnapshot(),
+				};
+				if (permissionsController.canEditDocument()) tabSyncController?.publishChange(change);
+				return change;
+			},
+		});
+	}
+
+	function flushDocumentInput(): void {
+		if (!canEditCurrentBoard()) return;
+		void autosaveController?.flush().catch(reportCanvasSaveError);
 	}
 
 	function hasActiveInlineEditor(): boolean {
@@ -3208,7 +3230,8 @@ export function initCanvas(): void {
 		syncEditorTypingBold,
 		clearBrowserSelection,
 		hideTextToolbar,
-		notifyDocumentMutation,
+		notifyDocumentInput,
+		flushDocumentInput,
 	};
 
 	const groupItemRenderDeps: GroupItemRenderDeps = {
@@ -3217,7 +3240,8 @@ export function initCanvas(): void {
 		reflowContainingOrganizer,
 		refreshBoardHeader,
 		exitInlineEditMode,
-		notifyDocumentMutation,
+		notifyDocumentInput,
+		flushDocumentInput,
 		openBoard: (group) => {
 			if (!canReadBoardById(group.board.id)) {
 				return;
@@ -3231,7 +3255,8 @@ export function initCanvas(): void {
 		canEditCurrentBoard,
 		exitInlineEditMode,
 		headerHeight: ORGANIZER_HEADER_HEIGHT,
-		notifyDocumentMutation,
+		notifyDocumentInput,
+		flushDocumentInput,
 	};
 
 	function renderItem(item: CanvasItem, focusInput = false): void {

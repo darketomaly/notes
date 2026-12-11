@@ -31,6 +31,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
   - `zoom-indicator-controls.ts`: zoom percentage HUD updates.
 - `src/scripts/canvas/items/*`
   - Item-specific rendering + editing interaction for note/group/organizer/image.
+  - `inline-input.ts`: shared permission/edit-mode input gating, composition commit handling, and composition-key isolation from global shortcuts.
   - `note-scrollbar.ts`: note-internal custom vertical scrollbar controller (canvas-style thumb/track, drag, visibility, and native-scrollbar suppression support).
 - `src/scripts/canvas/context-menu.ts`
   - Context menu state machine + action visibility.
@@ -52,7 +53,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
   - `contracts.ts`: typed realtime protocol session/event envelope parsers (`notes-realtime.v1`) for cursor/selection/caret/leave presence payload families.
   - `session-client.ts`: authenticated realtime session negotiation client for `GET /v1/notes/realtime/session` (foundation only; no live transport wiring yet).
 - `src/scripts/canvas/autosave.ts`
-  - Debounced autosave coordinator with revision/timestamp race guards; `flush()` drains pending/in-flight saves and retains failures for retry, while `reset()` cancels outgoing work without reviving failed snapshots. Exposes current-scope pending work, exhausted-transient retry and a persistence-success callback for committed-state tab invalidations.
+  - Autosave coordinator with configurable 450 ms debounce/2-second maximum wait, deferred newest-input snapshot capture and revision/timestamp race guards. `flush()` drains pending/in-flight saves and retains captured failures by identity for retry; `reset()` cancels outgoing work and both timers. Exposes current-scope pending work, exhausted-transient retry and a persistence-success callback for committed-state tab invalidations.
 - `src/scripts/canvas/persistence.ts`
   - Persistence adapter contract (`loadDocument`/`saveDocument`) plus the localhost-only development document adapter, isolated in `notes.canvas.document.development` and round-tripped through document parsing/normalization (in-memory development fallback if storage is blocked).
 - `src/scripts/canvas/cloud-persistence.ts`
@@ -70,7 +71,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - `src/scripts/canvas/tab-sync-status.ts`
   - Readable-scope-only status controller for persistent "Tab sync after saving" / "Tab sync unavailable" feedback, styled by `src/styles/canvas/tab-sync-status.css`.
 - `src/scripts/canvas/state.ts`
-  - Canonical canvas state boundary for board-path navigation and per-board camera memory, history transaction plumbing (including explicit history clearing on document-scope changes), and document snapshot/apply hooks, including metadata timestamp updates on local state changes.
+  - Canonical canvas state boundary for board-path navigation and per-board camera memory, history transaction plumbing (including explicit history clearing on document-scope changes), and document snapshot/apply hooks. Input mutation markers advance revision/metadata without cloning or emitting a full snapshot; existing canonical change events retain their snapshot contract.
 - `src/scripts/canvas/url-state.ts`
   - Canvas URL-state controller for board deep-link parsing/sync (`?board=<id>` with hash fallback), title query sync (`?title=<board-or-group-title>`), canonical public share-link shaping (`board` + `title` only), iframe parent message bridging (`notes-canvas-url-sync.v1`), and embed host board/title sync updates.
 - `src/lib/notes-seo.ts`
@@ -80,7 +81,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - `src/scripts/canvas/organizer-layout.ts`
   - Organizer containment, layout, insert positioning, reorder logic.
 - `src/scripts/canvas/text-toolbar.ts`
-  - Rich-text bold toolbar behavior for note editing.
+  - Rich-text bold toolbar behavior for note editing; updates caret-bold intent before emitting the synthetic input notification.
 - `src/scripts/canvas/share-invite-controls.ts`
   - Share header invite-button/popover orchestrator (open/close interactions, submit lifecycle, and routing between invite chips + suggestion controllers).
 - `src/scripts/canvas/share-invite-chips.ts`
@@ -149,7 +150,9 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Forced Home hydration survives an already-running auth refresh; queued refreshes preserve the force-hydrate flag. Browser regressions in `tests/no-access-home.e2e.ts` cover the actual click, host handshake, cloud persistence, and delayed auth refresh rather than only URL helpers.
 - Pressing Enter on an empty note is allowed; intentional blank lines persist after blur, while untouched single-line empty markup is normalized back to empty.
 - Groups and organizers support inline title renaming.
-- Note rich-text edits and group/organizer title renames mark document mutations on blur so autosave persists those content-only changes even without history transactions.
+- Note input, toolbar formatting (including caret-only bold intent), and group/organizer title renames schedule saving while focused, without adding history transactions. Group title and child-board title remain one rename.
+- Provisional IME text stays out of the item model and save snapshots until composition commits. Composing keys retain native browser handling without reaching global shortcuts. Permission-denied or inactive/disabled editors do not enqueue input saves.
+- Blur normalizes final content and flushes pending input immediately; blurring unchanged, acknowledged content does not create another write.
 - Notes/images are resizable.
 - Items are draggable; magnetic center snapping uses absolute drag displacement with separate snap-entry/snap-release distances so slow drags can unsnap naturally, and guides are shown during alignment.
 - Dragging any item onto a group card moves it into that group board.
@@ -234,7 +237,8 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 
 ### Persistence
 
-- Canvas local state is autosaved through the state boundary using a debounced queue, so frequent edits coalesce into fewer writes.
+- Canvas local state is autosaved through the state boundary with a 450 ms debounce and a 2-second maximum pending-batch wait. With a responsive API and no outstanding save, continuous input starts saving within two seconds; this is a scheduling bound, not an acknowledgement deadline.
+- Input marks revision/metadata immediately but captures only the newest document when the batch drains, avoiding a full-tree clone per keystroke. That same captured snapshot is published to healthy BroadcastChannel and saved; newer in-flight edits stay pending. Failed captures remain pending, and failed captured saves retain their immutable document identity for safe reconciliation.
 - Non-editable sessions (for example scoped viewers) suppress autosave + tab-sync publication for local navigation-only changes, preventing unauthorized cloud writes from client state churn.
 - Access starts denied while the session is checked. Production hydration and saves require a verified authenticated session; logged-out users never load or save guest-local notes.
 - On localhost development origins (`localhost`, `127.0.0.1`, `::1`), the client simulates an authenticated development account and uses a separate development document store plus existing share mocks, with no real auth/document API requests. This is the only browser-backed document adapter.
@@ -251,7 +255,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Cloud `403 forbidden` hydration now fails closed as an explicit no-access state (no fallback to local guest/cache snapshots).
 - Cloud save retries retain identical request bytes, UUID `saveId` and `baseVersion` until acknowledged or definitively rejected. The backend atomically stores one latest actor/payload-bound save identity per owner/workspace document; an identical replay at `baseVersion + 1` returns the existing acknowledgement without another write. A subsequent remote write is a genuine conflict, not permission to replay the old snapshot.
 - Cloud `409 version_conflict` explicitly fails and retains unresolved local work. Client timestamps never select a cloud winner or authorize snapshot replay; a server conflict snapshot cannot silently replace pending edits. This is safe legacy snapshot persistence, not cross-user live editing or automatic merge.
-- Unacknowledged work exists only in the open page; refresh/close can still lose it. Input-triggered saving and the persistent bottom-right Saving/Saved indicator remain planned prompts 2A.4 and 2A.5, not implemented behavior.
+- Unacknowledged work exists only in the open page; refresh/close can still lose it. Input-triggered saving is implemented (2A.4); the persistent bottom-right Saving/Saved indicator and dirty-page unload warning remain planned prompt 2A.5.
 - Invalid persisted payloads fail closed (ignored load) while parseable-but-messy payloads are normalized through migration/normalization helpers before apply.
 - Same-origin tabs use BroadcastChannel for immediate snapshot delivery. If it is unavailable or sending fails, other tabs reload committed changes after a successful save through authenticated persistence; this fallback is not immediate unsaved-edit transport.
 - Tab-sync envelopes are scoped by workspace, authenticated user, and owner/self context; deferred snapshots are rechecked against that scope before apply.
@@ -270,7 +274,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Cloud conflict server snapshots use the same remote apply path, deferred while editors or unsaved work exist or access is unreadable. A conflict failure does not advance the writer's known version or publish a successful-save invalidation.
 - Canvas startup now attempts document hydration via the auth-aware persistence adapter and applies loaded documents through `canvasState.applyDocumentSnapshot(...)`.
 - Hydration restores board path, current selection, metadata, and camera transform via the state boundary/camera controls (single canonical apply path).
-- Autosave now subscribes to `createCanvasStateController` change events (`onDidChange`) and writes through a debounced persistence queue.
+- Autosave accepts canonical `onDidChange` snapshots and lightweight `markDocumentMutation()` input markers with a scope-checked capture callback. Both use the same bounded queue; document-apply remains excluded.
 - Autosave race handling keeps only the newest pending change and compares revision first, then `metadata.updatedAt`, so stale queued/in-flight writes do not win over newer snapshots.
 - Successful BroadcastChannel publication never resolves or writes localStorage, including after cloud saves. Constructor/send/storage-getter failures cannot escape into the save queue.
 - Without a working broadcaster, a current-scope persistence success writes one version-2 `document-saved` notice (at most 2,048 UTF-8 bytes) to `notes.canvas.tab-sync-event`. Notices contain identity/scope only, never document text/images; the bound is on the notice, not the legacy document. Failed saves and outgoing-scope completions publish no invalidation. The storage key is bounded to one notice, not a document cache or persistent draft/outbox; old version-1 full-document storage events are ignored.
@@ -310,6 +314,7 @@ Do not leave `AGENTS.md` stale.
 - Phase-2 baseline scenarios live in `tests\save-baseline.e2e.ts` and `tests\performance-baseline.e2e.ts`, with synthetic documents, API faults and browser-only probes split across `tests\fixtures\baseline-*.ts`. After building, run `npm.cmd exec -- playwright test save-baseline.e2e.ts performance-baseline.e2e.ts --workers=1`. Sanitized measurements persist as ignored `test-results\...\notes-baseline.json` files/attachments. Image paint uses Chromium Element Timing, not response completion; routed tests disable HTTP caching, so warm means a previously visited board, not a warm image cache. Save-failure characterizations describe the pre-optimization defects: update their expectations as the corresponding prompts fix behavior, rather than treating those defects as UX contracts. No probes or persistent draft storage are added to the application.
 - `tests\tab-sync.e2e.ts` covers real two-page BroadcastChannel/storage delivery, committed-only fallback with large documents, blocked/full/inaccessible storage, persistent non-spamming degradation, revoked access, and stale reloads after logout. Tab-sync unit coverage is split between `tab-sync.test.ts` (primary/freshness) and `tab-sync-storage.test.ts` (bounded invalidation/reload lifecycle).
 - `cloud-requests.test.ts` and `cloud-save-recovery.test.ts` cover deadlines, eight-attempt exhaustion/cooldowns, immutable lost-response reconciliation, genuine conflicts and scope cancellation. `tests\save-baseline.e2e.ts` exercises queue recovery, overlapping edits, online resume and same-account auth recovery through the actual application with controlled clocks/request barriers.
+- `tests\input-saving.e2e.ts` covers focused note/group/organizer saving at the exact debounce/maximum-wait boundaries, formatting and caret-bold intent, native Chromium IME (including another pending save), blank-line reloads, blur, in-flight input and read-only guards. Autosave unit tests verify coalesced capture counts, immutable retry identity and scope-reset timer cancellation.
 - `tests\share-collaborator-popover.e2e.ts` exercises the actual controller with native browser DOM nodes, covering synchronous/asynchronous completion, synchronous throws, rejected promises and successful retry, without a new DOM-test dependency.
 - The optional phase-1 proof has separate dependencies: `npm.cmd ci --prefix 'tests\collaboration-spike'`, then `npm.cmd test --prefix 'tests\collaboration-spike'`. It starts/stops loopback-only services and a disposable PostgreSQL cluster; never point it at Railway or pass production credentials. See its README for platform requirements and limitations.
 

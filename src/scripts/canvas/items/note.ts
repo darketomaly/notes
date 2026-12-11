@@ -1,5 +1,6 @@
 import { NOTE_WIDTH, type NoteItem } from "../model";
 import { attachNoteVerticalScrollbar } from "./note-scrollbar";
+import { attachInlineInputListener } from "./inline-input";
 
 export interface NoteItemRenderDeps {
 	canEditCurrentBoard: () => boolean;
@@ -14,7 +15,8 @@ export interface NoteItemRenderDeps {
 	syncEditorTypingBold: (typingBold: boolean) => void;
 	clearBrowserSelection: () => void;
 	hideTextToolbar: () => void;
-	notifyDocumentMutation: () => void;
+	notifyDocumentInput: () => void;
+	flushDocumentInput: () => void;
 }
 
 export function createNoteItemElement(
@@ -40,23 +42,22 @@ export function createNoteItemElement(
 	editor.contentEditable = "false";
 	editor.innerHTML = item.htmlContent;
 	const noteScrollbarControls = attachNoteVerticalScrollbar(note, editor);
-	let editStartHtml: string | null = null;
-	editor.addEventListener("input", () => {
-		deps.normalizeRichEditorContent(editor);
-		item.htmlContent = editor.innerHTML;
-		deps.reflowContainingOrganizer(item);
-		deps.renderConnections();
-		deps.refreshConnectionPreview();
-		deps.positionTextToolbar(editor);
-		deps.refreshBoldButtonState();
-		noteScrollbarControls.refresh();
-	});
-
-	editor.addEventListener("focus", () => {
-		if (!note.classList.contains("is-editing")) {
-			return;
-		}
-		editStartHtml = editor.innerHTML;
+	let lastInputTypingBold = item.typingBold;
+	const inputControls = attachInlineInputListener(editor, {
+		canEdit: () => deps.canEditCurrentBoard() && note.classList.contains("is-editing"),
+		onInput: () => {
+			deps.normalizeRichEditorContent(editor);
+			const changed = item.htmlContent !== editor.innerHTML || lastInputTypingBold !== item.typingBold;
+			item.htmlContent = editor.innerHTML;
+			lastInputTypingBold = item.typingBold;
+			deps.reflowContainingOrganizer(item);
+			if (changed) deps.notifyDocumentInput();
+			deps.renderConnections();
+			deps.refreshConnectionPreview();
+			deps.positionTextToolbar(editor);
+			deps.refreshBoldButtonState();
+			noteScrollbarControls.refresh();
+		},
 	});
 
 	note.addEventListener("dblclick", (event) => {
@@ -81,21 +82,23 @@ export function createNoteItemElement(
 		deps.normalizeRichEditorContent(editor);
 		editor.contentEditable = "false";
 		note.classList.remove("is-editing");
-		item.htmlContent = editor.innerHTML;
-		if (editStartHtml !== null && editStartHtml !== item.htmlContent) {
-			deps.notifyDocumentMutation();
+		if (deps.canEditCurrentBoard() &&
+			(item.htmlContent !== editor.innerHTML || lastInputTypingBold !== item.typingBold)) {
+			item.htmlContent = editor.innerHTML;
+			lastInputTypingBold = item.typingBold;
+			deps.notifyDocumentInput();
 		}
-		editStartHtml = null;
 		deps.reflowContainingOrganizer(item);
 		deps.clearBrowserSelection();
 		deps.hideTextToolbar();
 		deps.renderConnections();
 		deps.refreshConnectionPreview();
 		noteScrollbarControls.refresh();
+		deps.flushDocumentInput();
 	});
 
 	editor.addEventListener("keydown", (event) => {
-		if (event.key === "Escape") {
+		if (event.key === "Escape" && !event.isComposing && !inputControls.isComposing()) {
 			editor.blur();
 		}
 	});

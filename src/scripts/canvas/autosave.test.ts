@@ -4,10 +4,13 @@ import { createCanvasAutosaveController } from "./autosave";
 import type { CanvasDocumentPersistenceAdapter } from "./persistence";
 import type { CanvasStateChange } from "./state";
 import { CanvasCloudRetryExhaustedError } from "./cloud-requests";
+import { createCanvasStateController } from "./state";
+import * as documentModule from "./document";
 
 describe("createCanvasAutosaveController", () => {
 	afterEach(() => {
 		vi.useRealTimers();
+		vi.restoreAllMocks();
 	});
 
 	it("debounces state changes and saves only the newest revision", async () => {
@@ -257,6 +260,105 @@ describe("createCanvasAutosaveController", () => {
 		await controller.retryPending();
 		expect(saveDocument).toHaveBeenCalledTimes(3);
 		expect(controller.hasPendingChanges()).toBe(true);
+	});
+
+	it("starts a save within two seconds of continuous changes and resets the next batch deadline", async () => {
+		vi.useFakeTimers();
+		const saveDocument = vi.fn<CanvasDocumentPersistenceAdapter["saveDocument"]>().mockResolvedValue(undefined);
+		const controller = createCanvasAutosaveController({ persistenceAdapter: createPersistenceAdapter({ saveDocument }) });
+		for (let revision = 1; revision <= 10; revision += 1) {
+			controller.enqueueChange(createStateChange(revision, "2026-01-01T00:00:00.000Z"));
+			if (revision < 10) await vi.advanceTimersByTimeAsync(200);
+		}
+		await vi.advanceTimersByTimeAsync(199);
+		expect(saveDocument).not.toHaveBeenCalled();
+		await vi.advanceTimersByTimeAsync(1);
+		expect(saveDocument).toHaveBeenCalledOnce();
+		expect(saveDocument.mock.calls[0][0].rootBoard.title).toBe("10");
+		controller.enqueueChange(createStateChange(11, "2026-01-01T00:00:01.000Z"));
+		await vi.advanceTimersByTimeAsync(449);
+		expect(saveDocument).toHaveBeenCalledOnce();
+		await vi.advanceTimersByTimeAsync(1);
+		expect(saveDocument).toHaveBeenCalledTimes(2);
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it("marks inputs immediately but captures only one full document for a continuous batch", async () => {
+		vi.useFakeTimers();
+		const capture = vi.spyOn(documentModule, "createCanvasDocumentSnapshot");
+		const onDidChange = vi.fn();
+		const state = createCanvasStateController({ selectedItemIds: new Set(), onDidChange });
+		capture.mockClear();
+		const saveDocument = vi.fn<CanvasDocumentPersistenceAdapter["saveDocument"]>().mockResolvedValue(undefined);
+		const controller = createCanvasAutosaveController({ persistenceAdapter: createPersistenceAdapter({ saveDocument }) });
+		for (let revision = 1; revision <= 10; revision += 1) {
+			state.currentBoard().title = String(revision);
+			controller.enqueueChange({
+				...state.markDocumentMutation(),
+				capture: () => ({
+					reason: "document-mutation", revision: state.getRevision(), document: state.createDocumentSnapshot(),
+				}),
+			});
+			if (revision < 10) await vi.advanceTimersByTimeAsync(200);
+		}
+		expect(controller.hasPendingChanges()).toBe(true);
+		expect(capture).not.toHaveBeenCalled();
+		expect(onDidChange).not.toHaveBeenCalled();
+		await vi.advanceTimersByTimeAsync(200);
+		expect(capture).toHaveBeenCalledOnce();
+		expect(saveDocument.mock.calls[0][0].rootBoard.title).toBe("10");
+		expect(controller.hasPendingChanges()).toBe(false);
+	});
+
+	it("captures only the newest queued input after an in-flight save completes", async () => {
+		vi.useFakeTimers();
+		const firstSave = Promise.withResolvers<void>();
+		const saveDocument = vi.fn<CanvasDocumentPersistenceAdapter["saveDocument"]>()
+			.mockReturnValueOnce(firstSave.promise).mockResolvedValue(undefined);
+		const controller = createCanvasAutosaveController({ persistenceAdapter: createPersistenceAdapter({ saveDocument }) });
+		controller.enqueueChange(createStateChange(1, "2026-01-01T00:00:00.000Z"));
+		const active = controller.flush();
+		await vi.advanceTimersByTimeAsync(0);
+		const superseded = vi.fn(() => createStateChange(2, "2026-01-01T00:00:01.000Z"));
+		const latest = vi.fn(() => createStateChange(3, "2026-01-01T00:00:02.000Z"));
+		controller.enqueueChange({ revision: 2, updatedAt: "2026-01-01T00:00:01.000Z", capture: superseded });
+		controller.enqueueChange({ revision: 3, updatedAt: "2026-01-01T00:00:02.000Z", capture: latest });
+		expect(latest).not.toHaveBeenCalled();
+		firstSave.resolve();
+		await active;
+		expect(superseded).not.toHaveBeenCalled();
+		expect(latest).toHaveBeenCalledOnce();
+		expect(saveDocument.mock.calls.map(([document]) => document.rootBoard.title)).toEqual(["1", "3"]);
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it("retains the captured immutable input snapshot after a failed save", async () => {
+		const failure = new Error("Synthetic failed save.");
+		const saveDocument = vi.fn<CanvasDocumentPersistenceAdapter["saveDocument"]>()
+			.mockRejectedValueOnce(failure).mockResolvedValue(undefined);
+		const controller = createCanvasAutosaveController({ persistenceAdapter: createPersistenceAdapter({ saveDocument }) });
+		const change = createStateChange(1, "2026-01-01T00:00:00.000Z");
+		const capture = vi.fn(() => change);
+		controller.enqueueChange({ revision: 1, updatedAt: change.document.metadata.updatedAt, capture });
+		await expect(controller.flush()).rejects.toBe(failure);
+		await controller.flush();
+		expect(capture).toHaveBeenCalledOnce();
+		expect(saveDocument.mock.calls[0][0]).toBe(change.document);
+		expect(saveDocument.mock.calls[1][0]).toBe(change.document);
+	});
+
+	it("discards deferred input and both timers on a scope reset", async () => {
+		vi.useFakeTimers();
+		const capture = vi.fn(() => createStateChange(1, "2026-01-01T00:00:00.000Z"));
+		const saveDocument = vi.fn(async () => {});
+		const controller = createCanvasAutosaveController({ persistenceAdapter: createPersistenceAdapter({ saveDocument }) });
+		controller.enqueueChange({ revision: 1, updatedAt: "2026-01-01T00:00:00.000Z", capture });
+		controller.reset();
+		await vi.advanceTimersByTimeAsync(10_000);
+		expect(capture).not.toHaveBeenCalled();
+		expect(saveDocument).not.toHaveBeenCalled();
+		expect(controller.hasPendingChanges()).toBe(false);
+		expect(vi.getTimerCount()).toBe(0);
 	});
 });
 

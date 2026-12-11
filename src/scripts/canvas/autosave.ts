@@ -1,19 +1,24 @@
 import type { CanvasDocumentV1 } from "./document";
 import type { CanvasDocumentPersistenceAdapter } from "./persistence";
-import type { CanvasStateChange } from "./state";
+import type { CanvasStateChange, CanvasStateMutationMarker } from "./state";
 import { CanvasCloudRetryExhaustedError } from "./cloud-requests";
 
 export interface CanvasAutosaveController {
-	enqueueChange: (change: CanvasStateChange) => void;
+	enqueueChange: (change: CanvasStateChange | CanvasAutosaveDeferredChange) => void;
 	flush: () => Promise<void>;
 	reset: () => void;
 	hasPendingChanges: () => boolean;
 	retryPending: () => Promise<void>;
 }
 
+export interface CanvasAutosaveDeferredChange extends CanvasStateMutationMarker {
+	capture: () => CanvasStateChange;
+}
+
 export interface CreateCanvasAutosaveControllerOptions {
 	persistenceAdapter: CanvasDocumentPersistenceAdapter;
 	debounceMs?: number;
+	maxWaitMs?: number;
 	onSaveError?: (error: unknown) => void;
 	onSaveSuccess?: () => void;
 }
@@ -24,16 +29,19 @@ interface SaveMarker {
 }
 
 const DEFAULT_CANVAS_AUTOSAVE_DEBOUNCE_MS = 450;
+const DEFAULT_CANVAS_AUTOSAVE_MAX_WAIT_MS = 2_000;
 
 export function createCanvasAutosaveController({
 	persistenceAdapter,
 	debounceMs = DEFAULT_CANVAS_AUTOSAVE_DEBOUNCE_MS,
+	maxWaitMs = DEFAULT_CANVAS_AUTOSAVE_MAX_WAIT_MS,
 	onSaveError,
 	onSaveSuccess,
 }: CreateCanvasAutosaveControllerOptions): CanvasAutosaveController {
-	let queuedChange: CanvasStateChange | null = null;
+	let queuedChange: CanvasStateChange | CanvasAutosaveDeferredChange | null = null;
 	let queuedMarker: SaveMarker | null = null;
 	let debounceHandle: ReturnType<typeof setTimeout> | null = null;
+	let maxWaitHandle: ReturnType<typeof setTimeout> | null = null;
 	let activeSave: Promise<void> | null = null;
 	let lastSavedMarker: SaveMarker | null = null;
 	let scopeRevision = 0;
@@ -41,8 +49,24 @@ export function createCanvasAutosaveController({
 	let scopeController = new AbortController();
 	let retryExhausted = false;
 
-	const enqueueChange = (change: CanvasStateChange): void => {
-		const changeMarker = createSaveMarker(change.revision, change.document);
+	const clearTimers = (): void => {
+		if (debounceHandle !== null) clearTimeout(debounceHandle);
+		if (maxWaitHandle !== null) clearTimeout(maxWaitHandle);
+		debounceHandle = null;
+		maxWaitHandle = null;
+	};
+
+	const scheduleFlush = (): void => {
+		void flush().catch((error: unknown) => {
+			onSaveError?.(error);
+		});
+	};
+
+	const enqueueChange = (change: CanvasStateChange | CanvasAutosaveDeferredChange): void => {
+		const changeMarker = {
+			revision: change.revision,
+			updatedAt: "document" in change ? change.document.metadata.updatedAt : change.updatedAt,
+		};
 		if (!queuedMarker || compareSaveMarkers(changeMarker, queuedMarker) > 0) {
 			queuedChange = change;
 			queuedMarker = changeMarker;
@@ -52,28 +76,27 @@ export function createCanvasAutosaveController({
 			clearTimeout(debounceHandle);
 		}
 
-		debounceHandle = setTimeout(() => {
-			debounceHandle = null;
-			void flush().catch((error: unknown) => {
-				onSaveError?.(error);
-			});
-		}, debounceMs);
+		debounceHandle = setTimeout(scheduleFlush, debounceMs);
+		maxWaitHandle ??= setTimeout(scheduleFlush, maxWaitMs);
 	};
 
 	const persistQueuedChanges = async (): Promise<void> => {
 		while (queuedChange && queuedMarker) {
-			const changeToSave = queuedChange;
-			const markerToSave = queuedMarker;
+			const pendingChange = queuedChange;
+			let changeToSave: CanvasStateChange | null = null;
+			let markerToSave = queuedMarker;
 			const saveScopeRevision = scopeRevision;
 			queuedChange = null;
 			queuedMarker = null;
-
-			if (lastSavedMarker && compareSaveMarkers(markerToSave, lastSavedMarker) <= 0) {
-				continue;
-			}
+			clearTimers();
 
 			savingScopeRevision = saveScopeRevision;
 			try {
+				changeToSave = "capture" in pendingChange ? pendingChange.capture() : pendingChange;
+				markerToSave = createSaveMarker(changeToSave.revision, changeToSave.document);
+				if (lastSavedMarker && compareSaveMarkers(markerToSave, lastSavedMarker) <= 0) {
+					continue;
+				}
 				await persistenceAdapter.saveDocument(changeToSave.document, scopeController.signal);
 			} catch (error) {
 				if (saveScopeRevision !== scopeRevision) {
@@ -82,7 +105,7 @@ export function createCanvasAutosaveController({
 				}
 				retryExhausted = error instanceof CanvasCloudRetryExhaustedError;
 				if (!queuedMarker || compareSaveMarkers(markerToSave, queuedMarker) > 0) {
-					queuedChange = changeToSave;
+					queuedChange = changeToSave ?? pendingChange;
 					queuedMarker = markerToSave;
 				}
 				throw error;
@@ -98,10 +121,7 @@ export function createCanvasAutosaveController({
 	};
 
 	const flush = (): Promise<void> => {
-		if (debounceHandle !== null) {
-			clearTimeout(debounceHandle);
-			debounceHandle = null;
-		}
+		clearTimers();
 		if (!activeSave) {
 			activeSave = Promise.resolve().then(persistQueuedChanges).finally(() => {
 				activeSave = null;
@@ -119,10 +139,7 @@ export function createCanvasAutosaveController({
 		queuedChange = null;
 		queuedMarker = null;
 		lastSavedMarker = null;
-		if (debounceHandle !== null) {
-			clearTimeout(debounceHandle);
-			debounceHandle = null;
-		}
+		clearTimers();
 	};
 
 	return {

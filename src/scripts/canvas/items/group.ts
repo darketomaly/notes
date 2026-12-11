@@ -1,4 +1,5 @@
 import { GROUP_WIDTH, type GroupItem } from "../model";
+import { attachInlineInputListener } from "./inline-input";
 
 export interface GroupItemRenderDeps {
 	canEditCurrentBoard: () => boolean;
@@ -11,7 +12,8 @@ export interface GroupItemRenderDeps {
 	refreshBoardHeader: () => void;
 	exitInlineEditMode: (container: HTMLElement, input: HTMLInputElement) => void;
 	openBoard: (group: GroupItem) => void;
-	notifyDocumentMutation: () => void;
+	notifyDocumentInput: () => void;
+	flushDocumentInput: () => void;
 }
 
 export function createGroupItemElement(
@@ -34,39 +36,38 @@ export function createGroupItemElement(
 	input.value = item.title;
 	input.disabled = true;
 	input.setAttribute("aria-label", `Group title ${item.title}`);
-	let editStartTitle: string | null = null;
-	input.addEventListener("focus", () => {
-		if (!groupItem.classList.contains("is-editing")) {
-			return;
-		}
-		editStartTitle = item.title;
-	});
-	input.addEventListener("input", () => {
-		item.title = input.value || "Untitled group";
-		item.board.title = item.title;
-		deps.growGroupWidthToFitTitle(groupItem, input, item);
-		deps.reflowContainingOrganizer(item);
-		deps.refreshBoardHeader();
+	const inputControls = attachInlineInputListener(input, {
+		canEdit: () => deps.canEditCurrentBoard() && groupItem.classList.contains("is-editing") && !input.disabled,
+		onInput: () => {
+			const title = input.value || "Untitled group";
+			const changed = item.title !== title || item.board.title !== title;
+			item.title = title;
+			item.board.title = title;
+			deps.growGroupWidthToFitTitle(groupItem, input, item);
+			deps.reflowContainingOrganizer(item);
+			if (changed) deps.notifyDocumentInput();
+			deps.refreshBoardHeader();
+		},
 	});
 
 	input.addEventListener("blur", () => {
 		if (!input.value.trim()) {
 			input.value = "Untitled group";
 		}
-		item.title = input.value;
-		item.board.title = item.title;
-		if (editStartTitle !== null && editStartTitle !== item.title) {
-			deps.notifyDocumentMutation();
+		if (deps.canEditCurrentBoard() && (item.title !== input.value || item.board.title !== input.value)) {
+			item.title = input.value;
+			item.board.title = item.title;
+			deps.notifyDocumentInput();
 		}
-		editStartTitle = null;
 		deps.growGroupWidthToFitTitle(groupItem, input, item);
 		deps.reflowContainingOrganizer(item);
 		deps.exitInlineEditMode(groupItem, input);
 		deps.refreshBoardHeader();
+		deps.flushDocumentInput();
 	});
 
 	input.addEventListener("keydown", (event) => {
-		if (event.key === "Enter" || event.key === "Escape") {
+		if ((event.key === "Enter" || event.key === "Escape") && !event.isComposing && !inputControls.isComposing()) {
 			input.blur();
 		}
 	});

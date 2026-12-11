@@ -1,10 +1,12 @@
 import { type OrganizerItem } from "../model";
+import { attachInlineInputListener } from "./inline-input";
 
 export interface OrganizerItemRenderDeps {
 	canEditCurrentBoard: () => boolean;
 	exitInlineEditMode: (container: HTMLElement, input: HTMLInputElement) => void;
 	headerHeight: number;
-	notifyDocumentMutation: () => void;
+	notifyDocumentInput: () => void;
+	flushDocumentInput: () => void;
 }
 
 export function createOrganizerItemElement(
@@ -25,29 +27,28 @@ export function createOrganizerItemElement(
 	titleInput.value = item.title;
 	titleInput.disabled = true;
 	titleInput.setAttribute("aria-label", `Organizer title ${item.title}`);
-	let editStartTitle: string | null = null;
-	titleInput.addEventListener("focus", () => {
-		if (!organizerItem.classList.contains("is-editing")) {
-			return;
-		}
-		editStartTitle = item.title;
-	});
-	titleInput.addEventListener("input", () => {
-		item.title = titleInput.value || "Untitled organizer";
+	const inputControls = attachInlineInputListener(titleInput, {
+		canEdit: () => deps.canEditCurrentBoard() && organizerItem.classList.contains("is-editing") && !titleInput.disabled,
+		onInput: () => {
+			const title = titleInput.value || "Untitled organizer";
+			if (item.title === title) return;
+			item.title = title;
+			deps.notifyDocumentInput();
+		},
 	});
 	titleInput.addEventListener("blur", () => {
 		if (!titleInput.value.trim()) {
 			titleInput.value = "Untitled organizer";
 		}
-		item.title = titleInput.value;
-		if (editStartTitle !== null && editStartTitle !== item.title) {
-			deps.notifyDocumentMutation();
+		if (deps.canEditCurrentBoard() && item.title !== titleInput.value) {
+			item.title = titleInput.value;
+			deps.notifyDocumentInput();
 		}
-		editStartTitle = null;
 		deps.exitInlineEditMode(organizerItem, titleInput);
+		deps.flushDocumentInput();
 	});
 	titleInput.addEventListener("keydown", (event) => {
-		if (event.key === "Enter" || event.key === "Escape") {
+		if ((event.key === "Enter" || event.key === "Escape") && !event.isComposing && !inputControls.isComposing()) {
 			titleInput.blur();
 		}
 	});

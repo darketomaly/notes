@@ -226,10 +226,10 @@ export function createTextToolbarController({
 		activeRichEditor.focus();
 		const hasSelectedText = hasTextSelectionInEditor(activeRichEditor);
 		document.execCommand("bold");
-		activeRichEditor.dispatchEvent(new Event("input", { bubbles: true }));
 		if (!hasSelectedText) {
 			activeRichNote.typingBold = Boolean(document.queryCommandState("bold"));
 		}
+		activeRichEditor.dispatchEvent(new Event("input", { bubbles: true }));
 		refreshBoldButtonState();
 	};
 

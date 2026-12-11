@@ -106,9 +106,8 @@ import { createShareInviteControls } from "./canvas/share-invite-controls";
 import { createCanvasStatusPillController } from "./canvas/status-pill";
 import { createNotesUserSuggestionsClient } from "./canvas/sharing/user-suggestions-client";
 import {
-	buildGitHubAvatarUrl,
+	mapEffectiveCollaborator,
 	createShareCollaboratorsController,
-	type ShareCollaboratorProfile,
 } from "./canvas/share-collaborators";
 import { createShareCollaboratorPopoverControls } from "./canvas/share-collaborator-popover-controls";
 import {
@@ -126,7 +125,6 @@ import {
 	NotesShareGrantsRequestError,
 	createNotesShareGrantsClient,
 } from "./canvas/sharing/share-grants-client";
-import type { NotesShareGrant } from "./canvas/sharing/contracts";
 import {
 	NotesBoardLinkResolverRequestError,
 	createNotesBoardLinkResolverClient,
@@ -193,8 +191,11 @@ interface DomRefs {
 	shareInviteCancelAction: HTMLButtonElement;
 	shareCollaboratorPopover: HTMLElement;
 	shareCollaboratorProfileAvatar: HTMLImageElement;
+	shareCollaboratorProfileFallback: HTMLElement;
 	shareCollaboratorUsername: HTMLElement;
-	shareCollaboratorRemoveAction: HTMLButtonElement;
+	shareCollaboratorRole: HTMLElement;
+	shareCollaboratorSources: HTMLElement;
+	shareCollaboratorFeedback: HTMLElement;
 	connectionsCameraLayer: SVGGElement;
 	connectionsPermanent: SVGGElement;
 	connectionPreview: SVGLineElement;
@@ -267,8 +268,11 @@ export function initCanvas(): void {
 	const shareInviteCancelAction = document.getElementById("share-invite-cancel-action");
 	const shareCollaboratorPopover = document.getElementById("share-collaborator-popover");
 	const shareCollaboratorProfileAvatar = document.getElementById("share-collaborator-profile-avatar");
+	const shareCollaboratorProfileFallback = document.getElementById("share-collaborator-profile-fallback");
 	const shareCollaboratorUsername = document.getElementById("share-collaborator-username");
-	const shareCollaboratorRemoveAction = document.getElementById("share-collaborator-remove-action");
+	const shareCollaboratorRole = document.getElementById("share-collaborator-role");
+	const shareCollaboratorSources = document.getElementById("share-collaborator-access-sources");
+	const shareCollaboratorFeedback = document.getElementById("share-collaborator-feedback");
 	const connectionsCameraLayer = document.getElementById("connections-camera-layer");
 	const connectionsPermanent = document.getElementById("connections-permanent");
 	const connectionPreview = document.getElementById("connection-preview");
@@ -323,8 +327,11 @@ export function initCanvas(): void {
 		!(shareInviteCancelAction instanceof HTMLButtonElement) ||
 		!(shareCollaboratorPopover instanceof HTMLElement) ||
 		!(shareCollaboratorProfileAvatar instanceof HTMLImageElement) ||
+		!(shareCollaboratorProfileFallback instanceof HTMLElement) ||
 		!(shareCollaboratorUsername instanceof HTMLElement) ||
-		!(shareCollaboratorRemoveAction instanceof HTMLButtonElement) ||
+		!(shareCollaboratorRole instanceof HTMLElement) ||
+		!(shareCollaboratorSources instanceof HTMLElement) ||
+		!(shareCollaboratorFeedback instanceof HTMLElement) ||
 		!(connectionsCameraLayer instanceof SVGGElement) ||
 		!(connectionsPermanent instanceof SVGGElement) ||
 		!(connectionPreview instanceof SVGLineElement) ||
@@ -387,8 +394,11 @@ export function initCanvas(): void {
 		shareInviteCancelAction,
 		shareCollaboratorPopover,
 		shareCollaboratorProfileAvatar,
+		shareCollaboratorProfileFallback,
 		shareCollaboratorUsername,
-		shareCollaboratorRemoveAction,
+		shareCollaboratorRole,
+		shareCollaboratorSources,
+		shareCollaboratorFeedback,
 		connectionsCameraLayer,
 		connectionsPermanent,
 		connectionPreview,
@@ -558,6 +568,9 @@ export function initCanvas(): void {
 			if (returnToOwnHomeAfterHydration) {
 				return;
 			}
+			if (shareCollaboratorsDataController.observeHierarchy(
+				change.document.rootBoard, change.reason === "document-apply" ? undefined : change.revision,
+			)) scheduleShareCollaboratorsRefresh();
 			if (!isApplyingBoardIdFromUrl) {
 				syncCurrentBoardIdToUrl();
 			}
@@ -631,6 +644,7 @@ export function initCanvas(): void {
 		onSaveSuccess: () => {
 			tabSyncController?.notifyDocumentSaved();
 			scheduleDeferredRemoteFlushIfIdle();
+			syncShareHierarchyAfterSave();
 		},
 		onSaveError: reportCanvasSaveError,
 		onStateChange: (state) => saveStatusController.setState(state),
@@ -695,7 +709,10 @@ export function initCanvas(): void {
 		noAccessHomeAction: dom.noAccessHomeAction,
 	});
 	const userSuggestionsClient = createNotesUserSuggestionsClient();
-	const shareGrantsClient = createNotesShareGrantsClient();
+	const shareGrantsClient = createNotesShareGrantsClient({
+		resolveLocalBoardPath: (boardId) => resolveBoardPathById(canvasState.getBoardStack()[0], boardId)
+			?.map((board) => ({ boardId: board.id, boardTitle: board.title })) ?? null,
+	});
 	const boardLinkResolverClient = createNotesBoardLinkResolverClient();
 	let shareCollaboratorPopoverControls: ReturnType<
 		typeof createShareCollaboratorPopoverControls
@@ -710,9 +727,11 @@ export function initCanvas(): void {
 	});
 	const shareCollaboratorsDataController = createShareCollaboratorsDataController({
 		getScope: getCurrentShareCollaboratorsScope,
-		listGrants: (request, options) => shareGrantsClient.listGrants(request, options),
+		listCollaborators: (request, options) => shareGrantsClient.listCollaborators(request, options),
+		getRootBoard: () => canvasState.getBoardStack()[0],
 		onCollaborators: (grants) => {
-			shareCollaboratorsController.setCollaborators(grants.map(mapShareGrantToCollaborator));
+			shareCollaboratorPopoverControls?.close();
+			shareCollaboratorsController.setCollaborators(grants.map(mapEffectiveCollaborator));
 		},
 		onScopeChange: () => {
 			shareCollaboratorPopoverControls?.close();
@@ -798,8 +817,11 @@ export function initCanvas(): void {
 				if (!shareCollaboratorsDataController.isCurrentScope(scope)) break;
 			}
 
-			shareCollaboratorsDataController.invalidate(scope);
-			if (!shareCollaboratorsDataController.isCurrentScope(scope)) return;
+			const activeInvalidated = shareCollaboratorsDataController.invalidateAffected(scope, scopeRootBoardId);
+			if (!shareCollaboratorsDataController.isCurrentScope(scope)) {
+				if (activeInvalidated) scheduleShareCollaboratorsRefresh({ force: true, suppressErrorStatus: true });
+				return;
+			}
 			await refreshShareCollaboratorsForCurrentBoard({
 				force: true,
 				suppressErrorStatus: true,
@@ -844,10 +866,13 @@ export function initCanvas(): void {
 		shareToolbar: dom.shareToolbar,
 		popover: dom.shareCollaboratorPopover,
 		profileAvatar: dom.shareCollaboratorProfileAvatar,
+		profileAvatarFallback: dom.shareCollaboratorProfileFallback,
 		profileUsername: dom.shareCollaboratorUsername,
-		removeAccessAction: dom.shareCollaboratorRemoveAction,
+		accessSummary: dom.shareCollaboratorRole,
+		accessSources: dom.shareCollaboratorSources,
+		feedback: dom.shareCollaboratorFeedback,
 		canRemoveAccess: () => canManageSharingForCurrentBoard(),
-		onRemoveAccess: async (collaborator) => {
+		onRemoveAccess: async (collaborator, grant) => {
 			const scope = getCurrentShareCollaboratorsScope();
 			if (!scope || !canManageSharingForCurrentBoard()) {
 				const message = "You do not have permission to manage sharing for this board.";
@@ -859,7 +884,7 @@ export function initCanvas(): void {
 				throw new Error(message);
 			}
 
-			if (!collaborator.grantId) {
+			if (!grant.canManage || !grant.grantId || !grant.grantingScope) {
 				const message = "Could not remove access because grant metadata is missing.";
 				statusPillController.show({
 					message,
@@ -881,31 +906,35 @@ export function initCanvas(): void {
 			try {
 				await shareGrantsClient.revokeGrant({
 					workspaceId,
-					grantId: collaborator.grantId,
+					grantId: grant.grantId,
 					ownerUserId,
 				});
-				shareCollaboratorsDataController.invalidate(scope);
+				const activeInvalidated = shareCollaboratorsDataController.invalidateAffected(scope, grant.grantingScope.boardId);
+				if (!shareCollaboratorsDataController.isCurrentScope(scope)) {
+					if (activeInvalidated) scheduleShareCollaboratorsRefresh({ force: true, suppressErrorStatus: true });
+					return;
+				}
+				await refreshShareCollaboratorsForCurrentBoard({ force: true, suppressErrorStatus: true });
 				if (!shareCollaboratorsDataController.isCurrentScope(scope)) return;
 				if (sharingMutationFeedbackScope === scope) sharingMutationFeedbackScope = null;
 				dom.canvas.dispatchEvent(
 					new CustomEvent("canvas-share-collaborator-remove-access", {
 						detail: {
-							grantId: collaborator.grantId,
-							login: collaborator.login,
+							grantId: grant.grantId,
+							login: collaborator.principalLogin,
+							grantingBoardId: grant.grantingScope.boardId,
 							workspaceId,
 							ownerUserId,
 						},
 					}),
 				);
-				shareCollaboratorsController.removeCollaboratorByGrantId(collaborator.grantId);
+				const latest = shareCollaboratorsDataController.getCollaborators(scope);
+				const remaining = latest?.some((candidate) => candidate.principalUserId === collaborator.principalUserId);
 				statusPillController.show({
-					message: "Access removed.",
-					tone: "success",
-					icon: "check",
-				});
-				void refreshShareCollaboratorsForCurrentBoard({
-					force: true,
-					suppressErrorStatus: true,
+					message: latest === undefined ? "Grant removed, but remaining access could not be checked. Reopen this board to retry."
+						: remaining ? "Grant removed. Other access remains." : "Grant removed.",
+					tone: latest === undefined ? "error" : "success",
+					icon: latest === undefined ? "cross" : "check",
 				});
 			} catch (error) {
 				if (sharingMutationFeedbackScope === scope) sharingMutationFeedbackScope = null;
@@ -990,6 +1019,9 @@ export function initCanvas(): void {
 					revision: canvasState.getRevision(),
 					document: canvasState.createDocumentSnapshot(),
 				};
+				if (shareCollaboratorsDataController.observeHierarchy(change.document.rootBoard, change.revision)) {
+					scheduleShareCollaboratorsRefresh();
+				}
 				if (permissionsController.canEditDocument()) tabSyncController?.publishChange(change);
 				return change;
 			},
@@ -1394,16 +1426,6 @@ export function initCanvas(): void {
 		};
 	}
 
-	function mapShareGrantToCollaborator(grant: NotesShareGrant): ShareCollaboratorProfile {
-		const login = grant.principalLogin;
-		return {
-			grantId: grant.grantId,
-			login,
-			avatarUrl: grant.principalAvatarUrl ?? buildGitHubAvatarUrl(login),
-			profileUrl: `https://github.com/${encodeURIComponent(login)}`,
-		};
-	}
-
 	function getShareGrantErrorMessage(error: unknown, fallbackMessage: string): string {
 		if (error instanceof NotesShareGrantsAuthError) {
 			return "You must be signed in to manage sharing.";
@@ -1433,6 +1455,16 @@ export function initCanvas(): void {
 		options?: ShareCollaboratorsRefreshOptions,
 	): Promise<void> {
 		return shareCollaboratorsDataController.refresh(options);
+	}
+
+	function syncShareHierarchyAfterSave(): void {
+		const state = autosaveController?.getState();
+		if (!state) return;
+		const changed = shareCollaboratorsDataController.observeHierarchy(
+			canvasState.getBoardStack()[0], state.dirty ? canvasState.getRevision() : undefined,
+		);
+		const released = shareCollaboratorsDataController.acknowledgeHierarchy(state.acknowledgedRevision ?? -1);
+		if (changed || released) scheduleShareCollaboratorsRefresh({ force: true, suppressErrorStatus: true });
 	}
 
 	function syncCurrentBoardIdToUrl(): void {

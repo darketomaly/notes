@@ -1,12 +1,10 @@
-import { normalizeGitHubLogin } from "./share-invite-chips";
+import type { NotesEffectiveCollaborator } from "./sharing/effective-collaborators-contracts";
 
 const DEFAULT_MAX_VISIBLE_COLLABORATORS = 5;
 
-export interface ShareCollaboratorProfile {
-	grantId: string | null;
-	login: string;
-	avatarUrl: string;
-	profileUrl: string;
+export interface ShareCollaboratorProfile extends NotesEffectiveCollaborator {
+	displayName: string;
+	avatarUrl: string | null;
 }
 
 interface CreateShareCollaboratorsControllerOptions {
@@ -16,11 +14,7 @@ interface CreateShareCollaboratorsControllerOptions {
 }
 
 interface ShareCollaboratorsController {
-	addInvitees: (invitees: string[]) => void;
-	setInvitees: (invitees: string[]) => void;
 	setCollaborators: (collaborators: ShareCollaboratorProfile[]) => void;
-	removeCollaborator: (login: string) => void;
-	removeCollaboratorByGrantId: (grantId: string) => void;
 	clear: () => void;
 }
 
@@ -28,20 +22,13 @@ export function buildGitHubAvatarUrl(login: string): string {
 	return `https://github.com/${encodeURIComponent(login)}.png?size=64`;
 }
 
-export function dedupeCollaboratorLogins(logins: string[]): string[] {
-	const uniqueLogins = new Map<string, string>();
-	for (const login of logins) {
-		const normalizedLogin = normalizeGitHubLogin(login);
-		if (!normalizedLogin) {
-			continue;
-		}
-		const key = normalizedLogin.toLowerCase();
-		if (!uniqueLogins.has(key)) {
-			uniqueLogins.set(key, normalizedLogin);
-		}
-	}
-
-	return Array.from(uniqueLogins.values());
+export function mapEffectiveCollaborator(collaborator: NotesEffectiveCollaborator): ShareCollaboratorProfile {
+	return {
+		...collaborator,
+		displayName: collaborator.principalLogin ?? `GitHub user ${collaborator.principalUserId}`,
+		avatarUrl: collaborator.principalAvatarUrl ??
+			(collaborator.principalLogin ? buildGitHubAvatarUrl(collaborator.principalLogin) : null),
+	};
 }
 
 export function createShareCollaboratorsController({
@@ -62,7 +49,7 @@ export function createShareCollaboratorsController({
 
 		const list = document.createElement("ul");
 		list.className = "share-collaborators-list";
-		list.setAttribute("aria-label", "Invited collaborators");
+		list.setAttribute("aria-label", "Collaborators");
 
 		const visibleCollaborators = collaborators.slice(0, maxVisible);
 		for (const collaborator of visibleCollaborators) {
@@ -72,22 +59,28 @@ export function createShareCollaboratorsController({
 			const avatarTrigger = document.createElement("button");
 			avatarTrigger.className = "share-collaborators-avatar-trigger";
 			avatarTrigger.type = "button";
-			avatarTrigger.dataset.login = collaborator.login;
-			avatarTrigger.setAttribute("aria-label", collaborator.login);
+			avatarTrigger.dataset.principalId = String(collaborator.principalUserId);
+			avatarTrigger.setAttribute("aria-label", collaborator.displayName);
 			avatarTrigger.setAttribute("aria-haspopup", "dialog");
 
-			const avatar = document.createElement("img");
+			const avatar = collaborator.avatarUrl ? document.createElement("img") : document.createElement("span");
 			avatar.className = "share-collaborators-avatar";
-			avatar.alt = "";
-			avatar.decoding = "async";
-			avatar.loading = "eager";
-			avatar.referrerPolicy = "no-referrer";
-			avatar.src = collaborator.avatarUrl;
+			if (avatar instanceof HTMLImageElement && collaborator.avatarUrl) {
+				avatar.alt = "";
+				avatar.decoding = "async";
+				avatar.loading = "eager";
+				avatar.referrerPolicy = "no-referrer";
+				avatar.src = collaborator.avatarUrl;
+			} else {
+				avatar.classList.add("is-placeholder");
+				avatar.textContent = "?";
+				avatar.setAttribute("aria-hidden", "true");
+			}
 			avatarTrigger.appendChild(avatar);
 
 			const tooltip = document.createElement("span");
 			tooltip.className = "share-collaborators-tooltip";
-			tooltip.textContent = collaborator.login;
+			tooltip.textContent = collaborator.displayName;
 			avatarTrigger.appendChild(tooltip);
 
 			item.appendChild(avatarTrigger);
@@ -103,7 +96,7 @@ export function createShareCollaboratorsController({
 			const overflowLabel = document.createElement("span");
 			overflowLabel.className = "share-collaborators-overflow";
 			overflowLabel.textContent = `+${hiddenCount}`;
-			overflowLabel.title = `${hiddenCount} more invited collaborator${hiddenCount === 1 ? "" : "s"}`;
+			overflowLabel.title = `${hiddenCount} more collaborator${hiddenCount === 1 ? "" : "s"}`;
 			overflowItem.appendChild(overflowLabel);
 
 			list.appendChild(overflowItem);
@@ -112,39 +105,10 @@ export function createShareCollaboratorsController({
 		container.appendChild(list);
 	};
 
-	const assignInvitees = (invitees: string[]): void => {
-		const inviteeCollaborators = dedupeCollaboratorLogins(invitees).map(
-			(login): ShareCollaboratorProfile => ({
-				grantId: null,
-				login,
-				avatarUrl: buildGitHubAvatarUrl(login),
-				profileUrl: `https://github.com/${encodeURIComponent(login)}`,
-			}),
-		);
-		assignCollaborators(inviteeCollaborators);
-	};
-
 	const assignCollaborators = (nextCollaborators: ShareCollaboratorProfile[]): void => {
-		const deduped = new Map<string, ShareCollaboratorProfile>();
+		const deduped = new Map<number, ShareCollaboratorProfile>();
 		for (const collaborator of nextCollaborators) {
-			const normalizedLogin = normalizeGitHubLogin(collaborator.login);
-			if (!normalizedLogin) {
-				continue;
-			}
-
-			const key = normalizedLogin.toLowerCase();
-			if (deduped.has(key)) {
-				continue;
-			}
-
-			deduped.set(key, {
-				grantId: collaborator.grantId,
-				login: normalizedLogin,
-				avatarUrl: collaborator.avatarUrl || buildGitHubAvatarUrl(normalizedLogin),
-				profileUrl:
-					collaborator.profileUrl ||
-					`https://github.com/${encodeURIComponent(normalizedLogin)}`,
-			});
+			if (!deduped.has(collaborator.principalUserId)) deduped.set(collaborator.principalUserId, collaborator);
 		}
 
 		collaborators = Array.from(deduped.values());
@@ -158,13 +122,13 @@ export function createShareCollaboratorsController({
 			return;
 		}
 
-		const login = trigger.dataset.login;
-		if (!login) {
+		const principalId = trigger.dataset.principalId;
+		if (!principalId) {
 			return;
 		}
 
 		const collaborator = collaborators.find(
-			(candidate) => candidate.login.toLowerCase() === login.toLowerCase(),
+			(candidate) => String(candidate.principalUserId) === principalId,
 		);
 		if (!collaborator) {
 			return;
@@ -174,30 +138,8 @@ export function createShareCollaboratorsController({
 	});
 
 	return {
-		addInvitees: (invitees) => {
-			assignInvitees([...collaborators.map((collaborator) => collaborator.login), ...invitees]);
-		},
-		setInvitees: (invitees) => {
-			assignInvitees(invitees);
-		},
 		setCollaborators: (nextCollaborators) => {
 			assignCollaborators(nextCollaborators);
-		},
-		removeCollaborator: (login) => {
-			assignCollaborators(
-				collaborators.filter(
-					(collaborator) => collaborator.login.toLowerCase() !== login.toLowerCase(),
-				),
-			);
-		},
-		removeCollaboratorByGrantId: (grantId) => {
-			const normalizedGrantId = grantId.trim();
-			if (!normalizedGrantId) {
-				return;
-			}
-			assignCollaborators(
-				collaborators.filter((collaborator) => collaborator.grantId !== normalizedGrantId),
-			);
 		},
 		clear: () => {
 			collaborators = [];

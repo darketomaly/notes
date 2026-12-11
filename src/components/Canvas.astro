@@ -129,6 +129,7 @@ import "../styles/canvas.css";
 		role="dialog"
 		aria-modal="false"
 		aria-labelledby="share-collaborator-username"
+		tabindex="-1"
 		hidden
 	>
 		<div class="share-collaborator-profile">
@@ -140,14 +141,15 @@ import "../styles/canvas.css";
 				loading="lazy"
 				decoding="async"
 			/>
+			<span class="share-collaborator-profile-avatar" id="share-collaborator-profile-fallback" aria-hidden="true" hidden>?</span>
 			<div class="share-collaborator-profile-meta">
 				<p class="share-collaborator-profile-label">GitHub collaborator</p>
 				<p class="share-collaborator-profile-username" id="share-collaborator-username"></p>
 			</div>
 		</div>
-		<button class="share-collaborator-remove-action" id="share-collaborator-remove-action" type="button">
-			Remove access
-		</button>
+		<p class="share-collaborator-access-summary" id="share-collaborator-role"></p>
+		<ul class="share-collaborator-access-sources" id="share-collaborator-access-sources" aria-label="Access sources"></ul>
+		<p class="share-invite-feedback" id="share-collaborator-feedback" role="status" aria-live="polite"></p>
 	</div>
 	<div
 		class="canvas-source-status"

@@ -260,10 +260,12 @@ export async function mockNotesEnvironment(
 			if (url.pathname === "/v1/notes/share/grants") {
 				await route.fulfill({
 					json: {
+						contractVersion: "notes-effective-collaborators.v1",
 						workspaceId: "default",
-						ownerUserId: url.searchParams.has("ownerUserId") ? 42 : 7,
+						ownerUserId: url.searchParams.has("ownerUserId") ? 42 : sessionUserId,
 						boardId: url.searchParams.get("boardId"),
-						grants: [],
+						canManageSharing: !url.searchParams.has("ownerUserId"),
+						collaborators: [],
 					},
 				});
 				return;

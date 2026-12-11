@@ -59,7 +59,7 @@ export interface NotesShareGrant {
 	scopeRootBoardId: string;
 	role: NotesSharingRole;
 	principalUserId: number;
-	principalLogin: string;
+	principalLogin: string | null;
 	principalAvatarUrl: string | null;
 	createdAt: string;
 	updatedAt: string;
@@ -248,7 +248,7 @@ export function parseNotesShareGrant(value: unknown): NotesShareGrant | null {
 		!scopeRootBoardId ||
 		!role ||
 		principalUserId === null ||
-		!principalLogin ||
+		(value.principalLogin !== null && !principalLogin) ||
 		principalAvatarUrl === undefined ||
 		!createdAt ||
 		!updatedAt ||
@@ -423,7 +423,7 @@ function parseNotesInvitationStatus(value: unknown): NotesInvitationStatus | nul
 	return isNotesInvitationStatus(normalized) ? normalized : null;
 }
 
-function parseNonEmptyString(value: unknown): string | null {
+export function parseNonEmptyString(value: unknown): string | null {
 	if (typeof value !== "string") {
 		return null;
 	}
@@ -439,7 +439,7 @@ function parseNullableTrimmedString(value: unknown): string | null | undefined {
 	return normalized ?? undefined;
 }
 
-function parsePositiveIntegerString(value: unknown): string | null {
+export function parsePositiveIntegerString(value: unknown): string | null {
 	if (typeof value !== "string") {
 		return null;
 	}
@@ -457,7 +457,7 @@ function parseNonNegativeInteger(value: unknown): number | null {
 	return value;
 }
 
-function parsePositiveInteger(value: unknown): number | null {
+export function parsePositiveInteger(value: unknown): number | null {
 	if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) {
 		return null;
 	}
@@ -491,7 +491,7 @@ function parseNullableIsoTimestamp(value: unknown): string | null | undefined {
 	return parsedTimestamp === null ? undefined : parsedTimestamp;
 }
 
-function parseGitHubLogin(value: unknown): string | null {
+export function parseGitHubLogin(value: unknown): string | null {
 	if (typeof value !== "string") {
 		return null;
 	}
@@ -515,6 +515,6 @@ function parseGitHubLogin(value: unknown): string | null {
 	return normalized;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null;
 }

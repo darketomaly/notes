@@ -1,13 +1,17 @@
 import type { ShareCollaboratorProfile } from "./share-collaborators";
+import type { NotesEffectiveCollaboratorGrant } from "./sharing/effective-collaborators-contracts";
 
 interface CreateShareCollaboratorPopoverControlsOptions {
 	shareToolbar: HTMLElement;
 	popover: HTMLElement;
 	profileAvatar: HTMLImageElement;
+	profileAvatarFallback: HTMLElement;
 	profileUsername: HTMLElement;
-	removeAccessAction: HTMLButtonElement;
-	canRemoveAccess?: (collaborator: ShareCollaboratorProfile) => boolean;
-	onRemoveAccess: (collaborator: ShareCollaboratorProfile) => void | Promise<void>;
+	accessSummary: HTMLElement;
+	accessSources: HTMLElement;
+	feedback: HTMLElement;
+	canRemoveAccess?: (collaborator: ShareCollaboratorProfile, grant: NotesEffectiveCollaboratorGrant) => boolean;
+	onRemoveAccess: (collaborator: ShareCollaboratorProfile, grant: NotesEffectiveCollaboratorGrant) => void | Promise<void>;
 }
 
 interface ShareCollaboratorPopoverControls {
@@ -20,90 +24,132 @@ export function createShareCollaboratorPopoverControls({
 	shareToolbar,
 	popover,
 	profileAvatar,
+	profileAvatarFallback,
 	profileUsername,
-	removeAccessAction,
+	accessSummary,
+	accessSources,
+	feedback,
 	canRemoveAccess,
 	onRemoveAccess,
 }: CreateShareCollaboratorPopoverControlsOptions): ShareCollaboratorPopoverControls {
 	let isOpen = false;
 	let isRemoving = false;
 	let activeCollaborator: ShareCollaboratorProfile | null = null;
+	let generation = 0;
 
-	const canRemoveActiveCollaborator = (): boolean => {
-		if (!activeCollaborator) {
-			return false;
-		}
-		if (!canRemoveAccess) {
-			return true;
-		}
-		return canRemoveAccess(activeCollaborator);
-	};
+	const canRemove = (collaborator: ShareCollaboratorProfile, grant: NotesEffectiveCollaboratorGrant): boolean =>
+		grant.canManage && grant.grantId !== null && grant.grantingScope !== null &&
+		(canRemoveAccess?.(collaborator, grant) ?? true);
 
 	const syncRemovingState = (): void => {
-		const canRemove = canRemoveActiveCollaborator();
-		removeAccessAction.hidden = !canRemove;
-		removeAccessAction.disabled =
-			isRemoving || activeCollaborator === null || !canRemove;
+		for (const button of accessSources.querySelectorAll<HTMLButtonElement>("button")) {
+			const grant = activeCollaborator?.grants[Number(button.dataset.grantIndex)];
+			const permitted = Boolean(activeCollaborator && grant && canRemove(activeCollaborator, grant));
+			button.hidden = !permitted;
+			button.disabled = isRemoving || !permitted;
+		}
 	};
 
 	const renderActiveCollaborator = (): void => {
 		const collaborator = activeCollaborator;
 		if (!collaborator) {
-			profileAvatar.src = "";
+			profileAvatar.removeAttribute("src");
 			profileAvatar.alt = "";
+			profileAvatar.hidden = true;
+			profileAvatarFallback.hidden = true;
 			profileUsername.textContent = "";
 			profileUsername.removeAttribute("title");
-			syncRemovingState();
+			accessSummary.textContent = "";
+			accessSources.replaceChildren();
+			feedback.textContent = "";
 			return;
 		}
 
-		profileAvatar.src = collaborator.avatarUrl;
-		profileAvatar.alt = `${collaborator.login} avatar`;
-		profileUsername.textContent = collaborator.login;
-		profileUsername.title = collaborator.login;
+		profileAvatar.hidden = collaborator.avatarUrl === null;
+		profileAvatarFallback.hidden = collaborator.avatarUrl !== null;
+		if (collaborator.avatarUrl) profileAvatar.src = collaborator.avatarUrl;
+		else profileAvatar.removeAttribute("src");
+		profileAvatar.alt = `${collaborator.displayName} avatar`;
+		profileUsername.textContent = collaborator.displayName;
+		profileUsername.title = collaborator.displayName;
+		accessSummary.textContent = collaborator.effectiveRole === "editor" ? "Can edit" : "Can view";
+		feedback.textContent = "";
+		accessSources.replaceChildren();
+		collaborator.grants.forEach((grant, index) => {
+			const item = document.createElement("li");
+			item.className = "share-collaborator-access-source";
+			const label = document.createElement("p");
+			label.className = "share-collaborator-source-label";
+			label.textContent = grant.isInherited
+				? grant.grantingScope ? `Inherited from "${grant.grantingScope.boardTitle}"` : "Inherited access"
+				: "Direct access to this board";
+			const role = document.createElement("p");
+			role.className = "share-collaborator-source-role";
+			role.textContent = grant.role === "editor" ? "Can edit" : "Can view";
+			item.append(label, role);
+			if (canRemove(collaborator, grant) && grant.grantId && grant.grantingScope) {
+				const warning = document.createElement("p");
+				warning.className = "share-collaborator-source-warning";
+				warning.textContent = grant.isInherited
+					? `Removing this grant affects "${grant.grantingScope.boardTitle}" and all its subboards. Other grants may still provide access.`
+					: "Removing this grant affects this board and its subboards. Other grants may still provide access.";
+				const button = document.createElement("button");
+				button.type = "button";
+				button.className = "share-collaborator-remove-action";
+				button.dataset.grantIndex = String(index);
+				button.dataset.grantId = grant.grantId;
+				button.textContent = grant.isInherited ? "Remove inherited access"
+					: collaborator.grants.length > 1 ? "Remove direct access" : "Remove access";
+				item.append(warning, button);
+			}
+			accessSources.append(item);
+		});
 		syncRemovingState();
 	};
 
 	const close = (): void => {
-		if (!isOpen || isRemoving) {
-			return;
-		}
+		generation += 1;
 		isOpen = false;
+		isRemoving = false;
 		popover.hidden = true;
 		activeCollaborator = null;
 		renderActiveCollaborator();
 	};
 
-	removeAccessAction.addEventListener("click", async (event) => {
+	accessSources.addEventListener("click", async (event) => {
+		const button = event.target instanceof Element ? event.target.closest<HTMLButtonElement>("button[data-grant-index]") : null;
+		if (!button || !accessSources.contains(button)) return;
 		event.preventDefault();
-		if (isRemoving || !activeCollaborator || !canRemoveActiveCollaborator()) {
-			return;
-		}
+		const collaborator = activeCollaborator;
+		const grant = collaborator?.grants[Number(button.dataset.grantIndex)];
+		if (!isOpen || isRemoving || !collaborator || !grant || !canRemove(collaborator, grant)) return;
 
+		const requestGeneration = generation;
 		isRemoving = true;
+		feedback.textContent = "";
 		syncRemovingState();
 		try {
-			await onRemoveAccess(activeCollaborator);
-			isRemoving = false;
-			syncRemovingState();
-			close();
+			await onRemoveAccess(collaborator, grant);
+			if (generation === requestGeneration) close();
 		} catch (error) {
-			isRemoving = false;
-			syncRemovingState();
 			console.error("Failed to remove collaborator access.", error);
+			if (generation !== requestGeneration) return;
+			isRemoving = false;
+			feedback.textContent = "Could not remove this grant. Try again.";
+			syncRemovingState();
 		}
 	});
 
 	return {
 		open: (collaborator) => {
+			generation += 1;
+			isRemoving = false;
 			activeCollaborator = collaborator;
 			renderActiveCollaborator();
 			isOpen = true;
 			popover.hidden = false;
 			queueMicrotask(() => {
-				if (!removeAccessAction.hidden) {
-					removeAccessAction.focus();
-				}
+				if (isOpen) (accessSources.querySelector<HTMLButtonElement>("button") ?? popover).focus();
 			});
 		},
 		close,

@@ -83,6 +83,11 @@
 	object-fit: cover;
 }
 
+.share-collaborators-avatar.is-placeholder {
+	display: grid;
+	place-items: center;
+}
+
 .share-collaborators-tooltip {
 	position: absolute;
 	left: 50%;
@@ -184,96 +189,6 @@
 
 .share-invite-popover[hidden] {
 	display: none;
-}
-
-.share-collaborator-popover {
-	position: absolute;
-	top: calc(1rem + 2.7rem);
-	right: 1.6rem;
-	z-index: 22;
-	width: min(280px, calc(100vw - 2rem));
-	padding: 0.75rem;
-	border: 1px solid #3f3f3f;
-	border-radius: 0.62rem;
-	background: #232323;
-	box-shadow: 0 12px 26px rgba(0, 0, 0, 0.38);
-	animation: share-popover-fade 200ms cubic-bezier(0.2, 0.9, 0.25, 1);
-}
-
-.share-collaborator-popover[hidden] {
-	display: none;
-}
-
-.share-collaborator-profile {
-	display: flex;
-	align-items: center;
-	gap: 0.62rem;
-}
-
-.share-collaborator-profile-avatar {
-	display: block;
-	width: 3rem;
-	height: 3rem;
-	flex: 0 0 3rem;
-	border-radius: 999px;
-	border: 1px solid #4a4e57;
-	object-fit: cover;
-	background: #171a20;
-}
-
-.share-collaborator-profile-meta {
-	min-width: 0;
-}
-
-.share-collaborator-profile-label {
-	margin: 0;
-	font-size: 0.74rem;
-	letter-spacing: 0.01em;
-	color: #aeb6c5;
-}
-
-.share-collaborator-profile-username {
-	margin: 0.16rem 0 0;
-	font-size: 0.92rem;
-	font-weight: 600;
-	letter-spacing: 0.015em;
-	color: #f3f6ff;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.share-collaborator-remove-action {
-	margin-top: 0.75rem;
-	width: 100%;
-	border: 1px solid #6b3f47;
-	border-radius: 0.42rem;
-	padding: 0.38rem 0.62rem;
-	font: inherit;
-	font-size: 0.8rem;
-	font-weight: 600;
-	letter-spacing: 0.015em;
-	color: #ffd5db;
-	background: rgba(179, 71, 84, 0.2);
-	cursor: pointer;
-	transition:
-		background-color 140ms ease,
-		border-color 140ms ease,
-		box-shadow 140ms ease;
-}
-
-.share-collaborator-remove-action:hover,
-.share-collaborator-remove-action:focus-visible {
-	border-color: #825059;
-	background: rgba(179, 71, 84, 0.32);
-	box-shadow: 0 0 0 1px rgba(179, 71, 84, 0.3);
-	outline: none;
-}
-
-.share-collaborator-remove-action:disabled {
-	opacity: 0.56;
-	cursor: default;
-	box-shadow: none;
 }
 
 .share-invite-title {

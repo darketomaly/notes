@@ -1,11 +1,18 @@
 import {
 	parseCreateNotesShareGrantResponse,
-	parseListNotesShareGrantsResponse,
 	parseNotesApiErrorResponse,
+	parseNotesShareGrant,
 	parseRevokeNotesShareGrantResponse,
 	type NotesShareGrant,
 	type NotesSharingRole,
 } from "./contracts";
+import {
+	EFFECTIVE_COLLABORATORS_VIEW,
+	parseListNotesEffectiveCollaboratorsResponse,
+	type NotesCollaboratorGrantingScope,
+	type NotesEffectiveCollaborator,
+} from "./effective-collaborators-contracts";
+import { buildMockEffectiveCollaborators } from "./effective-collaborators-mock";
 
 type CanvasFetch = (
 	input: RequestInfo | URL,
@@ -20,6 +27,7 @@ export interface ListNotesShareGrantsRequest {
 	workspaceId: string;
 	boardId: string;
 	ownerUserId?: string | null;
+	userId?: string;
 }
 
 export interface CreateNotesShareGrantRequest {
@@ -37,10 +45,10 @@ export interface RevokeNotesShareGrantRequest {
 }
 
 export interface NotesShareGrantsClient {
-	listGrants: (
+	listCollaborators: (
 		request: ListNotesShareGrantsRequest,
 		options?: { signal?: AbortSignal },
-	) => Promise<NotesShareGrant[]>;
+	) => Promise<NotesEffectiveCollaborator[]>;
 	createGrant: (
 		request: CreateNotesShareGrantRequest,
 	) => Promise<NotesShareGrant>;
@@ -54,6 +62,7 @@ export interface CreateNotesShareGrantsClientOptions {
 	shareGrantsEndpointPath?: string;
 	fetchImpl?: CanvasFetch;
 	isLocalhostOverride?: boolean;
+	resolveLocalBoardPath?: (boardId: string) => readonly NotesCollaboratorGrantingScope[] | null;
 }
 
 export class NotesShareGrantsAuthError extends Error {
@@ -80,18 +89,19 @@ export function createNotesShareGrantsClient({
 	shareGrantsEndpointPath = DEFAULT_SHARE_GRANTS_ENDPOINT_PATH,
 	fetchImpl,
 	isLocalhostOverride,
+	resolveLocalBoardPath,
 }: CreateNotesShareGrantsClientOptions = {}): NotesShareGrantsClient {
 	const useLocalMock =
 		typeof isLocalhostOverride === "boolean" ? isLocalhostOverride : isLocalhostEnvironment();
 	if (useLocalMock) {
-		return createLocalMockShareGrantsClient();
+		return createLocalMockShareGrantsClient(resolveLocalBoardPath);
 	}
 
 	const endpointUrl = resolveEndpointUrl(apiBaseUrl, shareGrantsEndpointPath);
 	const resolvedFetch = resolveCanvasFetch(fetchImpl);
 
 	return {
-		listGrants: async ({ workspaceId, boardId, ownerUserId }, options = {}) => {
+		listCollaborators: async ({ workspaceId, boardId, ownerUserId, userId }, options = {}) => {
 			const requestUrl = buildListUrl(endpointUrl, {
 				workspaceId,
 				boardId,
@@ -106,14 +116,16 @@ export function createNotesShareGrantsClient({
 			const payload = await parseJsonPayload(response);
 			ensureSuccessfulResponse(response, payload, "Share grants list request failed.");
 
-			const parsed = parseListNotesShareGrantsResponse(payload);
-			if (!parsed) {
+			const parsed = parseListNotesEffectiveCollaboratorsResponse(payload);
+			const expectedOwner = ownerUserId ?? userId;
+			if (!parsed || parsed.workspaceId !== workspaceId || parsed.boardId !== boardId ||
+				(expectedOwner !== undefined && String(parsed.ownerUserId) !== expectedOwner)) {
 				throw new NotesShareGrantsRequestError(
 					500,
-					"Share grants list response payload is invalid.",
+					"Effective collaborator response payload or document scope is invalid.",
 				);
 			}
-			return parsed.grants;
+			return parsed.collaborators;
 		},
 		createGrant: async (request) => {
 			const requestUrl = buildCreateUrl(endpointUrl, request.ownerUserId);
@@ -175,7 +187,9 @@ interface LocalMockShareGrantsStore {
 	grants: NotesShareGrant[];
 }
 
-function createLocalMockShareGrantsClient(): NotesShareGrantsClient {
+function createLocalMockShareGrantsClient(
+	resolveBoardPath: CreateNotesShareGrantsClientOptions["resolveLocalBoardPath"],
+): NotesShareGrantsClient {
 	const loadStore = (): LocalMockShareGrantsStore => {
 		const fallbackStore: LocalMockShareGrantsStore = {
 			nextGrantId: 1,
@@ -202,9 +216,23 @@ function createLocalMockShareGrantsClient(): NotesShareGrantsClient {
 					? value.nextGrantId
 					: 1;
 			const rawGrants = Array.isArray(value.grants) ? value.grants : [];
+			const principalIds = new Map<string, number>();
+			const assignedIds = new Set<number>();
 			const grants = rawGrants
-				.map((entry) => parseMockGrant(entry))
-				.filter((grant): grant is NotesShareGrant => grant !== null);
+				.map((entry) => parseNotesShareGrant(entry))
+				.filter((grant): grant is NotesShareGrant => grant !== null)
+				.map((grant) => {
+					const login = grant.principalLogin?.toLowerCase();
+					if (!login) return grant;
+					let principalUserId = principalIds.get(login);
+					if (principalUserId === undefined) {
+						principalUserId = grant.principalUserId;
+						while (assignedIds.has(principalUserId)) principalUserId += 1;
+						principalIds.set(login, principalUserId);
+						assignedIds.add(principalUserId);
+					}
+					return { ...grant, principalUserId };
+				});
 			return { nextGrantId, grants };
 		} catch {
 			return fallbackStore;
@@ -230,7 +258,9 @@ function createLocalMockShareGrantsClient(): NotesShareGrantsClient {
 	};
 
 	return {
-		listGrants: async ({ workspaceId, boardId }) => {
+		listCollaborators: async ({ workspaceId, boardId, ownerUserId }, options = {}) => {
+			ensureLocalOwner(ownerUserId);
+			options.signal?.throwIfAborted();
 			const normalizedWorkspaceId = normalizeRequiredField(
 				workspaceId,
 				"workspaceId is required.",
@@ -239,20 +269,16 @@ function createLocalMockShareGrantsClient(): NotesShareGrantsClient {
 				boardId,
 				"boardId is required.",
 			);
-			return store.grants
-				.filter(
-					(grant) =>
-						grant.workspaceId === normalizedWorkspaceId &&
-						grant.scopeRootBoardId === normalizedBoardId &&
-						grant.revokedAt === null,
-				)
-				.sort((left, right) =>
-					left.principalLogin.localeCompare(right.principalLogin, undefined, {
-						sensitivity: "accent",
-					}),
+			const path = resolveBoardPath?.(normalizedBoardId);
+			if (!path?.length || path[path.length - 1].boardId !== normalizedBoardId) {
+				throw new NotesShareGrantsRequestError(
+					400, "The development board hierarchy is unavailable.", "invalid_board_id",
 				);
+			}
+			return buildMockEffectiveCollaborators(store.grants, normalizedWorkspaceId, path);
 		},
-		createGrant: async ({ workspaceId, scopeRootBoardId, role, inviteeLogin }) => {
+		createGrant: async ({ workspaceId, scopeRootBoardId, role, inviteeLogin, ownerUserId }) => {
+			ensureLocalOwner(ownerUserId);
 			const normalizedWorkspaceId = normalizeRequiredField(
 				workspaceId,
 				"workspaceId is required.",
@@ -282,7 +308,7 @@ function createLocalMockShareGrantsClient(): NotesShareGrantsClient {
 				(grant) =>
 					grant.workspaceId === normalizedWorkspaceId &&
 					grant.scopeRootBoardId === normalizedScopeRootBoardId &&
-					grant.principalLogin.toLowerCase() === normalizedLogin.toLowerCase() &&
+					grant.principalLogin?.toLowerCase() === normalizedLogin.toLowerCase() &&
 					grant.revokedAt === null,
 			);
 			if (existingIndex >= 0) {
@@ -305,7 +331,7 @@ function createLocalMockShareGrantsClient(): NotesShareGrantsClient {
 				workspaceId: normalizedWorkspaceId,
 				scopeRootBoardId: normalizedScopeRootBoardId,
 				role,
-				principalUserId: buildLocalMockUserId(normalizedLogin),
+				principalUserId: buildLocalMockUserId(normalizedLogin, store.grants),
 				principalLogin: normalizedLogin,
 				principalAvatarUrl: buildGitHubAvatarUrl(normalizedLogin),
 				createdAt: now,
@@ -316,7 +342,8 @@ function createLocalMockShareGrantsClient(): NotesShareGrantsClient {
 			saveStore();
 			return createdGrant;
 		},
-		revokeGrant: async ({ workspaceId, grantId }) => {
+		revokeGrant: async ({ workspaceId, grantId, ownerUserId }) => {
+			ensureLocalOwner(ownerUserId);
 			const normalizedWorkspaceId = normalizeRequiredField(
 				workspaceId,
 				"workspaceId is required.",
@@ -360,6 +387,7 @@ function buildListUrl(
 	if (normalizedOwnerUserId) {
 		url.searchParams.set("ownerUserId", normalizedOwnerUserId);
 	}
+	url.searchParams.set("view", EFFECTIVE_COLLABORATORS_VIEW);
 	return url.toString();
 }
 
@@ -452,69 +480,10 @@ function resolveLocalStorage(): Storage | null {
 	return localStorageCandidate;
 }
 
-function parseMockGrant(value: unknown): NotesShareGrant | null {
-	if (!isRecord(value)) {
-		return null;
+function ensureLocalOwner(ownerUserId: string | null | undefined): void {
+	if (ownerUserId !== undefined && ownerUserId !== null) {
+		throw new NotesShareGrantsRequestError(403, "Development sharing only supports your own document.", "forbidden");
 	}
-	const grantId = normalizeRequiredField(value.grantId, null);
-	const workspaceId = normalizeRequiredField(value.workspaceId, null);
-	const scopeRootBoardId = normalizeRequiredField(value.scopeRootBoardId, null);
-	const role = value.role === "viewer" || value.role === "editor" ? value.role : null;
-	const principalUserId =
-		typeof value.principalUserId === "number" &&
-		Number.isInteger(value.principalUserId) &&
-		value.principalUserId > 0
-			? value.principalUserId
-			: null;
-	const principalLogin = normalizeGitHubLogin(value.principalLogin);
-	const principalAvatarUrl =
-		typeof value.principalAvatarUrl === "string" && value.principalAvatarUrl.trim().length > 0
-			? value.principalAvatarUrl.trim()
-			: null;
-	const createdAt = normalizeIsoDate(value.createdAt);
-	const updatedAt = normalizeIsoDate(value.updatedAt);
-	const revokedAt =
-		value.revokedAt === null || value.revokedAt === undefined
-			? null
-			: normalizeIsoDate(value.revokedAt);
-
-	if (
-		!grantId ||
-		!workspaceId ||
-		!scopeRootBoardId ||
-		!role ||
-		principalUserId === null ||
-		!principalLogin ||
-		!createdAt ||
-		!updatedAt ||
-		(value.revokedAt !== null && value.revokedAt !== undefined && !revokedAt)
-	) {
-		return null;
-	}
-
-	return {
-		grantId,
-		workspaceId,
-		scopeRootBoardId,
-		role,
-		principalUserId,
-		principalLogin,
-		principalAvatarUrl,
-		createdAt,
-		updatedAt,
-		revokedAt,
-	};
-}
-
-function normalizeIsoDate(value: unknown): string | null {
-	if (typeof value !== "string") {
-		return null;
-	}
-	const parsed = Date.parse(value);
-	if (!Number.isFinite(parsed)) {
-		return null;
-	}
-	return new Date(parsed).toISOString();
 }
 
 function normalizeRequiredField(value: unknown, errorMessage: string): string;
@@ -551,12 +520,18 @@ function buildGitHubAvatarUrl(login: string): string {
 	return `https://github.com/${encodeURIComponent(login)}.png?size=64`;
 }
 
-function buildLocalMockUserId(login: string): number {
+function buildLocalMockUserId(login: string, grants: NotesShareGrant[]): number {
+	login = login.toLowerCase();
+	const existing = grants.find((grant) => grant.principalLogin?.toLowerCase() === login);
+	if (existing) return existing.principalUserId;
 	let hash = 13_000_000;
 	for (let index = 0; index < login.length; index += 1) {
 		hash = (hash * 33 + login.charCodeAt(index)) % 2_147_483_647;
 	}
-	return Math.max(1, hash);
+	let principalUserId = Math.max(1, hash);
+	const usedIds = new Set(grants.map((grant) => grant.principalUserId));
+	while (usedIds.has(principalUserId)) principalUserId += 1;
+	return principalUserId;
 }
 
 function normalizeGitHubLogin(value: unknown): string | null {

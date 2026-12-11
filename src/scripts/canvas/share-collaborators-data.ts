@@ -1,5 +1,10 @@
-import type { NotesShareGrant } from "./sharing/contracts";
+import type { NotesEffectiveCollaborator } from "./sharing/effective-collaborators-contracts";
 import type { NotesShareGrantsClient } from "./sharing/share-grants-client";
+import type { Board } from "./model";
+import {
+	changedCollaboratorBoards, collaboratorDescendants, readCollaboratorBoardHierarchy,
+	type CollaboratorBoardHierarchy,
+} from "./share-collaborators-hierarchy";
 
 const DEFAULT_MAX_ENTRIES = 100;
 const DEFAULT_FRESHNESS_MS = 30_000;
@@ -17,15 +22,17 @@ export interface ShareCollaboratorsRefreshOptions {
 }
 
 interface CacheEntry {
-	grants?: NotesShareGrant[];
+	scope: ShareCollaboratorsScope;
+	collaborators?: NotesEffectiveCollaborator[];
 	loadedAt: number;
 	request?: { controller: AbortController; promise: Promise<void> };
 }
 
 interface CreateShareCollaboratorsDataControllerOptions {
 	getScope: () => ShareCollaboratorsScope | null;
-	listGrants: NotesShareGrantsClient["listGrants"];
-	onCollaborators: (grants: NotesShareGrant[]) => void;
+	listCollaborators: NotesShareGrantsClient["listCollaborators"];
+	getRootBoard?: () => Board;
+	onCollaborators: (collaborators: NotesEffectiveCollaborator[]) => void;
 	onError: (error: unknown, options: ShareCollaboratorsRefreshOptions) => void;
 	onScopeChange: () => void;
 	maxEntries?: number;
@@ -37,9 +44,14 @@ function getShareCollaboratorsScopeKey(scope: ShareCollaboratorsScope): string {
 	return JSON.stringify([scope.userId, scope.ownerUserId, scope.workspaceId, scope.boardId]);
 }
 
+function getNamespace(scope: ShareCollaboratorsScope): string {
+	return JSON.stringify([scope.userId, scope.ownerUserId, scope.workspaceId]);
+}
+
 export function createShareCollaboratorsDataController({
 	getScope,
-	listGrants,
+	listCollaborators,
+	getRootBoard,
 	onCollaborators,
 	onError,
 	onScopeChange,
@@ -53,16 +65,40 @@ export function createShareCollaboratorsDataController({
 	const entries = new Map<string, CacheEntry>();
 	let activeKey: string | null = null;
 	let activeNamespace: string | null = null;
+	let hierarchy: CollaboratorBoardHierarchy | null = null;
+	const blockedBoards = new Set<string>();
+	let pendingHierarchyRevision: number | null = null;
 
 	const reset = (): void => {
 		for (const entry of entries.values()) entry.request?.controller.abort();
 		entries.clear();
 		activeNamespace = null;
+		hierarchy = null;
+		blockedBoards.clear();
+		pendingHierarchyRevision = null;
 		if (activeKey !== null) {
 			activeKey = null;
 			onScopeChange();
 			onCollaborators([]);
 		}
+	};
+
+	const ensureNamespace = (scope: ShareCollaboratorsScope): void => {
+		const namespace = getNamespace(scope);
+		if (namespace !== activeNamespace) reset();
+		activeNamespace = namespace;
+	};
+
+	const invalidateEntries = (scope: ShareCollaboratorsScope, boards: ReadonlySet<string> | null): boolean => {
+		let activeInvalidated = false;
+		for (const [key, entry] of entries) {
+			if (getNamespace(entry.scope) !== getNamespace(scope) || (boards && !boards.has(entry.scope.boardId))) continue;
+			entry.request?.controller.abort();
+			entries.delete(key);
+			if (key === activeKey && isCurrentScope(entry.scope)) activeInvalidated = true;
+		}
+		if (activeInvalidated) onCollaborators([]);
+		return activeInvalidated;
 	};
 
 	const isCurrentScope = (scope: ShareCollaboratorsScope): boolean => {
@@ -76,19 +112,19 @@ export function createShareCollaboratorsDataController({
 			reset();
 			return Promise.resolve();
 		}
-		const namespace = JSON.stringify([scope.userId, scope.ownerUserId, scope.workspaceId]);
-		if (namespace !== activeNamespace) reset();
-		activeNamespace = namespace;
+		ensureNamespace(scope);
+		if (!hierarchy && getRootBoard) hierarchy = readCollaboratorBoardHierarchy(getRootBoard());
 		const key = getShareCollaboratorsScopeKey(scope);
 		let entry = entries.get(key);
 		const scopeChanged = activeKey !== key;
 		activeKey = key;
 		if (scopeChanged) {
 			onScopeChange();
-			onCollaborators(entry?.grants ?? []);
+			onCollaborators(entry?.collaborators ?? []);
 		}
+		if (blockedBoards.has(scope.boardId)) return Promise.resolve();
 		if (!entry) {
-			entry = { loadedAt: 0 };
+			entry = { scope, loadedAt: 0 };
 		}
 		entries.delete(key);
 		entries.set(key, entry);
@@ -99,7 +135,7 @@ export function createShareCollaboratorsDataController({
 			entries.delete(oldestKey);
 		}
 		if (entry.request) return entry.request.promise;
-		if (!options.force && entry.grants !== undefined && now() - entry.loadedAt < freshnessMs) {
+		if (!options.force && entry.collaborators !== undefined && now() - entry.loadedAt < freshnessMs) {
 			return Promise.resolve();
 		}
 
@@ -110,17 +146,17 @@ export function createShareCollaboratorsDataController({
 		const promise = Promise.resolve()
 			.then(() => {
 				controller.signal.throwIfAborted();
-				return listGrants(scope, { signal: controller.signal });
+				return listCollaborators(scope, { signal: controller.signal });
 			})
-			.then((grants) => {
+			.then((collaborators) => {
 				if (!isValid()) return;
-				pendingEntry.grants = grants;
+				pendingEntry.collaborators = collaborators;
 				pendingEntry.loadedAt = now();
-				if (canPublish()) onCollaborators(grants);
+				if (canPublish()) onCollaborators(collaborators);
 			})
 			.catch((error: unknown) => {
 				if (!isValid()) return;
-				pendingEntry.grants = undefined;
+				pendingEntry.collaborators = undefined;
 				if (canPublish()) {
 					onCollaborators([]);
 					onError(error, options);
@@ -136,10 +172,34 @@ export function createShareCollaboratorsDataController({
 	return {
 		refresh,
 		isCurrentScope,
-		invalidate: (scope: ShareCollaboratorsScope): void => {
-			const key = getShareCollaboratorsScopeKey(scope);
-			entries.get(key)?.request?.controller.abort();
-			entries.delete(key);
+		getCollaborators: (scope: ShareCollaboratorsScope): NotesEffectiveCollaborator[] | undefined =>
+			isCurrentScope(scope) ? entries.get(getShareCollaboratorsScopeKey(scope))?.collaborators : undefined,
+		invalidateAffected: (scope: ShareCollaboratorsScope, grantingBoardId: string): boolean => {
+			const current = getScope();
+			const root = current && getNamespace(current) === getNamespace(scope) ? getRootBoard?.() : undefined;
+			return invalidateEntries(scope, root ? collaboratorDescendants(root, grantingBoardId) : null);
+		},
+		observeHierarchy: (root: Board, pendingRevision?: number): boolean => {
+			const scope = getScope();
+			if (!scope) return false;
+			ensureNamespace(scope);
+			const next = readCollaboratorBoardHierarchy(root);
+			const affected = hierarchy ? changedCollaboratorBoards(hierarchy, next) : new Set<string>();
+			hierarchy = next;
+			if (affected.size === 0) return false;
+			invalidateEntries(scope, affected);
+			if (pendingRevision !== undefined) {
+				pendingHierarchyRevision = Math.max(pendingHierarchyRevision ?? 0, pendingRevision);
+				for (const board of affected) blockedBoards.add(board);
+			}
+			return true;
+		},
+		acknowledgeHierarchy: (revision: number): boolean => {
+			if (pendingHierarchyRevision === null || revision < pendingHierarchyRevision) return false;
+			const activeWasBlocked = blockedBoards.has(getScope()?.boardId ?? "");
+			blockedBoards.clear();
+			pendingHierarchyRevision = null;
+			return activeWasBlocked;
 		},
 		reset,
 	};

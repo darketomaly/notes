@@ -1,6 +1,9 @@
 import { expect, type BrowserContext } from "@playwright/test";
 import { parseCanvasDocumentValue, type CanvasDocumentV1 } from "../../src/scripts/canvas/document";
 import { parseNotesShareGrant, type NotesShareGrant } from "../../src/scripts/canvas/sharing/contracts";
+import { buildMockEffectiveCollaborators } from "../../src/scripts/canvas/sharing/effective-collaborators-mock";
+import { EFFECTIVE_COLLABORATORS_VERSION } from "../../src/scripts/canvas/sharing/effective-collaborators-contracts";
+import { resolveBoardPathById } from "../../src/scripts/canvas/history";
 import { BASELINE_ASSET_ORIGIN } from "./baseline-document";
 import { mockNotesEnvironment, OWN_HOME_ID } from "./notes-environment";
 
@@ -31,6 +34,7 @@ export async function mockBaselineEnvironment(
 	if (!parsedDocument) throw new Error("Invalid initial baseline document.");
 	let storedDocument = parsedDocument;
 	let version = 1;
+	let sessionUserId = 7;
 	let lastSaveId: string | null = null;
 	let savesUnavailable = false;
 	let sessionUnavailable = false;
@@ -46,7 +50,6 @@ export async function mockBaselineEnvironment(
 	const getGrants = (boardId: string): NotesShareGrant[] => {
 		const override = grantOverrides.get(boardId);
 		if (override) return override;
-		// Five root grants are inherited by Board 1; this fixture still lists direct grants only.
 		const count = boardId === OWN_HOME_ID || boardId === "baseline-board-1" ? 5 : 0;
 		return Array.from({ length: count }, (_, index) => ({
 			grantId: String(1 + index + (boardId === OWN_HOME_ID ? 0 : 5)),
@@ -137,7 +140,9 @@ export async function mockBaselineEnvironment(
 	});
 	await context.route("https://api.darketomaly.com/v1/notes/share/grants**", async (route) => {
 		expect(route.request().method()).toBe("GET");
-		const boardId = new URL(route.request().url()).searchParams.get("boardId");
+		const query = new URL(route.request().url()).searchParams;
+		expect(query.get("view")).toBe("effective-v1");
+		const boardId = query.get("boardId");
 		if (!boardId) throw new Error("Missing baseline grants board.");
 		grantRequests.push(boardId);
 		const gate = grantGates.get(boardId);
@@ -153,9 +158,19 @@ export async function mockBaselineEnvironment(
 			await route.fulfill({ status: failure, json: { error: "unavailable", message: "Synthetic collaborator failure." } });
 			return;
 		}
-		const grants = getGrants(boardId);
+		const path = resolveBoardPathById(storedDocument.rootBoard, boardId);
+		if (!path) {
+			await route.fulfill({ status: 400, json: { error: "invalid_board_id", message: "Board does not exist." } });
+			return;
+		}
+		const grants = path.flatMap((board) => getGrants(board.id));
 		if (grants.some((grant) => !parseNotesShareGrant(grant))) throw new Error("Invalid baseline grant fixture.");
-		await route.fulfill({ json: { workspaceId: "default", ownerUserId: 7, boardId, grants } });
+		await route.fulfill({ json: {
+			contractVersion: EFFECTIVE_COLLABORATORS_VERSION,
+			workspaceId: "default", ownerUserId: sessionUserId, boardId, canManageSharing: true,
+			collaborators: buildMockEffectiveCollaborators(grants, "default",
+				path.map((board) => ({ boardId: board.id, boardTitle: board.title }))),
+		} });
 	});
 	await context.route(`${BASELINE_ASSET_ORIGIN}/**`, async (route) => {
 		imageRequests.push(new URL(route.request().url()).pathname);
@@ -179,7 +194,10 @@ export async function mockBaselineEnvironment(
 			version += 1;
 			lastSaveId = null;
 		},
-		setSession: notesEnvironment.setSession,
+		setSession: (authenticated: boolean, userId = sessionUserId) => {
+			sessionUserId = userId;
+			notesEnvironment.setSession(authenticated, userId);
+		},
 		setSavesUnavailable: (value: boolean) => { savesUnavailable = value; },
 		setSessionUnavailable: (value: boolean) => { sessionUnavailable = value; },
 		blockNextSave: () => {

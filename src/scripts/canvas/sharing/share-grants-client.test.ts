@@ -11,25 +11,25 @@ describe("createNotesShareGrantsClient", () => {
 		const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
 			expect(init?.signal).toBe(controller.signal);
 			expect(String(input)).toBe(
-				"https://api.test/v1/notes/share/grants?workspaceId=default&boardId=company",
+				"https://api.test/v1/notes/share/grants?workspaceId=default&boardId=company&view=effective-v1",
 			);
 			return new Response(
 				JSON.stringify({
+					contractVersion: "notes-effective-collaborators.v1",
 					workspaceId: "default",
 					ownerUserId: 9001,
 					boardId: "company",
-					grants: [
+					canManageSharing: true,
+					collaborators: [
 						{
-							grantId: "11",
-							workspaceId: "default",
-							scopeRootBoardId: "company",
-							role: "editor",
 							principalUserId: 9101,
 							principalLogin: "octocat",
 							principalAvatarUrl: null,
-							createdAt: "2026-01-02T03:04:05.000Z",
-							updatedAt: "2026-01-02T03:04:05.000Z",
-							revokedAt: null,
+							effectiveRole: "editor",
+							grants: [{
+								grantId: "11", role: "editor", isInherited: false, canManage: true,
+								grantingScope: { boardId: "company", boardTitle: "Company" },
+							}],
 						},
 					],
 				}),
@@ -42,23 +42,21 @@ describe("createNotesShareGrantsClient", () => {
 			fetchImpl,
 		});
 
-		const grants = await client.listGrants(
+		const grants = await client.listCollaborators(
 			{ workspaceId: "default", boardId: "company" },
 			{ signal: controller.signal },
 		);
 
 		expect(grants).toEqual([
 			{
-				grantId: "11",
-				workspaceId: "default",
-				scopeRootBoardId: "company",
-				role: "editor",
 				principalUserId: 9101,
 				principalLogin: "octocat",
 				principalAvatarUrl: null,
-				createdAt: "2026-01-02T03:04:05.000Z",
-				updatedAt: "2026-01-02T03:04:05.000Z",
-				revokedAt: null,
+				effectiveRole: "editor",
+				grants: [{
+					grantId: "11", role: "editor", isInherited: false, canManage: true,
+					grantingScope: { boardId: "company", boardTitle: "Company" },
+				}],
 			},
 		]);
 	});
@@ -66,14 +64,16 @@ describe("createNotesShareGrantsClient", () => {
 	it("lists grants with owner scope query when ownerUserId is provided", async () => {
 		const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
 			expect(String(input)).toBe(
-				"https://api.test/v1/notes/share/grants?workspaceId=default&boardId=company&ownerUserId=9001",
+				"https://api.test/v1/notes/share/grants?workspaceId=default&boardId=company&ownerUserId=9001&view=effective-v1",
 			);
 			return new Response(
 				JSON.stringify({
+					contractVersion: "notes-effective-collaborators.v1",
 					workspaceId: "default",
 					ownerUserId: 9001,
 					boardId: "company",
-					grants: [],
+					canManageSharing: true,
+					collaborators: [],
 				}),
 				{ status: 200 },
 			);
@@ -83,7 +83,7 @@ describe("createNotesShareGrantsClient", () => {
 			fetchImpl,
 		});
 
-		await client.listGrants({
+		await client.listCollaborators({
 			workspaceId: "default",
 			boardId: "company",
 			ownerUserId: "9001",
@@ -262,7 +262,7 @@ describe("createNotesShareGrantsClient", () => {
 		});
 
 		await expect(
-			client.listGrants({ workspaceId: "default", boardId: "home" }),
+			client.listCollaborators({ workspaceId: "default", boardId: "home" }),
 		).rejects.toBeInstanceOf(NotesShareGrantsAuthError);
 	});
 
@@ -299,6 +299,7 @@ describe("createNotesShareGrantsClient", () => {
 	it("supports localhost mock grants lifecycle without backend", async () => {
 		const client = createNotesShareGrantsClient({
 			isLocalhostOverride: true,
+			resolveLocalBoardPath: (boardId) => [{ boardId, boardTitle: "Company" }],
 		});
 
 		const created = await client.createGrant({
@@ -310,12 +311,12 @@ describe("createNotesShareGrantsClient", () => {
 		expect(created.grantId).toBe("1");
 		expect(created.principalLogin).toBe("octocat");
 
-		const listedAfterCreate = await client.listGrants({
+		const listedAfterCreate = await client.listCollaborators({
 			workspaceId: "default",
 			boardId: "company",
 		});
 		expect(listedAfterCreate).toHaveLength(1);
-		expect(listedAfterCreate[0].grantId).toBe("1");
+		expect(listedAfterCreate[0].grants[0].grantId).toBe("1");
 
 		const revoked = await client.revokeGrant({
 			workspaceId: "default",
@@ -323,10 +324,47 @@ describe("createNotesShareGrantsClient", () => {
 		});
 		expect(revoked.revokedAt).not.toBeNull();
 
-		const listedAfterRevoke = await client.listGrants({
+		const listedAfterRevoke = await client.listCollaborators({
 			workspaceId: "default",
 			boardId: "company",
 		});
 		expect(listedAfterRevoke).toHaveLength(0);
+	});
+
+	it("models nested effective roles and source-specific revocation with case-insensitive principals locally", async () => {
+		const client = createNotesShareGrantsClient({
+			isLocalhostOverride: true,
+			resolveLocalBoardPath: (boardId) => [
+				{ boardId: "home", boardTitle: "Home" },
+				...(boardId === "child" ? [{ boardId: "child", boardTitle: "Child" }] : []),
+			],
+		});
+		const inherited = await client.createGrant({
+			workspaceId: "default", scopeRootBoardId: "home", role: "editor", inviteeLogin: "Octocat",
+		});
+		await client.createGrant({
+			workspaceId: "default", scopeRootBoardId: "child", role: "viewer", inviteeLogin: "octocat",
+		});
+		const request = { workspaceId: "default", boardId: "child" };
+		const effective = await client.listCollaborators(request);
+		expect(effective).toHaveLength(1);
+		expect(effective[0].effectiveRole).toBe("editor");
+		expect(effective[0].grants.map((grant) => grant.isInherited)).toEqual([false, true]);
+		await client.revokeGrant({ workspaceId: "default", grantId: inherited.grantId });
+		const remaining = await client.listCollaborators(request);
+		expect(remaining).toHaveLength(1);
+		expect(remaining[0].effectiveRole).toBe("viewer");
+		expect(remaining[0].grants).toHaveLength(1);
+		const collisionIds = [];
+		for (const login of ["ar", "c0"]) {
+			const grant = await client.createGrant({
+				workspaceId: "default", scopeRootBoardId: "child", role: "viewer", inviteeLogin: login,
+			});
+			collisionIds.push(grant.principalUserId);
+		}
+		expect(new Set(collisionIds).size).toBe(2);
+		expect(await client.listCollaborators(request)).toHaveLength(3);
+		await expect(client.listCollaborators({ ...request, ownerUserId: "42" }))
+			.rejects.toMatchObject({ status: 403, code: "forbidden" });
 	});
 });

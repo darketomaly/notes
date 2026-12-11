@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	buildGitHubAvatarUrl,
-	dedupeCollaboratorLogins,
+	mapEffectiveCollaborator,
 } from "./share-collaborators";
 
 describe("buildGitHubAvatarUrl", () => {
@@ -18,10 +18,14 @@ describe("buildGitHubAvatarUrl", () => {
 	});
 });
 
-describe("dedupeCollaboratorLogins", () => {
-	it("normalizes and deduplicates collaborator logins", () => {
-		expect(
-			dedupeCollaboratorLogins(["@alice", " ALICE ", "bob", "bad.user", ""]),
-		).toEqual(["alice", "bob"]);
+describe("collaborator profile", () => {
+	it("keeps a legacy principal without inventing a GitHub login or avatar", () => {
+		const profile = mapEffectiveCollaborator({
+			principalUserId: 8, principalLogin: null, principalAvatarUrl: null,
+			effectiveRole: "viewer", grants: [],
+		});
+		expect(profile.displayName).toBe("GitHub user 8");
+		expect(profile.avatarUrl).toBeNull();
+		expect(profile.principalLogin).toBeNull();
 	});
 });

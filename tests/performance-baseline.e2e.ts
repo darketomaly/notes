@@ -60,6 +60,8 @@ for (const embedded of [false, true]) {
 				firstPaintMs: Math.min(...paints) - start,
 				allPaintMs: Math.max(...paints) - start,
 			});
+			await expect(app.locator(".share-collaborators-overflow")).toHaveCount(visit % 2 === 0 ? 1 : 0);
+			if (visit % 2 === 0) await expect(app.locator(".share-collaborators-overflow")).toHaveText("+5");
 		}
 		expect(environment.attempts).toHaveLength(0);
 		expect((await readBaselineProbe(app)).broadcasts).toBe(0);
@@ -97,7 +99,9 @@ for (const embedded of [false, true]) {
 		await attachBaseline(testInfo, {
 			scenario: embedded ? "workspace-iframe" : "workspace-standalone",
 			browser: context.browser()?.version(), viewport: page.viewportSize(),
-			fixture: { boards: 100, items: 1_000, noteCharacters: 2_000, effectiveCollaborators: 10, directGrantsPerVisitedBoard: 5 },
+			fixture: { boards: 100, items: 1_000, noteCharacters: 2_000,
+				effectiveCollaborators: { home: 5, child: 10 }, directGrantsPerVisitedBoard: 5,
+				visibleAvatarLimit: 5, collaboratorView: "effective-v1" },
 			documentBytes: Buffer.byteLength(JSON.stringify(document)),
 			latency, httpCacheDisabledByRouting: true,
 			warmDefinition: "Previously visited board in the same page; not an HTTP image-cache benchmark.",
@@ -176,13 +180,14 @@ test("baseline: one slow collaborator request cannot block a different board", a
 		await page.locator('[data-item-id="baseline-group-baseline-board-2"]').dblclick();
 		await expect(page.locator("#board-breadcrumbs")).toHaveText("Home/Board 2");
 		await expect.poll(() => environment.grantRequests).toEqual([OWN_HOME_ID, "baseline-board-1", "baseline-board-2"]);
-		await expect(page.locator(".share-collaborators-avatar")).toHaveCount(0);
+		await expect(page.getByRole("button", { name: "baseline-root-0", exact: true })).toBeVisible();
+		await expect(page.getByRole("button", { name: "baseline-child-0", exact: true })).toHaveCount(0);
 		await page.clock.fastForward(5_000);
 	} finally {
 		gate.release();
 	}
 	await expect.poll(() => environment.grantRequests).toEqual([OWN_HOME_ID, "baseline-board-1", "baseline-board-2"]);
-	await expect(page.locator(".share-collaborators-avatar")).toHaveCount(0);
+	await expect(page.locator(".share-collaborators-avatar")).toHaveCount(5);
 	await attachBaseline(testInfo, {
 		scenario: "cross-board-head-of-line", virtualClock: true, blockedObservationMs: 5_000,
 		grantRequests: environment.grantRequests,

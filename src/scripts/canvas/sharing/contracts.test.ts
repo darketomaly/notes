@@ -215,6 +215,8 @@ describe("sharing contracts", () => {
 		});
 		expect(parseCreateNotesShareGrantResponse({ grant })).toEqual({ grant });
 		expect(parseRevokeNotesShareGrantResponse({ grant })).toEqual({ grant });
+		const legacyGrant = { ...grant, principalLogin: null, revokedAt: "2026-01-02T03:06:05.000Z" };
+		expect(parseRevokeNotesShareGrantResponse({ grant: legacyGrant })).toEqual({ grant: legacyGrant });
 	});
 
 	it("parses generic notes api error envelopes", () => {

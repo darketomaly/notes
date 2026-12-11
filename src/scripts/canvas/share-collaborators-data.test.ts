@@ -3,28 +3,32 @@ import {
 	createShareCollaboratorsDataController,
 	type ShareCollaboratorsScope,
 } from "./share-collaborators-data";
-import type { NotesShareGrant } from "./sharing/contracts";
+import type { NotesEffectiveCollaborator } from "./sharing/effective-collaborators-contracts";
 import type { NotesShareGrantsClient } from "./sharing/share-grants-client";
+import { createBoard, type Board } from "./model";
 
 const home: ShareCollaboratorsScope = {
 	userId: "7", ownerUserId: null, workspaceId: "default", boardId: "home",
 };
 const child = { ...home, boardId: "child" };
-const grant: NotesShareGrant = {
-	grantId: "1", workspaceId: "default", scopeRootBoardId: "home", role: "editor",
+const grant: NotesEffectiveCollaborator = {
 	principalUserId: 8, principalLogin: "octocat", principalAvatarUrl: null,
-	createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z", revokedAt: null,
+	effectiveRole: "editor", grants: [{
+		grantId: "1", role: "editor", isInherited: false, canManage: true,
+		grantingScope: { boardId: "home", boardTitle: "Home" },
+	}],
 };
 
-function setup(maxEntries?: number) {
+function setup(maxEntries?: number, root?: Board) {
 	let scope: ShareCollaboratorsScope | null = home;
 	let time = 0;
-	const listGrants = vi.fn<NotesShareGrantsClient["listGrants"]>().mockResolvedValue([grant]);
+	const listGrants = vi.fn<NotesShareGrantsClient["listCollaborators"]>().mockResolvedValue([grant]);
 	const onCollaborators = vi.fn();
 	const onError = vi.fn();
 	const onScopeChange = vi.fn();
 	const controller = createShareCollaboratorsDataController({
-		getScope: () => scope, listGrants, onCollaborators, onError, onScopeChange,
+		getScope: () => scope, listCollaborators: listGrants, onCollaborators, onError, onScopeChange,
+		getRootBoard: root ? () => root : undefined,
 		maxEntries, now: () => time,
 	});
 	return {
@@ -54,7 +58,7 @@ describe("collaborator data cache", () => {
 		await data.refresh();
 		data.setScope(child);
 		await data.refresh();
-		const pending = Promise.withResolvers<NotesShareGrant[]>();
+		const pending = Promise.withResolvers<NotesEffectiveCollaborator[]>();
 		data.listGrants.mockReturnValueOnce(pending.promise);
 		data.setTime(30_000);
 		data.setScope(home);
@@ -74,7 +78,7 @@ describe("collaborator data cache", () => {
 
 	it.each(["success", "failure"])("does not block a different board or publish an old-board %s", async (result) => {
 		const data = setup();
-		const pending = Promise.withResolvers<NotesShareGrant[]>();
+		const pending = Promise.withResolvers<NotesEffectiveCollaborator[]>();
 		data.listGrants.mockReturnValueOnce(pending.promise);
 		const oldRequest = data.refresh();
 		data.setScope(child);
@@ -97,7 +101,7 @@ describe("collaborator data cache", () => {
 		{ userId: "8" }, { ownerUserId: "42" }, { workspaceId: "team" },
 	])("isolates cache and late responses after scope changes: %j", async (change) => {
 		const data = setup();
-		const old = Promise.withResolvers<NotesShareGrant[]>();
+		const old = Promise.withResolvers<NotesEffectiveCollaborator[]>();
 		data.listGrants.mockReturnValueOnce(old.promise);
 		const pending = data.refresh();
 		await Promise.resolve();
@@ -118,11 +122,11 @@ describe("collaborator data cache", () => {
 
 	it("invalidates both cached and pending results after grant changes", async () => {
 		const data = setup();
-		const old = Promise.withResolvers<NotesShareGrant[]>();
+		const old = Promise.withResolvers<NotesEffectiveCollaborator[]>();
 		data.listGrants.mockReturnValueOnce(old.promise);
 		const pending = data.refresh();
 		await Promise.resolve();
-		data.invalidate(home);
+		data.invalidateAffected(home, "home");
 		data.listGrants.mockResolvedValueOnce([]);
 		await data.refresh({ force: true });
 		expect(data.listGrants.mock.calls[0][1]?.signal?.aborted).toBe(true);
@@ -164,7 +168,7 @@ describe("collaborator data cache", () => {
 
 	it("aborts evicted requests and ignores responses after logout/reset", async () => {
 		const data = setup(1);
-		const old = Promise.withResolvers<NotesShareGrant[]>();
+		const old = Promise.withResolvers<NotesEffectiveCollaborator[]>();
 		data.listGrants.mockReturnValueOnce(old.promise);
 		const pending = data.refresh();
 		await Promise.resolve();
@@ -183,4 +187,97 @@ describe("collaborator data cache", () => {
 		await data.refresh();
 		expect(data.listGrants).toHaveBeenCalledTimes(3);
 	});
+
+	it("invalidates granting-board descendants while retaining an unrelated warm board", async () => {
+		const root = hierarchy();
+		const data = setup(undefined, root);
+		for (const boardId of ["home", "child", "grandchild", "sibling"]) {
+			data.setScope({ ...home, boardId });
+			await data.refresh();
+		}
+		expect(data.invalidateAffected(home, "child")).toBe(false);
+		await data.refresh();
+		expect(data.listGrants).toHaveBeenCalledTimes(4);
+		for (const boardId of ["child", "grandchild", "home"]) {
+			data.setScope({ ...home, boardId });
+			await data.refresh();
+		}
+		expect(data.listGrants).toHaveBeenCalledTimes(6);
+	});
+
+	it("blocks changed hierarchy reads until its own acknowledgement and preserves unaffected hits", async () => {
+		const root = hierarchy();
+		const data = setup(undefined, root);
+		data.setScope(child);
+		await data.refresh();
+		const group = root.items[0];
+		if (group.type !== "group") throw new Error("Missing child fixture.");
+		group.board.title = "Renamed";
+		expect(data.observeHierarchy(root, 12)).toBe(true);
+		await data.refresh({ force: true });
+		expect(data.onCollaborators).toHaveBeenLastCalledWith([]);
+		expect(data.listGrants).toHaveBeenCalledTimes(1);
+		expect(data.acknowledgeHierarchy(11)).toBe(false);
+		group.board.title = "Renamed again";
+		expect(data.observeHierarchy(root, 13)).toBe(true);
+		expect(data.acknowledgeHierarchy(12)).toBe(false);
+		await data.refresh();
+		expect(data.listGrants).toHaveBeenCalledTimes(1);
+		expect(data.acknowledgeHierarchy(13)).toBe(true);
+		await data.refresh();
+		expect(data.listGrants).toHaveBeenCalledTimes(2);
+	});
+
+	it("tracks both sides of a moved/deleted subtree and does not invalidate unrelated titles", async () => {
+		const root = hierarchy();
+		const data = setup(undefined, root);
+		for (const boardId of ["home", "child", "grandchild", "sibling"]) {
+			data.setScope({ ...home, boardId });
+			await data.refresh();
+		}
+		const moved = root.items.shift();
+		const sibling = root.items[0];
+		if (!moved || sibling.type !== "group") throw new Error("Missing hierarchy fixture.");
+		sibling.board.items.push(moved);
+		expect(data.observeHierarchy(root)).toBe(true);
+		await data.refresh();
+		expect(data.listGrants).toHaveBeenCalledTimes(4);
+		data.setScope(child);
+		await data.refresh();
+		expect(data.listGrants).toHaveBeenCalledTimes(5);
+		sibling.board.items = [];
+		expect(data.observeHierarchy(root)).toBe(true);
+		data.setScope(home);
+		await data.refresh();
+		expect(data.listGrants).toHaveBeenCalledTimes(5);
+	});
+
+	it("clears only the captured namespace when the granting relationship is unavailable", async () => {
+		const data = setup(undefined, hierarchy());
+		await data.refresh();
+		data.setScope(child);
+		await data.refresh();
+		expect(data.invalidateAffected(home, "hidden-or-deleted")).toBe(true);
+		await data.refresh();
+		expect(data.listGrants).toHaveBeenCalledTimes(3);
+		data.setScope({ ...home, userId: "9" });
+		await data.refresh();
+		expect(data.invalidateAffected(home, "home")).toBe(false);
+		await data.refresh();
+		expect(data.listGrants).toHaveBeenCalledTimes(4);
+	});
 });
+
+function hierarchy(): Board {
+	const root = { ...createBoard("Home"), id: "home" };
+	const child = { ...createBoard("Child"), id: "child" };
+	const grandchild = { ...createBoard("Grandchild"), id: "grandchild" };
+	const sibling = { ...createBoard("Sibling"), id: "sibling" };
+	const group = (board: Board) => ({
+		type: "group" as const, id: `group-${board.id}`, title: board.title,
+		x: 0, y: 0, width: 200, height: 100, board,
+	});
+	child.items.push(group(grandchild));
+	root.items.push(group(child), group(sibling));
+	return root;
+}

@@ -1,4 +1,5 @@
 export type CanvasFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+export type CanvasCloudRequestPhase = "requesting" | "retrying";
 
 export const CLOUD_REQUEST_DEADLINE_MS = 15_000;
 export const CLOUD_REQUEST_MAX_ATTEMPTS = 8;
@@ -98,10 +99,15 @@ export async function requestCanvasCloudJson(
 	init: RequestInit,
 	signal: AbortSignal = new AbortController().signal,
 	retryNotBefore = 0,
+	onProgress?: (phase: CanvasCloudRequestPhase) => void,
 ): Promise<{ response: Response; payload: unknown }> {
-	if (retryNotBefore > Date.now()) await waitForRetry(retryNotBefore - Date.now(), signal);
+	if (retryNotBefore > Date.now()) {
+		onProgress?.("retrying");
+		await waitForRetry(retryNotBefore - Date.now(), signal);
+	}
 	for (let attempt = 0; ; attempt += 1) {
 		signal.throwIfAborted();
+		onProgress?.("requesting");
 		try {
 			return await requestWithDeadline(async (requestSignal) => {
 				const response = await fetchImpl(url, { ...init, signal: requestSignal });
@@ -120,6 +126,7 @@ export async function requestCanvasCloudJson(
 				throw new CanvasCloudRetryExhaustedError(error, attempt + 1);
 			}
 			const jitter = Math.floor(Math.random() * Math.min(RETRY_DELAY_MAX_MS, RETRY_DELAY_BASE_MS * 2 ** attempt));
+			onProgress?.("retrying");
 			await waitForRetry(Math.max(jitter, error instanceof CanvasCloudRequestError ? error.retryAfterMs : 0), signal);
 		}
 	}

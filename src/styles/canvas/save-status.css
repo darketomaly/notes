@@ -1,0 +1,95 @@
+.canvas-bottom-toolbar {
+	position: absolute;
+	right: 1.2rem;
+	bottom: 1.2rem;
+	z-index: 6;
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	max-width: calc(100% - 2.4rem);
+	pointer-events: none;
+}
+
+.canvas-bottom-toolbar > * {
+	pointer-events: auto;
+}
+
+.canvas-save-status {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 0.4rem;
+	min-width: 0;
+	padding: 0.28rem 0.5rem;
+	border: 1px solid #2d2f34;
+	border-radius: 0.5rem;
+	background: rgba(9, 10, 13, 0.62);
+	backdrop-filter: blur(8px);
+	color: #b8becb;
+	font-size: 0.78rem;
+	line-height: 1.2;
+	user-select: none;
+}
+
+.canvas-save-status[hidden],
+.canvas-save-status button[hidden] {
+	display: none;
+}
+
+.canvas-save-status-label {
+	min-width: 0;
+}
+
+.canvas-save-status-icon {
+	width: 0.55rem;
+	height: 0.55rem;
+	flex-shrink: 0;
+	border: 1.5px solid currentColor;
+	border-radius: 50%;
+}
+
+.canvas-save-status[data-phase="saving"] .canvas-save-status-icon,
+.canvas-save-status[data-phase="retrying"] .canvas-save-status-icon {
+	border-right-color: transparent;
+	animation: canvas-save-spin 0.9s linear infinite;
+}
+.canvas-save-status[data-phase="saved"] {
+	color: #86c99b;
+}
+
+.canvas-save-status[data-phase="failed"],
+.canvas-save-status[data-phase="disconnected"] {
+	color: #e8ad9d;
+}
+
+.canvas-save-status button {
+	border: 0;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+	padding: 0.1rem;
+	text-decoration: underline;
+	text-underline-offset: 0.15rem;
+}
+
+.canvas-save-status button:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+
+.canvas-save-status button:focus-visible {
+	outline: 1px solid currentColor;
+	outline-offset: 2px;
+	border-radius: 2px;
+}
+
+@keyframes canvas-save-spin {
+	to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.canvas-save-status[data-phase] .canvas-save-status-icon {
+		animation: none;
+	}
+}

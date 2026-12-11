@@ -9,6 +9,18 @@ export interface CanvasAutosaveController {
 	reset: () => void;
 	hasPendingChanges: () => boolean;
 	retryPending: () => Promise<void>;
+	retry: (prepare?: () => Promise<void>) => Promise<void>;
+	getState: () => CanvasAutosaveState;
+	setOnline: (online: boolean) => void;
+	clearSavedStatus: () => void;
+}
+
+export interface CanvasAutosaveState {
+	phase: "idle" | "unsaved" | "saving" | "saved" | "retrying" | "disconnected" | "failed";
+	dirty: boolean;
+	revision: number | null;
+	acknowledgedRevision: number | null;
+	error: unknown;
 }
 
 export interface CanvasAutosaveDeferredChange extends CanvasStateMutationMarker {
@@ -21,6 +33,7 @@ export interface CreateCanvasAutosaveControllerOptions {
 	maxWaitMs?: number;
 	onSaveError?: (error: unknown) => void;
 	onSaveSuccess?: () => void;
+	onStateChange?: (state: CanvasAutosaveState) => void;
 }
 
 interface SaveMarker {
@@ -37,6 +50,7 @@ export function createCanvasAutosaveController({
 	maxWaitMs = DEFAULT_CANVAS_AUTOSAVE_MAX_WAIT_MS,
 	onSaveError,
 	onSaveSuccess,
+	onStateChange,
 }: CreateCanvasAutosaveControllerOptions): CanvasAutosaveController {
 	let queuedChange: CanvasStateChange | CanvasAutosaveDeferredChange | null = null;
 	let queuedMarker: SaveMarker | null = null;
@@ -48,6 +62,27 @@ export function createCanvasAutosaveController({
 	let savingScopeRevision: number | null = null;
 	let scopeController = new AbortController();
 	let retryExhausted = false;
+	let latestMarker: SaveMarker | null = null;
+	let lastError: unknown = null;
+	let online = true;
+	let retrying = false;
+	let workingScopeRevision: number | null = null;
+	let showSaved = false;
+
+	const getState = (): CanvasAutosaveState => {
+		const dirty = latestMarker !== null && (!lastSavedMarker || compareSaveMarkers(latestMarker, lastSavedMarker) > 0);
+		const working = workingScopeRevision === scopeRevision || savingScopeRevision === scopeRevision;
+		return {
+			phase: !dirty ? (showSaved ? "saved" : "idle")
+				: !online ? "disconnected" : lastError !== null ? "failed"
+				: working ? (retrying ? "retrying" : "saving") : "unsaved",
+			dirty,
+			revision: latestMarker?.revision ?? null,
+			acknowledgedRevision: lastSavedMarker?.revision ?? null,
+			error: lastError,
+		};
+	};
+	const emitState = (): void => { onStateChange?.(getState()); };
 
 	const clearTimers = (): void => {
 		if (debounceHandle !== null) clearTimeout(debounceHandle);
@@ -67,6 +102,9 @@ export function createCanvasAutosaveController({
 			revision: change.revision,
 			updatedAt: "document" in change ? change.document.metadata.updatedAt : change.updatedAt,
 		};
+		if (latestMarker && compareSaveMarkers(changeMarker, latestMarker) <= 0) return;
+		latestMarker = changeMarker;
+		lastError = null;
 		if (!queuedMarker || compareSaveMarkers(changeMarker, queuedMarker) > 0) {
 			queuedChange = change;
 			queuedMarker = changeMarker;
@@ -78,6 +116,7 @@ export function createCanvasAutosaveController({
 
 		debounceHandle = setTimeout(scheduleFlush, debounceMs);
 		maxWaitHandle ??= setTimeout(scheduleFlush, maxWaitMs);
+		emitState();
 	};
 
 	const persistQueuedChanges = async (): Promise<void> => {
@@ -91,23 +130,34 @@ export function createCanvasAutosaveController({
 			clearTimers();
 
 			savingScopeRevision = saveScopeRevision;
+			retrying = false;
+			emitState();
 			try {
 				changeToSave = "capture" in pendingChange ? pendingChange.capture() : pendingChange;
 				markerToSave = createSaveMarker(changeToSave.revision, changeToSave.document);
 				if (lastSavedMarker && compareSaveMarkers(markerToSave, lastSavedMarker) <= 0) {
 					continue;
 				}
-				await persistenceAdapter.saveDocument(changeToSave.document, scopeController.signal);
+				if (!latestMarker || compareSaveMarkers(markerToSave, latestMarker) > 0) latestMarker = markerToSave;
+				await persistenceAdapter.saveDocument(changeToSave.document, scopeController.signal, {
+					onProgress: (phase) => {
+						if (saveScopeRevision !== scopeRevision) return;
+						retrying = phase === "retrying";
+						emitState();
+					},
+				});
 			} catch (error) {
 				if (saveScopeRevision !== scopeRevision) {
 					onSaveError?.(error);
 					continue;
 				}
 				retryExhausted = error instanceof CanvasCloudRetryExhaustedError;
+				lastError = error;
 				if (!queuedMarker || compareSaveMarkers(markerToSave, queuedMarker) > 0) {
 					queuedChange = changeToSave ?? pendingChange;
 					queuedMarker = markerToSave;
 				}
+				emitState();
 				throw error;
 			} finally {
 				savingScopeRevision = null;
@@ -115,17 +165,41 @@ export function createCanvasAutosaveController({
 			if (saveScopeRevision === scopeRevision) {
 				retryExhausted = false;
 				lastSavedMarker = markerToSave;
+				lastError = null;
+				showSaved = true;
 				onSaveSuccess?.();
+				emitState();
 			}
 		}
 	};
 
-	const flush = (): Promise<void> => {
+	const flush = (prepare?: () => Promise<void>): Promise<void> => {
 		clearTimers();
 		if (!activeSave) {
-			activeSave = Promise.resolve().then(persistQueuedChanges).finally(() => {
+			const flushScopeRevision = scopeRevision;
+			workingScopeRevision = flushScopeRevision;
+			retrying = Boolean(prepare);
+			lastError = null;
+			activeSave = Promise.resolve().then(async () => {
+				if (prepare) {
+					await prepare();
+					if (flushScopeRevision !== scopeRevision) return;
+				}
+				await persistQueuedChanges();
+			}).catch((error: unknown) => {
+				if (flushScopeRevision === scopeRevision) {
+					lastError = error;
+					emitState();
+				}
+				throw error;
+			}).finally(() => {
 				activeSave = null;
+				workingScopeRevision = null;
+				retrying = false;
+				emitState();
+				if (queuedChange && flushScopeRevision !== scopeRevision) scheduleFlush();
 			});
+			emitState();
 		}
 		return activeSave;
 	};
@@ -139,11 +213,23 @@ export function createCanvasAutosaveController({
 		queuedChange = null;
 		queuedMarker = null;
 		lastSavedMarker = null;
+		latestMarker = null;
+		lastError = null;
+		showSaved = false;
+		retrying = false;
 		clearTimers();
+		emitState();
 	};
 
 	return {
-		enqueueChange, flush, reset,
+		enqueueChange, flush: () => flush(), reset, getState,
+		retry: (prepare) => queuedChange || savingScopeRevision === scopeRevision ? flush(prepare) : Promise.resolve(),
+		setOnline: (value) => {
+			if (online === value) return;
+			online = value;
+			emitState();
+		},
+		clearSavedStatus: () => { showSaved = false; emitState(); },
 		hasPendingChanges: () => queuedChange !== null || savingScopeRevision === scopeRevision,
 		retryPending: async () => {
 			if (!retryExhausted) return;

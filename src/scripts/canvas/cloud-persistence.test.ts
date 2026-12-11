@@ -302,7 +302,7 @@ describe("createAuthAwareCanvasDocumentPersistenceAdapter", () => {
 
 		expect(getSession).not.toHaveBeenCalled();
 		expect(cloudLoad).toHaveBeenCalledOnce();
-		expect(cloudSave).toHaveBeenCalledExactlyOnceWith(document, expect.any(AbortSignal));
+		expect(cloudSave).toHaveBeenCalledExactlyOnceWith(document, expect.any(AbortSignal), undefined);
 	});
 
 	it("uses an observed logout immediately instead of waiting for the old auth cache to expire", async () => {

@@ -19,7 +19,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 ## Current architecture map
 
 - `src/components/Canvas.astro`
-  - Canvas shell and static UI elements (layers, persistent own-Home button + breadcrumbs toolbar, share header/invite + collaborator popovers, no-access empty state, context menu, scrollbars, persistence-source status HUD, and a separate persistent tab-sync status).
+  - Canvas shell and static UI elements (layers, persistent own-Home button + breadcrumbs toolbar, share header/invite + collaborator popovers, no-access empty state, context menu, scrollbars, persistence-source status HUD, separate persistent tab-sync status, and the bottom-right save-status/zoom toolbar).
 - `src/scripts/canvas.ts`
   - Composition root: wires modules, board state, item rendering, top-level event plumbing, and startup auth-aware document hydration.
 - `src/scripts/canvas/model.ts`
@@ -53,13 +53,17 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
   - `contracts.ts`: typed realtime protocol session/event envelope parsers (`notes-realtime.v1`) for cursor/selection/caret/leave presence payload families.
   - `session-client.ts`: authenticated realtime session negotiation client for `GET /v1/notes/realtime/session` (foundation only; no live transport wiring yet).
 - `src/scripts/canvas/autosave.ts`
-  - Autosave coordinator with configurable 450 ms debounce/2-second maximum wait, deferred newest-input snapshot capture and revision/timestamp race guards. `flush()` drains pending/in-flight saves and retains captured failures by identity for retry; `reset()` cancels outgoing work and both timers. Exposes current-scope pending work, exhausted-transient retry and a persistence-success callback for committed-state tab invalidations.
+  - Autosave coordinator with configurable 450 ms debounce/2-second maximum wait, deferred snapshot capture and revision/timestamp race guards. Owns typed current-scope save state and latest-local/acknowledged markers; `flush()` drains work, `retry(...)` serializes authorization and retry, and `reset()` cancels outgoing work/timers/feedback. Successful persistence also publishes committed-state tab invalidations.
+- `src/scripts/canvas/save-status.ts`
+  - Accessible bottom-right save feedback, retry/recovery action lifecycle, canvas hit-through isolation and dirty-page unload warnings, styled by `src/styles/canvas/save-status.css`.
+- `src/scripts/canvas/recovery.ts`
+  - Explicit authorized JSON recovery download, pruning unreadable board subtrees, dangling references and ACL metadata without adding browser draft storage.
 - `src/scripts/canvas/persistence.ts`
   - Persistence adapter contract (`loadDocument`/`saveDocument`) plus the localhost-only development document adapter, isolated in `notes.canvas.document.development` and round-tripped through document parsing/normalization (in-memory development fallback if storage is blocked).
 - `src/scripts/canvas/cloud-persistence.ts`
   - Cloud session probe, immutable save-attempt/reconciliation state, and auth-required persistence boundary (`api.darketomaly.com`) with no guest/cache fallback. Owns scope cancellation, verified-session caching, explicit conflicts and authorized committed-version adoption.
 - `src/scripts/canvas/cloud-requests.ts`
-  - Shared auth/document JSON request boundary: cancellable header/body deadlines, bounded transient retries, full-jitter backoff and Retry-After cooldowns.
+  - Shared auth/document JSON request boundary: cancellable header/body deadlines, bounded transient retries, full-jitter backoff, Retry-After cooldowns and optional requesting/retrying progress notifications.
 - `src/scripts/canvas/permissions.ts`
   - Client-side hierarchical read/edit gatekeeper that maps scope-root access to board-descendant permissions and centralizes mutation guards.
 - `src/scripts/canvas/cloud-conflict-apply.ts`
@@ -228,6 +232,14 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Top-right source status pill reports **Loaded cloud notes**, or **Loaded development notes** on localhost. No production local-notes mode exists.
 - The same status pill surface is now shared with invite outcome notifications, rather than duplicating toast/message UI.
 
+### Saving feedback + recovery
+
+- A compact save indicator sits immediately left of the bottom-right zoom display. It shows **Unsaved changes**, animated **Saving...**, **Retrying...**, **Offline - unsaved**, **Save failed** or **Save conflict**; reduced motion disables the spinner. The label is a polite live region, and toolbar interactions block canvas hit-through while preserving editor focus for recovery actions.
+- **Saved** requires a current-scope persistence acknowledgement covering the latest local revision. Older acknowledgements cannot clear newer dirty work; failed/conflicting/discarded work never claims success. Localhost development acknowledgements explicitly say **Saved locally**. Initial hydration is idle/hidden, and an applied peer snapshot clears previous Saved feedback rather than treating peer delivery as durability.
+- Failed/offline feedback remains visible with an explicit authorized JSON **Download** recovery action. **Retry** verifies the same authenticated document scope through an isolated committed read before draining the existing save queue; it does not apply that read over pending edits or blindly adopt its version. Offline disables Retry, and genuine conflicts offer recovery rather than overwrite. Unchanged failed/offline editor blur does not implicitly retry.
+- Save status/actions are hidden during hydration and in logged-out, denied or read-only scopes. Shared-to-own Home displays the outgoing save until acknowledgement, then resets its feedback before own-Home hydration; failures keep the original scope and pending work visible.
+- Dirty pages request the browser's native unload warning where permitted. Cancelling it leaves editing, auth refresh and URL sync alive: cleanup runs only on actual non-bfcache `pagehide`, not `beforeunload`. Warning and recovery download do not guarantee that unacknowledged changes survive refresh, close or crash; no persistent browser draft/outbox is added.
+
 ### Realtime collaboration foundation (pre-UX transport)
 
 - The client now has typed parsers for realtime session negotiation and presence event envelopes (`notes-realtime.v1`), aligned to backend response/event wire contracts.
@@ -255,7 +267,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Cloud `403 forbidden` hydration now fails closed as an explicit no-access state (no fallback to local guest/cache snapshots).
 - Cloud save retries retain identical request bytes, UUID `saveId` and `baseVersion` until acknowledged or definitively rejected. The backend atomically stores one latest actor/payload-bound save identity per owner/workspace document; an identical replay at `baseVersion + 1` returns the existing acknowledgement without another write. A subsequent remote write is a genuine conflict, not permission to replay the old snapshot.
 - Cloud `409 version_conflict` explicitly fails and retains unresolved local work. Client timestamps never select a cloud winner or authorize snapshot replay; a server conflict snapshot cannot silently replace pending edits. This is safe legacy snapshot persistence, not cross-user live editing or automatic merge.
-- Unacknowledged work exists only in the open page; refresh/close can still lose it. Input-triggered saving is implemented (2A.4); the persistent bottom-right Saving/Saved indicator and dirty-page unload warning remain planned prompt 2A.5.
+- Unacknowledged work exists only in the open page; refresh/close can still lose it. Input-triggered saving and acknowledgement-based feedback reduce ambiguity, but unload warnings and explicit recovery downloads are not automatic refresh/crash recovery.
 - Invalid persisted payloads fail closed (ignored load) while parseable-but-messy payloads are normalized through migration/normalization helpers before apply.
 - Same-origin tabs use BroadcastChannel for immediate snapshot delivery. If it is unavailable or sending fails, other tabs reload committed changes after a successful save through authenticated persistence; this fallback is not immediate unsaved-edit transport.
 - Tab-sync envelopes are scoped by workspace, authenticated user, and owner/self context; deferred snapshots are rechecked against that scope before apply.
@@ -266,7 +278,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Canonical document snapshots now include collaboration-ready metadata (`ownerId`, `workspaceId`, `updatedAt`) and an optional ACL shared-with list shape for future auth + sharing integration.
 - This metadata is normalized at the document boundary and has no current UI/auth behavior change yet.
 - Document parsing now routes through explicit migration hooks before normalization, so future schema upgrades can add version-step migrations without touching UI modules.
-- The async persistence contract remains `loadDocument`/`saveDocument`, with optional caller AbortSignals and `cancelPending()`. Only the localhost development adapter serializes documents into browser storage, using the same `parseCanvasDocument(...)` boundary as cloud documents.
+- The async persistence contract remains `loadDocument`/`saveDocument`, with optional caller AbortSignals, save progress options and `cancelPending()`. Requesting/retrying progress is not an acknowledgement. Only the localhost development adapter serializes documents into browser storage, using the same `parseCanvasDocument(...)` boundary as cloud documents.
 - Cloud persistence uses `GET/PUT https://api.darketomaly.com/v1/notes/document` with optimistic base-version writes and `GET https://api.darketomaly.com/v1/auth/session` for credentialed auth-state routing.
 - PUT success must acknowledge the attempted `baseVersion + 1` and match an echoed `saveId` when present. Ordinary acknowledgements from legacy backends remain compatible, but lost-response reconciliation requires deploying the backend/save-identity migration before Notes. The nullable receipt columns do not change canonical document schema version 1.
 - Auth-aware persistence has no local-document/cache dependencies. Auth checks and document `401` responses revoke read/edit access; `403` responses retain the authenticated no-access UX.
@@ -276,6 +288,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Hydration restores board path, current selection, metadata, and camera transform via the state boundary/camera controls (single canonical apply path).
 - Autosave accepts canonical `onDidChange` snapshots and lightweight `markDocumentMutation()` input markers with a scope-checked capture callback. Both use the same bounded queue; document-apply remains excluded.
 - Autosave race handling keeps only the newest pending change and compares revision first, then `metadata.updatedAt`, so stale queued/in-flight writes do not win over newer snapshots.
+- Autosave exposes current local and acknowledged revisions separately; only current-scope persistence success advances acknowledgement. Scope reset clears both markers, errors and Saved feedback, and stale completion/progress cannot restore them. Connectivity updates immediately on online/offline events, including without another edit.
 - Successful BroadcastChannel publication never resolves or writes localStorage, including after cloud saves. Constructor/send/storage-getter failures cannot escape into the save queue.
 - Without a working broadcaster, a current-scope persistence success writes one version-2 `document-saved` notice (at most 2,048 UTF-8 bytes) to `notes.canvas.tab-sync-event`. Notices contain identity/scope only, never document text/images; the bound is on the notice, not the legacy document. Failed saves and outgoing-scope completions publish no invalidation. The storage key is bounded to one notice, not a document cache or persistent draft/outbox; old version-1 full-document storage events are ignored.
 - The receiver captures its own internally resolved request scope, verifies the session, and reads only authorized committed data using an isolated auth-aware adapter. Notices never choose the request's owner/board or authorize access. Loading alone cannot change the writer's version; only actual permitted snapshot application adopts that read's authoritative version, in the same scope with no pending attempt and no version downgrade. Access denials still fail closed.
@@ -315,6 +328,7 @@ Do not leave `AGENTS.md` stale.
 - `tests\tab-sync.e2e.ts` covers real two-page BroadcastChannel/storage delivery, committed-only fallback with large documents, blocked/full/inaccessible storage, persistent non-spamming degradation, revoked access, and stale reloads after logout. Tab-sync unit coverage is split between `tab-sync.test.ts` (primary/freshness) and `tab-sync-storage.test.ts` (bounded invalidation/reload lifecycle).
 - `cloud-requests.test.ts` and `cloud-save-recovery.test.ts` cover deadlines, eight-attempt exhaustion/cooldowns, immutable lost-response reconciliation, genuine conflicts and scope cancellation. `tests\save-baseline.e2e.ts` exercises queue recovery, overlapping edits, online resume and same-account auth recovery through the actual application with controlled clocks/request barriers.
 - `tests\input-saving.e2e.ts` covers focused note/group/organizer saving at the exact debounce/maximum-wait boundaries, formatting and caret-bold intent, native Chromium IME (including another pending save), blank-line reloads, blur, in-flight input and read-only guards. Autosave unit tests verify coalesced capture counts, immutable retry identity and scope-reset timer cancellation.
+- `tests\save-status.e2e.ts` covers held/latest acknowledgements, spinner placement and reduced motion, persistent retry/exhaustion/conflict feedback, authorized recovery downloads, offline transitions without further input, denied retry, peer feedback clearing, Home scope/loading/failure and hidden unavailable-access status. Its native Edge unload regression dismisses the real warning, verifies continued editing/auth checks/zoom, and reloads acknowledged content without a warning. Autosave state and recovery-pruning unit tests cover the corresponding revision/scope boundaries.
 - `tests\share-collaborator-popover.e2e.ts` exercises the actual controller with native browser DOM nodes, covering synchronous/asynchronous completion, synchronous throws, rejected promises and successful retry, without a new DOM-test dependency.
 - The optional phase-1 proof has separate dependencies: `npm.cmd ci --prefix 'tests\collaboration-spike'`, then `npm.cmd test --prefix 'tests\collaboration-spike'`. It starts/stops loopback-only services and a disposable PostgreSQL cluster; never point it at Railway or pass production credentials. See its README for platform requirements and limitations.
 

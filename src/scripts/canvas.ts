@@ -98,6 +98,8 @@ import { createCanvasPermissionsController } from "./canvas/permissions";
 import { createCanvasStateController } from "./canvas/state";
 import { createCanvasTabSyncController } from "./canvas/tab-sync";
 import { createCanvasTabSyncStatusController } from "./canvas/tab-sync-status";
+import { createCanvasSaveStatusController } from "./canvas/save-status";
+import { createCanvasRecoveryDocument, downloadCanvasRecoveryDocument } from "./canvas/recovery";
 import { createTextToolbarController } from "./canvas/text-toolbar";
 import { createShareInviteControls } from "./canvas/share-invite-controls";
 import { createCanvasStatusPillController } from "./canvas/status-pill";
@@ -147,6 +149,7 @@ interface DomRefs {
 	zoomIndicator: HTMLElement;
 	sourceStatus: HTMLElement;
 	tabSyncStatus: HTMLElement;
+	saveStatus: HTMLElement;
 	zoomMenu: HTMLElement;
 	zoomResetAction: HTMLButtonElement;
 	contextMenu: HTMLElement;
@@ -220,6 +223,7 @@ export function initCanvas(): void {
 	const zoomIndicator = document.getElementById("zoom-indicator");
 	const sourceStatus = document.getElementById("canvas-source-status");
 	const tabSyncStatus = document.getElementById("canvas-tab-sync-status");
+	const saveStatus = document.getElementById("canvas-save-status");
 	const zoomMenu = document.getElementById("zoom-menu");
 	const zoomResetAction = document.getElementById("zoom-reset-action");
 	const contextMenu = document.getElementById("context-menu");
@@ -275,6 +279,7 @@ export function initCanvas(): void {
 		!(zoomIndicator instanceof HTMLElement) ||
 		!(sourceStatus instanceof HTMLElement) ||
 		!(tabSyncStatus instanceof HTMLElement) ||
+		!(saveStatus instanceof HTMLElement) ||
 		!(zoomMenu instanceof HTMLElement) ||
 		!(zoomResetAction instanceof HTMLButtonElement) ||
 		!(contextMenu instanceof HTMLElement) ||
@@ -338,6 +343,7 @@ export function initCanvas(): void {
 		zoomIndicator,
 		sourceStatus,
 		tabSyncStatus,
+		saveStatus,
 		zoomMenu,
 		zoomResetAction,
 		contextMenu,
@@ -386,6 +392,41 @@ export function initCanvas(): void {
 
 	const noteElements = new Map<string, HTMLElement>();
 	const tabSyncStatusController = createCanvasTabSyncStatusController(dom.tabSyncStatus);
+	const saveStatusController = createCanvasSaveStatusController({
+		element: dom.saveStatus,
+		isDirty: () => Boolean(autosaveController?.getState().dirty),
+		onRetry: async () => {
+			if (!canEditCurrentBoard()) throw new CanvasCloudAuthError("Saving requires current edit access.");
+			const scopeKey = getTabSyncScopeKey();
+			await autosaveController?.retry(async () => {
+				await loadCommittedDocumentForCurrentScope(true);
+				if (scopeKey !== getTabSyncScopeKey() || !canEditCurrentBoard()) {
+					throw new CanvasCloudAuthError("Save recovery requires verified access to the same document.");
+				}
+			});
+		},
+		onRecover: () => {
+			if (!canEditCurrentBoard() || !autosaveController?.getState().dirty) {
+				throw new CanvasCloudAuthError("Notes recovery requires current access and pending changes.");
+			}
+			downloadCanvasRecoveryDocument(createCanvasRecoveryDocument(
+				canvasState.createDocumentSnapshot(), canReadBoardById,
+			));
+		},
+		onActionError: (error, action) => {
+			if (action === "retry") {
+				reportCanvasSaveError(error);
+				return;
+			}
+			console.error("Failed to download canvas recovery notes.", error);
+			if (permissionsController.canReadDocument()) {
+				statusPillController.show({
+					message: "Could not download your recovery copy. Pending notes remain in this page.",
+					tone: "error", icon: "cross",
+				});
+			}
+		},
+	});
 	const itemElements = new Map<string, HTMLElement>();
 	let connectionDraft: ConnectionDraft | null = null;
 	let connectionPreviewMousePoint: Point | null = null;
@@ -516,6 +557,7 @@ export function initCanvas(): void {
 				return;
 			}
 			autosaveController?.enqueueChange(change);
+			autosaveController?.setOnline(navigator.onLine);
 			tabSyncController?.publishChange(change);
 		},
 	});
@@ -528,6 +570,7 @@ export function initCanvas(): void {
 		isApplyingRemoteDocument = true;
 		try {
 			canvasState.applyDocumentSnapshot(sanitizedDocument);
+			autosaveController?.clearSavedStatus();
 			acceptCommittedDocumentVersion.get(document)?.();
 		} finally {
 			isApplyingRemoteDocument = false;
@@ -573,7 +616,9 @@ export function initCanvas(): void {
 			scheduleDeferredRemoteFlushIfIdle();
 		},
 		onSaveError: reportCanvasSaveError,
+		onStateChange: (state) => saveStatusController.setState(state),
 	});
+	autosaveController.setOnline(navigator.onLine);
 	tabSyncController = createCanvasTabSyncController({
 		getScopeKey: getTabSyncScopeKey,
 		getCurrentDocumentUpdatedAt: () => canvasState.getDocumentMetadata().updatedAt,
@@ -899,11 +944,24 @@ export function initCanvas(): void {
 				return change;
 			},
 		});
+		autosaveController?.setOnline(navigator.onLine);
 	}
 
 	function flushDocumentInput(): void {
 		if (!canEditCurrentBoard()) return;
+		const phase = autosaveController?.getState().phase;
+		if (phase === "failed" || phase === "disconnected") return;
 		void autosaveController?.flush().catch(reportCanvasSaveError);
+	}
+
+	function syncCanvasSaveUiAccess(): void {
+		saveStatusController.setAccess({
+			visible: hasCompletedInitialPersistenceHydration && !isHydratingPersistenceDocument &&
+				!returnToOwnHomeAfterHydration && permissionsController.canEditDocument() &&
+				canReadBoardById(currentBoard().id),
+			canAct: canEditCurrentBoard(),
+			development: isLocalhostShareDevMode,
+		});
 	}
 
 	function hasActiveInlineEditor(): boolean {
@@ -953,6 +1011,7 @@ export function initCanvas(): void {
 						scheduleAuthContextRefresh();
 						throw new CanvasCloudAuthError("Tab sync session changed before reload.");
 					}
+					if (restoreAccess) persistenceAdapter.setSession(session);
 					return session;
 				},
 			},
@@ -1250,6 +1309,7 @@ export function initCanvas(): void {
 				return;
 			}
 			canvasState.clearHistory();
+			autosaveController?.reset();
 			activePersistenceContext = {
 				workspaceId: DEFAULT_SHARE_WORKSPACE_ID,
 				ownerUserId: null,
@@ -1265,6 +1325,7 @@ export function initCanvas(): void {
 			dom.homeAction.disabled = Boolean(permissionsController.getAccessState().unavailableReason);
 			dom.noAccessHomeAction.disabled = false;
 			syncShareUiAccessState();
+			syncCanvasSaveUiAccess();
 		}
 	}
 
@@ -1501,6 +1562,7 @@ export function initCanvas(): void {
 			}
 
 			if (didPersistenceContextChange) {
+				autosaveController?.reset();
 				activePersistenceContext = nextPersistenceContext;
 			}
 			lastShareCollaboratorsScopeKey = null;
@@ -1663,6 +1725,7 @@ export function initCanvas(): void {
 				element.closest(".toolbar") ||
 				element.closest("#zoom-indicator") ||
 				element.closest("#canvas-tab-sync-status") ||
+				element.closest("#canvas-save-status") ||
 				element.closest("#zoom-menu") ||
 				element.closest("#canvas-no-access-state") ||
 				element.closest("#share-toolbar") ||
@@ -3317,6 +3380,7 @@ export function initCanvas(): void {
 	function renderBoard(): void {
 		const canReadCurrentBoard = ensureCurrentBoardReadable();
 		tabSyncStatusController.setReadable(canReadCurrentBoard && !returnToOwnHomeAfterHydration);
+		syncCanvasSaveUiAccess();
 		if (!canReadCurrentBoard) {
 			closeContextMenu();
 			hideTextToolbar();
@@ -4220,11 +4284,13 @@ export function initCanvas(): void {
 		scheduleAuthContextRefresh();
 	});
 	window.addEventListener("online", () => {
+		autosaveController?.setOnline(true);
 		scheduleAuthContextRefresh();
 		void autosaveController?.retryPending().catch((error: unknown) => {
 			console.error("Failed to resume pending cloud saves after reconnect.", error);
 		});
 	});
+	window.addEventListener("offline", () => { autosaveController?.setOnline(false); });
 	document.addEventListener("visibilitychange", () => {
 		if (document.visibilityState !== "visible") {
 			return;
@@ -4237,13 +4303,15 @@ export function initCanvas(): void {
 		}
 		scheduleAuthContextRefresh();
 	}, AUTH_STATE_REFRESH_INTERVAL_MS);
-	window.addEventListener("beforeunload", () => {
+	window.addEventListener("pagehide", (event) => {
+		if (event.persisted) return;
 		if (authStateRefreshIntervalHandle !== null) {
 			clearInterval(authStateRefreshIntervalHandle);
 			authStateRefreshIntervalHandle = null;
 		}
 		urlStateController.dispose();
 		statusPillController.dispose();
+		saveStatusController.dispose();
 	});
 
 	renderBoard();
@@ -4393,6 +4461,7 @@ export function initCanvas(): void {
 		} finally {
 			hasCompletedInitialPersistenceHydration = true;
 			isHydratingPersistenceDocument = false;
+			syncCanvasSaveUiAccess();
 			scheduleDeferredRemoteFlushIfIdle();
 			scheduleShareCollaboratorsRefresh({ force: true, suppressErrorStatus: true });
 			if (queuedPersistenceHydration) {

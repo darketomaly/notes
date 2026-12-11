@@ -11,6 +11,7 @@ import type { CanvasDocumentPersistenceAdapter } from "./persistence";
 import {
 	CanvasCloudRequestError, CanvasCloudRetryExhaustedError,
 	isTransientCloudError, requestCanvasCloudJson, type CanvasFetch,
+	type CanvasCloudRequestPhase,
 } from "./cloud-requests";
 export { CanvasCloudRequestError } from "./cloud-requests";
 
@@ -20,7 +21,7 @@ export interface CanvasCloudSession {
 }
 
 export interface CanvasCloudSessionClient {
-	getSession: (signal?: AbortSignal) => Promise<CanvasCloudSession>;
+	getSession: (signal?: AbortSignal, onProgress?: (phase: CanvasCloudRequestPhase) => void) => Promise<CanvasCloudSession>;
 }
 
 export interface CanvasCloudDocumentPersistenceAdapter extends CanvasDocumentPersistenceAdapter {
@@ -160,12 +161,12 @@ export function createCanvasCloudSessionClient({
 	let retryNotBefore = 0;
 
 	return {
-		getSession: async (signal) => {
+		getSession: async (signal, onProgress) => {
 			const { response, payload } = await requestCanvasCloudJson(resolvedFetch, requestUrl, {
 				method: "GET",
 				credentials: "include",
 				cache: "no-store",
-			}, signal, retryNotBefore).catch((error: unknown) => {
+			}, signal, retryNotBefore, onProgress).catch((error: unknown) => {
 				if (error instanceof CanvasCloudRetryExhaustedError) retryNotBefore = error.retryNotBefore;
 				throw error;
 			});
@@ -313,7 +314,7 @@ export function createCanvasCloudDocumentPersistenceAdapter({
 			knownAccessState = normalizeCloudAccessState(envelope, parsedDocument);
 			return parsedDocument;
 		},
-		saveDocument: async (document, signal) => {
+		saveDocument: async (document, signal, options) => {
 			const requestContext = resolveRequestContext();
 			resetKnownStateForContext(requestContext);
 			if (blockedConflict) throw blockedConflict;
@@ -337,7 +338,7 @@ export function createCanvasCloudDocumentPersistenceAdapter({
 				const { response, payload } = await requestCanvasCloudJson(fetchForContext(requestContext), endpointUrl, {
 					method: "PUT", credentials: "include",
 					headers: { "Content-Type": "application/json" }, body: attempt.body,
-				}, requestSignal, attempt.retryNotBefore).catch((error: unknown) => {
+				}, requestSignal, attempt.retryNotBefore, options?.onProgress).catch((error: unknown) => {
 					if (error instanceof CanvasCloudRetryExhaustedError) attempt.retryNotBefore = error.retryNotBefore;
 					if (pendingSave === attempt && error instanceof CanvasCloudRequestError && !isTransientCloudError(error)) {
 						pendingSave = null;
@@ -407,7 +408,10 @@ export function createAuthAwareCanvasDocumentPersistenceAdapter({
 		return cachedSession;
 	};
 
-	const resolveSessionState = async (signal?: AbortSignal): Promise<CanvasCloudSession> => {
+	const resolveSessionState = async (
+		signal?: AbortSignal,
+		onProgress?: (phase: CanvasCloudRequestPhase) => void,
+	): Promise<CanvasCloudSession> => {
 		const now = Date.now();
 		if (cachedSession && now - cachedSessionTimestamp < authCacheMs) {
 			return cachedSession;
@@ -415,7 +419,9 @@ export function createAuthAwareCanvasDocumentPersistenceAdapter({
 
 		const revision = sessionRevision;
 		try {
-			const session = await sessionClient.getSession(AbortSignal.any([sessionController.signal, ...(signal ? [signal] : [])]));
+			const session = await sessionClient.getSession(
+				AbortSignal.any([sessionController.signal, ...(signal ? [signal] : [])]), onProgress,
+			);
 			assertCurrentSession(revision);
 			return cacheSession(session);
 		} catch (error) {
@@ -481,8 +487,8 @@ export function createAuthAwareCanvasDocumentPersistenceAdapter({
 				throw error;
 			}
 		},
-		saveDocument: async (document, signal) => {
-			const sessionState = await resolveSessionState(signal);
+		saveDocument: async (document, signal, options) => {
+			const sessionState = await resolveSessionState(signal, options?.onProgress);
 			if (sessionState !== cachedSession) {
 				throw new CanvasCloudAuthError("Cloud session changed during the request.");
 			}
@@ -494,7 +500,7 @@ export function createAuthAwareCanvasDocumentPersistenceAdapter({
 
 			try {
 				assertCurrentSession(revision);
-				await cloudAdapter.saveDocument(document, AbortSignal.any([sessionController.signal, ...(signal ? [signal] : [])]));
+				await cloudAdapter.saveDocument(document, AbortSignal.any([sessionController.signal, ...(signal ? [signal] : [])]), options);
 				assertCurrentSession(revision);
 			} catch (error) {
 				assertCurrentSession(revision);

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CANVAS_DOCUMENT_VERSION, type CanvasDocumentV1 } from "./document";
-import { createCanvasAutosaveController } from "./autosave";
+import { createCanvasAutosaveController, type CanvasAutosaveState } from "./autosave";
 import type { CanvasDocumentPersistenceAdapter } from "./persistence";
 import type { CanvasStateChange } from "./state";
 import { CanvasCloudRetryExhaustedError } from "./cloud-requests";
@@ -153,7 +153,7 @@ describe("createCanvasAutosaveController", () => {
 		await expect(controller.flush()).rejects.toBe(failure);
 		await controller.flush();
 		expect(saveDocument).toHaveBeenCalledTimes(2);
-		expect(saveDocument.mock.calls[0]).toEqual(saveDocument.mock.calls[1]);
+		expect(saveDocument.mock.calls[0].slice(0, 2)).toEqual(saveDocument.mock.calls[1].slice(0, 2));
 	});
 
 	it("reports background save failures through the existing error callback", async () => {
@@ -359,6 +359,109 @@ describe("createCanvasAutosaveController", () => {
 		expect(saveDocument).not.toHaveBeenCalled();
 		expect(controller.hasPendingChanges()).toBe(false);
 		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it("never reports Saved for an older acknowledgement while newer input is pending", async () => {
+		vi.useFakeTimers();
+		const first = Promise.withResolvers<void>();
+		const second = Promise.withResolvers<void>();
+		const states: CanvasAutosaveState[] = [];
+		const saveDocument = vi.fn<CanvasDocumentPersistenceAdapter["saveDocument"]>()
+			.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+		const controller = createCanvasAutosaveController({
+			persistenceAdapter: createPersistenceAdapter({ saveDocument }), onStateChange: (state) => states.push(state),
+		});
+		controller.enqueueChange(createStateChange(1, "2026-01-01T00:00:00.000Z"));
+		expect(controller.getState()).toMatchObject({ phase: "unsaved", dirty: true, revision: 1 });
+		const flushing = controller.flush();
+		await vi.advanceTimersByTimeAsync(0);
+		controller.enqueueChange(createStateChange(2, "2026-01-01T00:00:01.000Z"));
+		first.resolve();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(saveDocument).toHaveBeenCalledTimes(2);
+		expect(controller.getState()).toMatchObject({ phase: "saving", dirty: true, revision: 2, acknowledgedRevision: 1 });
+		expect(states.some((state) => state.phase === "saved")).toBe(false);
+		second.resolve();
+		await flushing;
+		expect(controller.getState()).toMatchObject({ phase: "saved", dirty: false, revision: 2, acknowledgedRevision: 2 });
+	});
+
+	it("does not label discarded scope work or a peer-applied snapshot Saved", async () => {
+		const pending = Promise.withResolvers<void>();
+		const controller = createCanvasAutosaveController({
+			persistenceAdapter: createPersistenceAdapter({ saveDocument: () => pending.promise }),
+		});
+		controller.enqueueChange(createStateChange(1, "2026-01-01T00:00:00.000Z"));
+		const flushing = controller.flush();
+		await Promise.resolve();
+		controller.reset();
+		pending.resolve();
+		await flushing;
+		expect(controller.getState()).toMatchObject({ phase: "idle", dirty: false, acknowledgedRevision: null });
+		controller.enqueueChange(createStateChange(2, "2026-01-01T00:00:01.000Z"));
+		await controller.flush();
+		controller.clearSavedStatus();
+		expect(controller.getState()).toMatchObject({ phase: "idle", dirty: false });
+	});
+
+	it("keeps failed/disconnected work dirty until an explicit successful retry", async () => {
+		const failure = new CanvasCloudRetryExhaustedError(new TypeError("Offline."), 8);
+		const saveDocument = vi.fn<CanvasDocumentPersistenceAdapter["saveDocument"]>()
+			.mockRejectedValueOnce(failure).mockResolvedValue(undefined);
+		const controller = createCanvasAutosaveController({ persistenceAdapter: createPersistenceAdapter({ saveDocument }) });
+		controller.enqueueChange(createStateChange(1, "2026-01-01T00:00:00.000Z"));
+		await expect(controller.flush()).rejects.toBe(failure);
+		expect(controller.getState()).toMatchObject({ phase: "failed", dirty: true, error: failure });
+		controller.setOnline(false);
+		expect(controller.getState()).toMatchObject({ phase: "disconnected", dirty: true });
+		controller.setOnline(true);
+		expect(controller.getState().phase).toBe("failed");
+		await controller.retry();
+		expect(controller.getState()).toMatchObject({ phase: "saved", dirty: false, acknowledgedRevision: 1 });
+	});
+
+	it("serializes authorized retry preparation before writing and retains preparation failures", async () => {
+		const authorize = Promise.withResolvers<void>();
+		const saveDocument = vi.fn<CanvasDocumentPersistenceAdapter["saveDocument"]>().mockResolvedValue(undefined);
+		const controller = createCanvasAutosaveController({ persistenceAdapter: createPersistenceAdapter({ saveDocument }) });
+		controller.enqueueChange(createStateChange(1, "2026-01-01T00:00:00.000Z"));
+		const denied = new Error("Access revoked.");
+		await expect(controller.retry(async () => { throw denied; })).rejects.toBe(denied);
+		expect(controller.getState()).toMatchObject({ phase: "failed", dirty: true, error: denied });
+		expect(saveDocument).not.toHaveBeenCalled();
+		const retrying = controller.retry(() => authorize.promise);
+		await Promise.resolve();
+		controller.enqueueChange(createStateChange(2, "2026-01-01T00:00:01.000Z"));
+		expect(controller.getState()).toMatchObject({ phase: "retrying", dirty: true });
+		expect(saveDocument).not.toHaveBeenCalled();
+		authorize.resolve();
+		await retrying;
+		expect(saveDocument.mock.calls[0][0].rootBoard.title).toBe("2");
+		expect(controller.getState()).toMatchObject({ phase: "saved", dirty: false });
+	});
+
+	it("ignores outgoing request progress after a scope reset", async () => {
+		const pending = Promise.withResolvers<void>();
+		let report: NonNullable<import("./persistence").CanvasDocumentSaveOptions["onProgress"]> = () => {};
+		const controller = createCanvasAutosaveController({
+			persistenceAdapter: createPersistenceAdapter({
+				saveDocument: (_document, _signal, options) => {
+					report = options?.onProgress ?? report;
+					report("retrying");
+					return pending.promise;
+				},
+			}),
+		});
+		controller.enqueueChange(createStateChange(1, "2026-01-01T00:00:00.000Z"));
+		const flushing = controller.flush();
+		await Promise.resolve();
+		expect(controller.getState().phase).toBe("retrying");
+		controller.reset();
+		report("requesting");
+		expect(controller.getState().phase).toBe("idle");
+		pending.resolve();
+		await flushing;
+		expect(controller.getState().phase).toBe("idle");
 	});
 });
 

@@ -7,10 +7,15 @@ import {
 	createFullCanvasDocumentAccessState,
 	type CanvasDocumentAccessState,
 } from "./cloud-persistence";
+import type { CanvasCloudRequestPhase } from "./cloud-requests";
+
+export interface CanvasDocumentSaveOptions {
+	onProgress?: (phase: CanvasCloudRequestPhase) => void;
+}
 
 export interface CanvasDocumentPersistenceAdapter {
 	loadDocument: (signal?: AbortSignal) => Promise<CanvasDocumentV1 | null>;
-	saveDocument: (document: CanvasDocumentV1, signal?: AbortSignal) => Promise<void>;
+	saveDocument: (document: CanvasDocumentV1, signal?: AbortSignal, options?: CanvasDocumentSaveOptions) => Promise<void>;
 	cancelPending?: () => void;
 }
 

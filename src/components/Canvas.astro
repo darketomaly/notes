@@ -164,9 +164,18 @@ import "../styles/canvas.css";
 		aria-atomic="true"
 		hidden
 	></div>
-	<button class="zoom-indicator" id="zoom-indicator" type="button" aria-live="polite">
-		100%
-	</button>
+	<div class="canvas-bottom-toolbar">
+		<div class="canvas-save-status" id="canvas-save-status" hidden>
+			<span class="canvas-save-status-icon" aria-hidden="true"></span>
+			<span class="canvas-save-status-label" role="status" aria-live="polite" aria-atomic="true"></span>
+			<button class="canvas-save-retry" type="button" aria-label="Retry saving notes" hidden>Retry</button>
+			<button class="canvas-save-recover" type="button" aria-label="Download unsaved notes"
+				title="Download a JSON recovery copy. This does not save your notes to the cloud." hidden>Download</button>
+		</div>
+		<button class="zoom-indicator" id="zoom-indicator" type="button" aria-live="polite">
+			100%
+		</button>
+	</div>
 	<div class="context-menu" id="zoom-menu" hidden>
 		<button type="button" id="zoom-reset-action">Reset to 100%</button>
 	</div>

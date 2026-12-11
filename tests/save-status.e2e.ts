@@ -40,7 +40,7 @@ test("held saves show a spinner beside usable zoom and only the newest acknowled
 		await expect(statusLabel(page)).toHaveText("Unsaved changes");
 		await page.clock.runFor(450);
 		await first.requested;
-		await expect(statusLabel(page)).toHaveText("Saving...");
+		await expect(statusLabel(page)).toHaveText("Saving... | Do not close");
 		const status = await page.locator("#canvas-save-status").boundingBox();
 		const zoom = await page.locator("#zoom-indicator").boundingBox();
 		if (!status || !zoom) throw new Error("Missing bottom-right controls.");
@@ -57,7 +57,7 @@ test("held saves show a spinner beside usable zoom and only the newest acknowled
 		releaseSecond = second.release;
 		first.release();
 		await second.requested;
-		await expect(statusLabel(page)).toHaveText("Saving...");
+		await expect(statusLabel(page)).toHaveText("Saving... | Do not close");
 		expect((await messages.evaluate((value) => value)).includes("Saved")).toBe(false);
 		second.release();
 		await expect(statusLabel(page)).toHaveText("Saved");
@@ -79,7 +79,7 @@ test("reduced motion disables the saving animation", async ({ context, page }) =
 		await page.locator(".note-editor").fill("Reduced-motion save.");
 		await page.clock.runFor(450);
 		await gate.requested;
-		await expect(statusLabel(page)).toHaveText("Saving...");
+		await expect(statusLabel(page)).toHaveText("Saving... | Do not close");
 		expect(await page.locator(".canvas-save-status-icon").evaluate((element) => getComputedStyle(element).animationName))
 			.toBe("none");
 	} finally { gate.release(); }
@@ -164,14 +164,14 @@ test("offline pending work is distinct from tab-sync degradation", async ({ cont
 		await page.locator(".note-editor").fill("Offline pending edit.");
 		await page.clock.runFor(450);
 		await gate.requested;
-		await expect(statusLabel(page)).toHaveText("Saving...");
+		await expect(statusLabel(page)).toHaveText("Saving... | Do not close");
 		await context.setOffline(true);
 		await expect(statusLabel(page)).toHaveText("Offline - unsaved");
 		await expect(page.getByRole("button", { name: "Retry saving notes" })).toBeDisabled();
 		await expect(page.getByRole("button", { name: "Download unsaved notes" })).toBeVisible();
 		await expect(page.locator("#canvas-tab-sync-status")).toBeHidden();
 		await context.setOffline(false);
-		await expect(statusLabel(page)).toHaveText("Saving...");
+		await expect(statusLabel(page)).toHaveText("Saving... | Do not close");
 		gate.release();
 		await expect(statusLabel(page)).toHaveText("Saved");
 	} finally { gate.release(); }
@@ -247,7 +247,7 @@ test("shared-to-own Home shows the original save until acknowledgement, then cle
 	try {
 		await page.locator("#canvas-home-action").click();
 		await gate.requested;
-		await expect(statusLabel(page)).toHaveText("Saving...");
+		await expect(statusLabel(page)).toHaveText("Saving... | Do not close");
 		expect(environment.getCloudWrites()[0].ownerUserId).toBe(42);
 		gate.release();
 		await ownLoad.requested;

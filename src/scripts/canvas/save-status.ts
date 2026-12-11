@@ -32,7 +32,7 @@ export function createCanvasSaveStatusController({
 		const message = state.phase === "idle" ? "" : recoveryError !== null ? "Recovery failed"
 			: state.phase === "saved" ? (development ? "Saved locally" : "Saved")
 			: state.phase === "unsaved" ? "Unsaved changes"
-			: state.phase === "saving" ? "Saving..."
+			: state.phase === "saving" ? "Saving... | Do not close"
 			: state.phase === "retrying" ? "Retrying..."
 			: state.phase === "disconnected" ? "Offline - unsaved"
 			: conflict ? "Save conflict" : "Save failed";

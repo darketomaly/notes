@@ -73,6 +73,59 @@ for (const embedded of [false, true]) {
 	});
 }
 
+for (const embedded of [false, true]) {
+	for (const initialBoardId of [OWN_HOME_ID, "own-child"]) {
+		test(`navigation updates the URL before edits and survives refresh (${embedded ? "iframe" : "standalone"}, ${initialBoardId})`, async ({ page, context }) => {
+			const initialDocument = createOwnDocument();
+			initialDocument.boardPathIds = initialBoardId === OWN_HOME_ID ? [OWN_HOME_ID] : [OWN_HOME_ID, "own-child"];
+			const environment = await mockBaselineEnvironment(context, initialDocument);
+			const errors: Error[] = [];
+			page.on("pageerror", (error) => errors.push(error));
+			await installBaselineProbe(context);
+			const initialUrl = new URL(embedded ? `${HOST_ORIGIN}/tools/note` : NOTES_ORIGIN);
+			initialUrl.searchParams.set("board", initialBoardId);
+			await page.goto(initialUrl.toString());
+			let app = getApp(page, embedded);
+			await expect(app.locator("#board-breadcrumbs")).toHaveText(initialBoardId === OWN_HOME_ID ? "Home" : "Home/Child");
+
+			const expectUrl = async (boardId: string, title: string) => {
+				await expect.poll(() => new URL(page.url()).searchParams.get("board")).toBe(boardId);
+				await expect.poll(() => new URL(app.url()).searchParams.get("board")).toBe(boardId);
+				await expect.poll(() => new URL(page.url()).searchParams.get("title")).toBe(title);
+				await expect.poll(() => new URL(app.url()).searchParams.get("title")).toBe(title);
+				expect(environment.attempts).toHaveLength(0);
+				expect((await readBaselineProbe(app)).broadcasts).toBe(0);
+				await expect(app.locator("#canvas-save-status")).toBeHidden();
+			};
+
+			if (initialBoardId === "own-child") {
+				await app.getByRole("button", { name: "Go to Home", exact: true }).click();
+			} else {
+				await app.locator('[data-item-id="private-group"]').dblclick();
+			}
+			const destinationBoardId = initialBoardId === OWN_HOME_ID ? "own-child" : OWN_HOME_ID;
+			await expectUrl(destinationBoardId, destinationBoardId === OWN_HOME_ID ? "Notes | Home" : "Notes | Child");
+			await page.reload();
+			app = getApp(page, embedded);
+			await expect(app.locator("#board-breadcrumbs")).toHaveText(destinationBoardId === OWN_HOME_ID ? "Home" : "Home/Child");
+			await expectUrl(destinationBoardId, destinationBoardId === OWN_HOME_ID ? "Notes | Home" : "Notes | Child");
+
+			if (destinationBoardId === "own-child") {
+				await app.getByRole("button", { name: "Go to your Home", exact: true }).click();
+			} else {
+				await app.locator('[data-item-id="private-group"]').dblclick();
+			}
+			await expectUrl(initialBoardId, initialBoardId === OWN_HOME_ID ? "Notes | Home" : "Notes | Child");
+			await page.reload();
+			app = getApp(page, embedded);
+			await expect(app.locator("#board-breadcrumbs")).toHaveText(initialBoardId === OWN_HOME_ID ? "Home" : "Home/Child");
+			await expectUrl(initialBoardId, initialBoardId === OWN_HOME_ID ? "Notes | Home" : "Notes | Child");
+			expect(environment.getDocument()).toEqual(initialDocument);
+			expect(errors).toEqual([]);
+		});
+	}
+}
+
 for (const broadcast of ["none", "unavailable"] as const) {
 	test(`incoming ${broadcast === "none" ? "BroadcastChannel" : "committed fallback"} content preserves the receiver's board, camera, selection and focus`, async ({ page, context }) => {
 		const environment = await mockBaselineEnvironment(context, createBaselineDocument("workspace"));

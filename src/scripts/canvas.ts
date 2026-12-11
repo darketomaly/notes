@@ -1513,10 +1513,12 @@ export function initCanvas(): void {
 		isApplyingBoardIdFromUrl = true;
 		try {
 			const didNavigate = navigateToBoardId(boardId);
-			if (didNavigate) {
+			if (didNavigate || (currentBoard().id === boardId && canReadBoardById(boardId))) {
 				pendingBoardIdFromUrl = null;
 				syncCurrentBoardIdToUrl();
-				renderBoard();
+				if (didNavigate) {
+					renderBoard();
+				}
 			} else {
 				scheduleAuthContextRefresh();
 			}

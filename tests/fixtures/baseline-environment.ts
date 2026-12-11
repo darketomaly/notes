@@ -41,6 +41,26 @@ export async function mockBaselineEnvironment(
 	const grantRequests: string[] = [];
 	const imageRequests: string[] = [];
 	const grantGates = new Map<string, ReturnType<typeof createGate>>();
+	const grantFailures = new Map<string, number>();
+	const grantOverrides = new Map<string, NotesShareGrant[]>();
+	const getGrants = (boardId: string): NotesShareGrant[] => {
+		const override = grantOverrides.get(boardId);
+		if (override) return override;
+		// Five root grants are inherited by Board 1; this fixture still lists direct grants only.
+		const count = boardId === OWN_HOME_ID || boardId === "baseline-board-1" ? 5 : 0;
+		return Array.from({ length: count }, (_, index) => ({
+			grantId: String(1 + index + (boardId === OWN_HOME_ID ? 0 : 5)),
+			workspaceId: "default",
+			scopeRootBoardId: boardId,
+			role: "editor",
+			principalUserId: 100 + index + (boardId === OWN_HOME_ID ? 0 : 5),
+			principalLogin: `baseline-${boardId === OWN_HOME_ID ? "root" : "child"}-${index}`,
+			principalAvatarUrl: `${BASELINE_ASSET_ORIGIN}/${boardId}-avatar-${index}.svg`,
+			createdAt: "2026-01-01T00:00:00.000Z",
+			updatedAt: "2026-01-01T00:00:00.000Z",
+			revokedAt: null,
+		}));
+	};
 	const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 	await context.route("https://api.darketomaly.com/v1/auth/session", async (route) => {
 		if (!sessionUnavailable) return route.fallback();
@@ -122,25 +142,18 @@ export async function mockBaselineEnvironment(
 		grantRequests.push(boardId);
 		const gate = grantGates.get(boardId);
 		grantGates.delete(boardId);
+		const failure = grantFailures.get(boardId);
+		grantFailures.delete(boardId);
 		if (gate) {
 			gate.requested();
 			await gate.wait;
 		}
 		await wait(latency.grantsMs);
-		// Five root grants are inherited by Board 1; the current endpoint lists direct grants only.
-		const count = boardId === OWN_HOME_ID || boardId === "baseline-board-1" ? 5 : 0;
-		const grants: NotesShareGrant[] = Array.from({ length: count }, (_, index) => ({
-			grantId: String(1 + index + (boardId === OWN_HOME_ID ? 0 : 5)),
-			workspaceId: "default",
-			scopeRootBoardId: boardId,
-			role: "editor",
-			principalUserId: 100 + index + (boardId === OWN_HOME_ID ? 0 : 5),
-			principalLogin: `baseline-${boardId === OWN_HOME_ID ? "root" : "child"}-${index}`,
-			principalAvatarUrl: `${BASELINE_ASSET_ORIGIN}/${boardId}-avatar-${index}.svg`,
-			createdAt: "2026-01-01T00:00:00.000Z",
-			updatedAt: "2026-01-01T00:00:00.000Z",
-			revokedAt: null,
-		}));
+		if (failure) {
+			await route.fulfill({ status: failure, json: { error: "unavailable", message: "Synthetic collaborator failure." } });
+			return;
+		}
+		const grants = getGrants(boardId);
 		if (grants.some((grant) => !parseNotesShareGrant(grant))) throw new Error("Invalid baseline grant fixture.");
 		await route.fulfill({ json: { workspaceId: "default", ownerUserId: 7, boardId, grants } });
 	});
@@ -157,6 +170,8 @@ export async function mockBaselineEnvironment(
 		attempts,
 		grantRequests,
 		imageRequests,
+		setGrants: (boardId: string, grants: NotesShareGrant[]) => { grantOverrides.set(boardId, grants); },
+		failNextGrants: (boardId: string, status = 503) => { grantFailures.set(boardId, status); },
 		getDocument: () => storedDocument,
 		getVersion: () => version,
 		remoteWrite: (document: CanvasDocumentV1) => {

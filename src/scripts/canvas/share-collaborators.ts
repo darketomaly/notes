@@ -78,11 +78,11 @@ export function createShareCollaboratorsController({
 
 			const avatar = document.createElement("img");
 			avatar.className = "share-collaborators-avatar";
-			avatar.src = collaborator.avatarUrl;
 			avatar.alt = "";
 			avatar.decoding = "async";
-			avatar.loading = "lazy";
+			avatar.loading = "eager";
 			avatar.referrerPolicy = "no-referrer";
+			avatar.src = collaborator.avatarUrl;
 			avatarTrigger.appendChild(avatar);
 
 			const tooltip = document.createElement("span");

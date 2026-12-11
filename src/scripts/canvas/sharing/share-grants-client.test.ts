@@ -7,7 +7,9 @@ import {
 
 describe("createNotesShareGrantsClient", () => {
 	it("lists grants with workspace and board query params", async () => {
-		const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+		const controller = new AbortController();
+		const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+			expect(init?.signal).toBe(controller.signal);
 			expect(String(input)).toBe(
 				"https://api.test/v1/notes/share/grants?workspaceId=default&boardId=company",
 			);
@@ -40,10 +42,10 @@ describe("createNotesShareGrantsClient", () => {
 			fetchImpl,
 		});
 
-		const grants = await client.listGrants({
-			workspaceId: "default",
-			boardId: "company",
-		});
+		const grants = await client.listGrants(
+			{ workspaceId: "default", boardId: "company" },
+			{ signal: controller.signal },
+		);
 
 		expect(grants).toEqual([
 			{

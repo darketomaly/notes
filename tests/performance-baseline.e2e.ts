@@ -30,7 +30,7 @@ for (const embedded of [false, true]) {
 		await expect(app.locator("#board-breadcrumbs")).toHaveText("Home");
 		await waitForAvatarPaint(app, "startup");
 		const navigation: Array<{
-			kind: string; grantResponseMs: number; avatarDomMs: number; firstPaintMs: number; allPaintMs: number;
+			kind: string; grantResponseMs: number | null; avatarDomMs: number; firstPaintMs: number; allPaintMs: number;
 		}> = [];
 		const contentBeforeNavigation = structuredClone(environment.getDocument().rootBoard);
 		for (let visit = 0; visit < 20; visit += 1) {
@@ -46,7 +46,8 @@ for (const embedded of [false, true]) {
 			await waitForAvatarPaint(app, phase);
 			const probe = await readBaselineProbe(app);
 			const request = probe.requests.find((request) => request.path.endsWith("/share/grants") && request.start >= start);
-			if (!request?.end) throw new Error("Missing collaborator response timing.");
+			if (visit === 0 && !request?.end) throw new Error("Missing cold collaborator response timing.");
+			if (visit > 0) expect(request).toBeUndefined();
 			const avatars = probe.avatars.filter((avatar) => avatar.phase === phase);
 			const paints = avatars.map((avatar) => {
 				if (avatar.paint === undefined) throw new Error("Missing actual avatar render timestamp.");
@@ -54,7 +55,7 @@ for (const embedded of [false, true]) {
 			});
 			navigation.push({
 				kind: visit === 0 ? "cold-board" : "revisited-board",
-				grantResponseMs: request.end - start,
+				grantResponseMs: request?.end === undefined ? null : request.end - start,
 				avatarDomMs: Math.min(...avatars.map((avatar) => avatar.dom)) - start,
 				firstPaintMs: Math.min(...paints) - start,
 				allPaintMs: Math.max(...paints) - start,
@@ -92,7 +93,7 @@ for (const embedded of [false, true]) {
 		}
 		const warm = navigation.filter((sample) => sample.kind === "revisited-board");
 		const probe = await readBaselineProbe(app);
-		expect(navigationGrantRequests).toBe(21);
+		expect(navigationGrantRequests).toBe(2);
 		await attachBaseline(testInfo, {
 			scenario: embedded ? "workspace-iframe" : "workspace-standalone",
 			browser: context.browser()?.version(), viewport: page.viewportSize(),
@@ -107,7 +108,8 @@ for (const embedded of [false, true]) {
 			navigation: {
 				samples: navigation,
 				cold: navigation[0],
-				warmDataMs: distribution(warm.map((sample) => sample.grantResponseMs)),
+				warmGrantResponseMs: null,
+				warmCacheHits: warm.length,
 				warmDomMs: distribution(warm.map((sample) => sample.avatarDomMs)),
 				warmFirstPaintMs: distribution(warm.map((sample) => sample.firstPaintMs)),
 				warmAllPaintMs: distribution(warm.map((sample) => sample.allPaintMs)),
@@ -160,7 +162,7 @@ for (const embedded of [false, true]) {
 	});
 }
 
-test("baseline: one slow collaborator request blocks a different board", async ({ page, context }, testInfo) => {
+test("baseline: one slow collaborator request cannot block a different board", async ({ page, context }, testInfo) => {
 	const environment = await mockBaselineEnvironment(context, createBaselineDocument("workspace"));
 	await installBaselineProbe(context);
 	await page.clock.install();
@@ -173,8 +175,9 @@ test("baseline: one slow collaborator request blocks a different board", async (
 		await page.getByRole("button", { name: "Go to your Home", exact: true }).click();
 		await page.locator('[data-item-id="baseline-group-baseline-board-2"]').dblclick();
 		await expect(page.locator("#board-breadcrumbs")).toHaveText("Home/Board 2");
+		await expect.poll(() => environment.grantRequests).toEqual([OWN_HOME_ID, "baseline-board-1", "baseline-board-2"]);
+		await expect(page.locator(".share-collaborators-avatar")).toHaveCount(0);
 		await page.clock.fastForward(5_000);
-		expect(environment.grantRequests).toEqual([OWN_HOME_ID, "baseline-board-1"]);
 	} finally {
 		gate.release();
 	}

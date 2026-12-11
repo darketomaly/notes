@@ -39,6 +39,7 @@ export interface RevokeNotesShareGrantRequest {
 export interface NotesShareGrantsClient {
 	listGrants: (
 		request: ListNotesShareGrantsRequest,
+		options?: { signal?: AbortSignal },
 	) => Promise<NotesShareGrant[]>;
 	createGrant: (
 		request: CreateNotesShareGrantRequest,
@@ -90,7 +91,7 @@ export function createNotesShareGrantsClient({
 	const resolvedFetch = resolveCanvasFetch(fetchImpl);
 
 	return {
-		listGrants: async ({ workspaceId, boardId, ownerUserId }) => {
+		listGrants: async ({ workspaceId, boardId, ownerUserId }, options = {}) => {
 			const requestUrl = buildListUrl(endpointUrl, {
 				workspaceId,
 				boardId,
@@ -100,6 +101,7 @@ export function createNotesShareGrantsClient({
 				method: "GET",
 				credentials: "include",
 				cache: "no-store",
+				signal: options.signal,
 			});
 			const payload = await parseJsonPayload(response);
 			ensureSuccessfulResponse(response, payload, "Share grants list request failed.");

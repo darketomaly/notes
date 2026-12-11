@@ -112,6 +112,11 @@ import {
 } from "./canvas/share-collaborators";
 import { createShareCollaboratorPopoverControls } from "./canvas/share-collaborator-popover-controls";
 import {
+	createShareCollaboratorsDataController,
+	type ShareCollaboratorsScope,
+	type ShareCollaboratorsRefreshOptions,
+} from "./canvas/share-collaborators-data";
+import {
 	createCanvasUrlStateController,
 	normalizeBoardId,
 } from "./canvas/url-state";
@@ -695,15 +700,37 @@ export function initCanvas(): void {
 	let shareCollaboratorPopoverControls: ReturnType<
 		typeof createShareCollaboratorPopoverControls
 	> | null = null;
-	let isRefreshingShareCollaborators = false;
-	let queuedShareCollaboratorsRefresh = false;
-	let queuedShareCollaboratorsForceRefresh = false;
-	let lastShareCollaboratorsScopeKey: string | null = null;
+	let sharingMutationFeedbackScope: ShareCollaboratorsScope | null = null;
 	const shareCollaboratorsController = createShareCollaboratorsController({
 		container: dom.shareCollaborators,
 		onCollaboratorActivate: (collaborator) => {
 			shareInviteControls.close();
 			shareCollaboratorPopoverControls?.open(collaborator);
+		},
+	});
+	const shareCollaboratorsDataController = createShareCollaboratorsDataController({
+		getScope: getCurrentShareCollaboratorsScope,
+		listGrants: (request, options) => shareGrantsClient.listGrants(request, options),
+		onCollaborators: (grants) => {
+			shareCollaboratorsController.setCollaborators(grants.map(mapShareGrantToCollaborator));
+		},
+		onScopeChange: () => {
+			shareCollaboratorPopoverControls?.close();
+			if (sharingMutationFeedbackScope &&
+				!shareCollaboratorsDataController.isCurrentScope(sharingMutationFeedbackScope)) {
+				sharingMutationFeedbackScope = null;
+				statusPillController.clear();
+			}
+		},
+		onError: (error, options) => {
+			console.error("Failed to refresh shared collaborators.", error);
+			if (!options.suppressErrorStatus && !shouldSuppressShareCollaboratorStatusError(error)) {
+				statusPillController.show({
+					message: getShareGrantErrorMessage(error, "Could not load collaborators for this board."),
+					tone: "error",
+					icon: "cross",
+				});
+			}
 		},
 	});
 	const shareInviteControls = createShareInviteControls({
@@ -722,7 +749,8 @@ export function initCanvas(): void {
 			shareCollaboratorPopoverControls?.close();
 		},
 		onInviteSubmit: async (invitees) => {
-			if (!canManageSharingForCurrentBoard()) {
+			const scope = getCurrentShareCollaboratorsScope();
+			if (!scope || !canManageSharingForCurrentBoard()) {
 				const message = "You do not have permission to manage sharing for this board.";
 				statusPillController.show({
 					message,
@@ -732,9 +760,8 @@ export function initCanvas(): void {
 				throw new Error(message);
 			}
 
-			const workspaceId = resolveShareWorkspaceId();
-			const ownerUserId = activePersistenceContext.ownerUserId;
-			const scopeRootBoardId = currentBoard().id;
+			const { workspaceId, ownerUserId, boardId: scopeRootBoardId } = scope;
+			sharingMutationFeedbackScope = scope;
 			statusPillController.show({
 				message:
 					invitees.length === 1
@@ -768,12 +795,17 @@ export function initCanvas(): void {
 						error,
 					);
 				}
+				if (!shareCollaboratorsDataController.isCurrentScope(scope)) break;
 			}
 
+			shareCollaboratorsDataController.invalidate(scope);
+			if (!shareCollaboratorsDataController.isCurrentScope(scope)) return;
 			await refreshShareCollaboratorsForCurrentBoard({
 				force: true,
 				suppressErrorStatus: true,
 			});
+			if (!shareCollaboratorsDataController.isCurrentScope(scope)) return;
+			if (sharingMutationFeedbackScope === scope) sharingMutationFeedbackScope = null;
 
 			if (failedCount > 0) {
 				const message =
@@ -816,7 +848,8 @@ export function initCanvas(): void {
 		removeAccessAction: dom.shareCollaboratorRemoveAction,
 		canRemoveAccess: () => canManageSharingForCurrentBoard(),
 		onRemoveAccess: async (collaborator) => {
-			if (!canManageSharingForCurrentBoard()) {
+			const scope = getCurrentShareCollaboratorsScope();
+			if (!scope || !canManageSharingForCurrentBoard()) {
 				const message = "You do not have permission to manage sharing for this board.";
 				statusPillController.show({
 					message,
@@ -836,8 +869,8 @@ export function initCanvas(): void {
 				throw new Error(message);
 			}
 
-			const workspaceId = resolveShareWorkspaceId();
-			const ownerUserId = activePersistenceContext.ownerUserId;
+			const { workspaceId, ownerUserId } = scope;
+			sharingMutationFeedbackScope = scope;
 			statusPillController.show({
 				message: "Removing access...",
 				tone: "neutral",
@@ -851,6 +884,9 @@ export function initCanvas(): void {
 					grantId: collaborator.grantId,
 					ownerUserId,
 				});
+				shareCollaboratorsDataController.invalidate(scope);
+				if (!shareCollaboratorsDataController.isCurrentScope(scope)) return;
+				if (sharingMutationFeedbackScope === scope) sharingMutationFeedbackScope = null;
 				dom.canvas.dispatchEvent(
 					new CustomEvent("canvas-share-collaborator-remove-access", {
 						detail: {
@@ -872,6 +908,8 @@ export function initCanvas(): void {
 					suppressErrorStatus: true,
 				});
 			} catch (error) {
+				if (sharingMutationFeedbackScope === scope) sharingMutationFeedbackScope = null;
+				if (!shareCollaboratorsDataController.isCurrentScope(scope)) throw error;
 				const message = getShareGrantErrorMessage(
 					error,
 					"Could not remove access. Try again.",
@@ -1248,6 +1286,7 @@ export function initCanvas(): void {
 			dom.shareInviteButton.disabled = true;
 			shareInviteControls.close();
 			shareCollaboratorPopoverControls?.close();
+			shareCollaboratorsDataController.reset();
 			shareCollaboratorsController.clear();
 			return;
 		}
@@ -1326,7 +1365,7 @@ export function initCanvas(): void {
 				workspaceId: DEFAULT_SHARE_WORKSPACE_ID,
 				ownerUserId: null,
 			};
-			lastShareCollaboratorsScopeKey = null;
+			shareCollaboratorsDataController.reset();
 			shareInviteControls.close();
 			shareCollaboratorPopoverControls?.close();
 			shareCollaboratorsController.clear();
@@ -1341,14 +1380,18 @@ export function initCanvas(): void {
 		}
 	}
 
-	function getCurrentShareCollaboratorsScopeKey(): string | null {
-		if (!canViewSharingForCurrentBoard()) {
+	function getCurrentShareCollaboratorsScope(): ShareCollaboratorsScope | null {
+		if (!authenticatedSessionUserId || !hasCompletedInitialPersistenceHydration ||
+			isHydratingPersistenceDocument || returnToOwnHomeAfterHydration || !canViewSharingForCurrentBoard()) {
 			return null;
 		}
 
-		const workspaceId = resolveShareWorkspaceId();
-		const ownerScope = activePersistenceContext.ownerUserId ?? "self";
-		return `${workspaceId}:${ownerScope}:${currentBoard().id}`;
+		return {
+			userId: authenticatedSessionUserId,
+			workspaceId: resolveShareWorkspaceId(),
+			ownerUserId: activePersistenceContext.ownerUserId,
+			boardId: currentBoard().id,
+		};
 	}
 
 	function mapShareGrantToCollaborator(grant: NotesShareGrant): ShareCollaboratorProfile {
@@ -1380,86 +1423,16 @@ export function initCanvas(): void {
 		);
 	}
 
-	function scheduleShareCollaboratorsRefresh(options?: {
-		force?: boolean;
-		suppressErrorStatus?: boolean;
-	}): void {
+	function scheduleShareCollaboratorsRefresh(options?: ShareCollaboratorsRefreshOptions): void {
 		queueMicrotask(() => {
 			void refreshShareCollaboratorsForCurrentBoard(options);
 		});
 	}
 
-	async function refreshShareCollaboratorsForCurrentBoard(
-		options?: {
-			force?: boolean;
-			suppressErrorStatus?: boolean;
-		},
+	function refreshShareCollaboratorsForCurrentBoard(
+		options?: ShareCollaboratorsRefreshOptions,
 	): Promise<void> {
-		const force = options?.force ?? false;
-		const suppressErrorStatus = options?.suppressErrorStatus ?? false;
-		if (isRefreshingShareCollaborators) {
-			queuedShareCollaboratorsRefresh = true;
-			queuedShareCollaboratorsForceRefresh = queuedShareCollaboratorsForceRefresh || force;
-			return;
-		}
-
-		const scopeKey = getCurrentShareCollaboratorsScopeKey();
-		if (!scopeKey) {
-			lastShareCollaboratorsScopeKey = null;
-			shareCollaboratorsController.clear();
-			return;
-		}
-
-		if (!force && scopeKey === lastShareCollaboratorsScopeKey) {
-			return;
-		}
-
-		isRefreshingShareCollaborators = true;
-		try {
-			const workspaceId = resolveShareWorkspaceId();
-			const boardId = currentBoard().id;
-			const grants = await shareGrantsClient.listGrants({
-				workspaceId,
-				boardId,
-				ownerUserId: activePersistenceContext.ownerUserId,
-			});
-			if (scopeKey !== getCurrentShareCollaboratorsScopeKey()) {
-				return;
-			}
-
-			shareCollaboratorsController.setCollaborators(
-				grants.map((grant) => mapShareGrantToCollaborator(grant)),
-			);
-			lastShareCollaboratorsScopeKey = scopeKey;
-		} catch (error) {
-			lastShareCollaboratorsScopeKey = scopeKey;
-			shareCollaboratorsController.clear();
-			console.error("Failed to refresh shared collaborators.", error);
-			if (
-				!suppressErrorStatus &&
-				!shouldSuppressShareCollaboratorStatusError(error)
-			) {
-				statusPillController.show({
-					message: getShareGrantErrorMessage(
-						error,
-						"Could not load collaborators for this board.",
-					),
-					tone: "error",
-					icon: "cross",
-				});
-			}
-		} finally {
-			isRefreshingShareCollaborators = false;
-			if (queuedShareCollaboratorsRefresh) {
-				const queuedForceRefresh = queuedShareCollaboratorsForceRefresh;
-				queuedShareCollaboratorsRefresh = false;
-				queuedShareCollaboratorsForceRefresh = false;
-				await refreshShareCollaboratorsForCurrentBoard({
-					force: queuedForceRefresh,
-					suppressErrorStatus,
-				});
-			}
-		}
+		return shareCollaboratorsDataController.refresh(options);
 	}
 
 	function syncCurrentBoardIdToUrl(): void {
@@ -1579,7 +1552,7 @@ export function initCanvas(): void {
 				autosaveController?.reset();
 				activePersistenceContext = nextPersistenceContext;
 			}
-			lastShareCollaboratorsScopeKey = null;
+			shareCollaboratorsDataController.reset();
 			shareInviteControls.close();
 			shareCollaboratorPopoverControls?.close();
 			shareCollaboratorsController.clear();
@@ -4309,6 +4282,7 @@ export function initCanvas(): void {
 		urlStateController.dispose();
 		statusPillController.dispose();
 		saveStatusController.dispose();
+		shareCollaboratorsDataController.reset();
 	});
 
 	renderBoard();

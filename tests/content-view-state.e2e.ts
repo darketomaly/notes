@@ -36,6 +36,25 @@ async function changeZoom(page: Page, app: Page | Frame, delta: number) {
 	return (await readCamera(app.locator("#canvas-items-layer"))).zoom;
 }
 
+async function expectCamera(app: Page | Frame, camera: { x: number; y: number; zoom: number }) {
+	for (const field of ["x", "y", "zoom"] as const) {
+		await expect.poll(async () => (await readCamera(app.locator("#canvas-items-layer")))[field])
+			.toBeCloseTo(camera[field], 5);
+	}
+}
+
+async function panCamera(page: Page, app: Page | Frame, x: number, y: number) {
+	const camera = await readCamera(app.locator("#canvas-items-layer"));
+	await app.locator("#canvas").hover({ position: { x: 900, y: 450 } });
+	await page.mouse.wheel(x, y);
+	// Computed transforms round positions before the next pan delta is added.
+	for (const [field, delta] of [["x", x], ["y", y]] as const) {
+		await expect.poll(async () => (await readCamera(app.locator("#canvas-items-layer")))[field])
+			.toBeCloseTo(camera[field] - delta, 2);
+	}
+	return readCamera(app.locator("#canvas-items-layer"));
+}
+
 for (const embedded of [false, true]) {
 	test(`view-only navigation, selection, pan, zoom and URL messages never save or broadcast (${embedded ? "iframe" : "standalone"})`, async ({ page, context }) => {
 		const initialDocument = createBaselineDocument("workspace");
@@ -90,7 +109,7 @@ for (const embedded of [false, true]) {
 
 for (const embedded of [false, true]) {
 	for (const initialBoardId of [OWN_HOME_ID, "own-child"]) {
-		test(`navigation and per-board zoom survive refresh without saving (${embedded ? "iframe" : "standalone"}, ${initialBoardId})`, async ({ page, context }) => {
+		test(`navigation and per-board camera survive refresh without saving (${embedded ? "iframe" : "standalone"}, ${initialBoardId})`, async ({ page, context }) => {
 			const initialDocument = createOwnDocument();
 			initialDocument.boardPathIds = initialBoardId === OWN_HOME_ID ? [OWN_HOME_ID] : [OWN_HOME_ID, "own-child"];
 			const environment = await mockBaselineEnvironment(context, initialDocument);
@@ -120,11 +139,12 @@ for (const embedded of [false, true]) {
 			}
 			const destinationBoardId = initialBoardId === OWN_HOME_ID ? "own-child" : OWN_HOME_ID;
 			await expectUrl(destinationBoardId, destinationBoardId === OWN_HOME_ID ? "Notes | Home" : "Notes | Child");
-			const destinationZoom = await changeZoom(page, app, -120);
+			await changeZoom(page, app, -120);
+			const destinationCamera = await panCamera(page, app, 50, 70);
 			await page.reload();
 			app = getApp(page, embedded);
 			await expect(app.locator("#board-breadcrumbs")).toHaveText(destinationBoardId === OWN_HOME_ID ? "Home" : "Home/Child");
-			await expect.poll(async () => (await readCamera(app.locator("#canvas-items-layer"))).zoom).toBeCloseTo(destinationZoom, 5);
+			await expectCamera(app, destinationCamera);
 			await expectUrl(destinationBoardId, destinationBoardId === OWN_HOME_ID ? "Notes | Home" : "Notes | Child");
 
 			if (destinationBoardId === "own-child") {
@@ -133,25 +153,26 @@ for (const embedded of [false, true]) {
 				await app.locator('[data-item-id="private-group"]').dblclick();
 			}
 			await expectUrl(initialBoardId, initialBoardId === OWN_HOME_ID ? "Notes | Home" : "Notes | Child");
-			const initialZoom = await changeZoom(page, app, 120);
+			await changeZoom(page, app, 120);
+			const initialCamera = await panCamera(page, app, -90, 40);
 			await page.reload();
 			app = getApp(page, embedded);
 			await expect(app.locator("#board-breadcrumbs")).toHaveText(initialBoardId === OWN_HOME_ID ? "Home" : "Home/Child");
-			await expect.poll(async () => (await readCamera(app.locator("#canvas-items-layer"))).zoom).toBeCloseTo(initialZoom, 5);
+			await expectCamera(app, initialCamera);
 			await expectUrl(initialBoardId, initialBoardId === OWN_HOME_ID ? "Notes | Home" : "Notes | Child");
 			if (destinationBoardId === "own-child") {
 				await app.locator('[data-item-id="private-group"]').dblclick();
 			} else {
 				await app.getByRole("button", { name: "Go to Home", exact: true }).click();
 			}
-			await expect.poll(async () => (await readCamera(app.locator("#canvas-items-layer"))).zoom).toBeCloseTo(destinationZoom, 5);
+			await expectCamera(app, destinationCamera);
 			expect(environment.getDocument()).toEqual(initialDocument);
 			expect(errors).toEqual([]);
 		});
 	}
 }
 
-test("two tabs retain independent zoom across refresh without document writes", async ({ page, context }) => {
+test("two tabs retain independent camera views across refresh without document writes", async ({ page, context }) => {
 	const environment = await mockBaselineEnvironment(context, createBaselineDocument());
 	await installBaselineProbe(context);
 	await page.goto(NOTES_ORIGIN);
@@ -159,59 +180,65 @@ test("two tabs retain independent zoom across refresh without document writes", 
 	const other = await context.newPage();
 	await other.goto(NOTES_ORIGIN);
 	await expect(other.locator("#board-breadcrumbs")).toHaveText("Home");
-	const firstZoom = await changeZoom(page, page, -120);
+	await changeZoom(page, page, -120);
+	const firstCamera = await panCamera(page, page, 50, 70);
 	await expect(other.locator("#zoom-indicator")).toHaveText("100%");
-	const otherZoom = await changeZoom(other, other, 120);
-	for (const [tab, zoom] of [[page, firstZoom], [other, otherZoom]] as const) {
+	await changeZoom(other, other, 120);
+	const otherCamera = await panCamera(other, other, -70, 20);
+	for (const [tab, camera] of [[page, firstCamera], [other, otherCamera]] as const) {
 		await tab.reload();
 		await expect(tab.locator("#board-breadcrumbs")).toHaveText("Home");
-		await expect.poll(async () => (await readCamera(tab.locator("#canvas-items-layer"))).zoom).toBeCloseTo(zoom, 5);
+		await expectCamera(tab, camera);
 		expect((await readBaselineProbe(tab)).broadcasts).toBe(0);
 		await expect(tab.locator("#canvas-save-status")).toBeHidden();
 	}
 	expect(environment.attempts).toHaveLength(0);
 });
 
-test("a shared viewer retains zoom on refresh without replacing their own Home zoom", async ({ page, context }) => {
+test("a shared viewer retains their camera without replacing their own Home view", async ({ page, context }) => {
 	const environment = await mockNotesEnvironment(context, { ownDocument: createOwnDocument(), sharedRole: "viewer" });
 	await page.goto(`${NOTES_ORIGIN}/?${SHARED_QUERY}`);
 	await expect(page.locator("#board-breadcrumbs")).toHaveText("Company");
-	const sharedZoom = await changeZoom(page, page, -120);
+	await changeZoom(page, page, -120);
+	const sharedCamera = await panCamera(page, page, 50, 70);
 	await page.reload();
 	await expect(page.locator("#board-breadcrumbs")).toHaveText("Company");
-	await expect.poll(async () => (await readCamera(page.locator("#canvas-items-layer"))).zoom).toBeCloseTo(sharedZoom, 5);
+	await expectCamera(page, sharedCamera);
 	await page.getByRole("button", { name: "Go to your Home", exact: true }).click();
 	await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
 	await expect(page.locator("#zoom-indicator")).toHaveText("100%");
-	const ownZoom = await changeZoom(page, page, 120);
+	await expectCamera(page, { x: 0, y: 0, zoom: 1 });
+	await changeZoom(page, page, 120);
+	const ownCamera = await panCamera(page, page, -70, 20);
 	await page.reload();
 	await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
-	await expect.poll(async () => (await readCamera(page.locator("#canvas-items-layer"))).zoom).toBeCloseTo(ownZoom, 5);
+	await expectCamera(page, ownCamera);
 	await page.goto(`${NOTES_ORIGIN}/?${SHARED_QUERY}`);
 	await expect(page.locator("#board-breadcrumbs")).toHaveText("Company");
-	await expect.poll(async () => (await readCamera(page.locator("#canvas-items-layer"))).zoom).toBeCloseTo(sharedZoom, 5);
+	await expectCamera(page, sharedCamera);
 	environment.setSession(true, 8);
 	await page.reload();
 	await expect(page.locator("#board-breadcrumbs")).toHaveText("Company");
 	await expect(page.locator("#zoom-indicator")).toHaveText("100%");
+	await expectCamera(page, { x: 0, y: 0, zoom: 1 });
 	expect(environment.getCloudWrites()).toHaveLength(0);
 	await expect(page.locator("#canvas-save-status")).toBeHidden();
 });
 
-test("blocked zoom storage reports once without breaking zoom or causing saves", async ({ page, context }) => {
+test("blocked camera storage reports once without breaking pan/zoom or causing saves", async ({ page, context }) => {
 	const environment = await mockBaselineEnvironment(context, createBaselineDocument());
 	await installBaselineProbe(context);
 	await context.addInitScript(({ origin }) => {
 		if (location.origin !== origin) return;
 		Object.defineProperty(window, "sessionStorage", {
-			get: () => { throw new DOMException("Blocked zoom storage.", "SecurityError"); },
+			get: () => { throw new DOMException("Blocked camera storage.", "SecurityError"); },
 		});
 	}, { origin: NOTES_ORIGIN });
 	const errors: Error[] = [];
 	const warnings: string[] = [];
 	page.on("pageerror", (error) => errors.push(error));
 	page.on("console", (message) => {
-		if (message.type() === "warning" && message.text().startsWith("Could not restore or retain canvas zoom")) {
+		if (message.type() === "warning" && message.text().startsWith("Could not restore or retain canvas view")) {
 			warnings.push(message.text());
 		}
 	});
@@ -219,6 +246,7 @@ test("blocked zoom storage reports once without breaking zoom or causing saves",
 	await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
 	await changeZoom(page, page, -120);
 	await changeZoom(page, page, -120);
+	await panCamera(page, page, 50, 70);
 	await page.locator("#zoom-indicator").click();
 	await page.locator("#zoom-reset-action").click();
 	await expect(page.locator("#zoom-indicator")).toHaveText("100%");

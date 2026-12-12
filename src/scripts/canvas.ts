@@ -66,7 +66,7 @@ import {
 } from "./canvas/interactions/scrollbar-controls";
 import { createSelectionControls } from "./canvas/interactions/selection-controls";
 import { createZoomIndicatorControls } from "./canvas/interactions/zoom-indicator-controls";
-import { createCanvasZoomSession } from "./canvas/interactions/zoom-session";
+import { createCanvasCameraSession } from "./canvas/interactions/camera-session";
 import {
 	setupKeyboardShortcuts,
 	type EditableRenameTarget,
@@ -478,7 +478,7 @@ export function initCanvas(): void {
 		canvas: dom.canvas,
 		itemsLayer: dom.itemsLayer,
 		connectionsCameraLayer: dom.connectionsCameraLayer,
-		onZoomChange: (zoom) => zoomSession.rememberZoom(zoom),
+		onChange: (camera) => cameraSession.rememberCamera(camera),
 		onTransform: () => {
 			textToolbarController.repositionActive();
 			scrollbarsControlsRef?.scheduleRefresh();
@@ -559,7 +559,7 @@ export function initCanvas(): void {
 		}
 		return ownerUserId !== authenticatedSessionUserId;
 	};
-	const zoomSession = createCanvasZoomSession({
+	const cameraSession = createCanvasCameraSession({
 		getScope: () => {
 			const userId = authenticatedSessionUserId;
 			if (!userId || !permissionsController.canReadDocument()) return null;
@@ -576,8 +576,8 @@ export function initCanvas(): void {
 		selectedItemIds,
 		getCameraState: () => cameraControls.getState(),
 		setCameraState: (camera) => {
-			const zoom = zoomSession.getZoom();
-			cameraControls.setState(zoom === undefined ? camera : { ...camera, zoom });
+			const remembered = cameraSession.getCamera();
+			cameraControls.setState(remembered ? { ...camera, ...remembered } : camera);
 		},
 		onDidNavigate: () => {
 			assetUploadControls?.sync();
@@ -4272,6 +4272,7 @@ export function initCanvas(): void {
 		scheduleAuthContextRefresh();
 	}, AUTH_STATE_REFRESH_INTERVAL_MS);
 	window.addEventListener("pagehide", (event) => {
+		cameraSession.flush();
 		if (event.persisted) return;
 		if (authStateRefreshIntervalHandle !== null) {
 			clearInterval(authStateRefreshIntervalHandle);

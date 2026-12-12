@@ -12,7 +12,7 @@ interface CreateCameraControlsOptions {
 	itemsLayer: HTMLElement;
 	connectionsCameraLayer: SVGGElement;
 	onTransform?: () => void;
-	onZoomChange?: (zoom: number) => void;
+	onChange?: (camera: CameraState) => void;
 }
 
 export interface CameraState {
@@ -51,7 +51,7 @@ export function createCameraControls({
 	itemsLayer,
 	connectionsCameraLayer,
 	onTransform,
-	onZoomChange,
+	onChange,
 }: CreateCameraControlsOptions): CameraControls {
 	const camera = { x: 0, y: 0, zoom: 1 };
 	let middlePanPointerId: number | null = null;
@@ -115,7 +115,6 @@ export function createCameraControls({
 		const nextCameraY = viewportPoint.y - (viewportPoint.y - camera.y) * zoomRatio;
 		camera.zoom = nextZoom;
 		setCameraPosition(nextCameraX, nextCameraY, nextZoom === 1);
-		onZoomChange?.(nextZoom);
 		return true;
 	};
 
@@ -123,10 +122,12 @@ export function createCameraControls({
 		positionX: number,
 		positionY: number,
 		snapToInteger: boolean,
+		notifyChange = true,
 	): void => {
 		camera.x = snapToInteger ? Math.round(positionX) : positionX;
 		camera.y = snapToInteger ? Math.round(positionY) : positionY;
 		applyTransform();
+		if (notifyChange) onChange?.({ ...camera });
 	};
 
 	const panBy = (
@@ -281,7 +282,7 @@ export function createCameraControls({
 		setState: (state) => {
 			stopAllPan();
 			camera.zoom = normalizeZoom(clampZoom(state.zoom));
-			setCameraPosition(state.x, state.y, camera.zoom === 1);
+			setCameraPosition(state.x, state.y, camera.zoom === 1, false);
 		},
 		getWheelPixelDeltas,
 		setZoomAtViewportPoint: (viewportPoint, zoom) =>

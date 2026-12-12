@@ -58,6 +58,72 @@ describe("safe cloud save recovery", () => {
 	beforeEach(() => { vi.spyOn(Math, "random").mockReturnValue(0.5); });
 	afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
+	it.each(["upload", "body", "utf8"])("does not interrupt a large save during its %s budget", async (stage) => {
+		vi.useFakeTimers();
+		const local = document("Large save");
+		local.rootBoard.items.push({
+			id: "large-note", type: "note", x: 0, y: 0, typingBold: false,
+			htmlContent: stage === "utf8" ? "\u754c".repeat(600_000) : "x".repeat(3 * 1024 * 1024),
+		});
+		const duration = stage === "utf8" ? 17_000 : 20_000;
+		const signals: AbortSignal[] = [];
+		const fetchImpl: CanvasFetch = vi.fn(async (_input, init) => {
+			signals.push(init!.signal!);
+			const write: Write = JSON.parse(String(init!.body));
+			const payload = { version: 1, saveId: write.saveId, document: null };
+			const response = new Response(JSON.stringify(payload));
+			if (stage === "body") {
+				vi.spyOn(response, "json").mockImplementation(() =>
+					new Promise((resolve) => { setTimeout(() => resolve(payload), duration); }));
+				return response;
+			}
+			return new Promise<Response>((resolve) => { setTimeout(() => resolve(response), duration); });
+		});
+		const adapter = createCanvasCloudDocumentPersistenceAdapter({ fetchImpl });
+		const pending = adapter.saveDocument(local);
+		await vi.advanceTimersByTimeAsync(15_000);
+		expect(fetchImpl).toHaveBeenCalledOnce();
+		expect(signals[0].aborted).toBe(false);
+		expect(adapter.getCommittedVersion()).toBeNull();
+		await vi.advanceTimersByTimeAsync(duration - 15_000);
+		await pending;
+		expect(fetchImpl).toHaveBeenCalledOnce();
+		expect(adapter.getCommittedVersion()).toBe(1);
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it("caps a large stalled save, retries identical bytes and cancels on scope reset", async () => {
+		vi.useFakeTimers();
+		const local = document("Capped save");
+		local.rootBoard.items.push({
+			id: "large-note", type: "note", x: 0, y: 0, typingBold: false,
+			htmlContent: "x".repeat(32 * 1024 * 1024),
+		});
+		const signals: AbortSignal[] = [];
+		const bodies: BodyInit[] = [];
+		const fetchImpl: CanvasFetch = vi.fn(async (_input, init) => {
+			signals.push(init!.signal!);
+			bodies.push(init!.body!);
+			return new Promise<never>(() => {});
+		});
+		const adapter = createCanvasCloudDocumentPersistenceAdapter({ fetchImpl });
+		const pending = adapter.saveDocument(local);
+		const rejected = expect(pending).rejects.toMatchObject({ name: "CanvasCloudAuthError" });
+		await vi.advanceTimersByTimeAsync(119_999);
+		expect(fetchImpl).toHaveBeenCalledOnce();
+		expect(signals[0].aborted).toBe(false);
+		await vi.advanceTimersByTimeAsync(1);
+		expect(signals[0].reason.name).toBe("CanvasCloudTimeoutError");
+		await vi.advanceTimersByTimeAsync(500);
+		expect(fetchImpl).toHaveBeenCalledTimes(2);
+		expect(bodies[1]).toBe(bodies[0]);
+		adapter.cancelPending?.();
+		await rejected;
+		expect(signals[1].aborted).toBe(true);
+		expect(vi.getTimerCount()).toBe(0);
+		expect(adapter.getCommittedVersion()).toBeNull();
+	});
+
 	it("deduplicates a lost acknowledgement then drains only the newest queued edit", async () => {
 		vi.useFakeTimers();
 		const backend = server();

@@ -10,7 +10,7 @@ import {
 import type { CanvasDocumentPersistenceAdapter } from "./persistence";
 import {
 	CanvasCloudRequestError, CanvasCloudRetryExhaustedError,
-	isTransientCloudError, requestCanvasCloudJson, type CanvasFetch,
+	getCanvasCloudJsonUploadDeadlineMs, isTransientCloudError, requestCanvasCloudJson, type CanvasFetch,
 	type CanvasCloudRequestPhase,
 } from "./cloud-requests";
 export { CanvasCloudRequestError } from "./cloud-requests";
@@ -202,7 +202,7 @@ export function createCanvasCloudDocumentPersistenceAdapter({
 	let knownContextKey: string | null = null;
 	let scopeController = new AbortController();
 	let pendingSave: {
-		document: CanvasDocument; body: string; saveId: string; baseVersion: number; retryNotBefore: number;
+		document: CanvasDocument; body: string; saveId: string; baseVersion: number; retryNotBefore: number; deadlineMs: number;
 	} | null = null;
 	let blockedConflict: CanvasCloudConflictError | null = null;
 	let loadRetryNotBefore = 0;
@@ -323,22 +323,23 @@ export function createCanvasCloudDocumentPersistenceAdapter({
 				pendingSave ??= (() => {
 					const saveId = crypto.randomUUID();
 					const baseVersion = knownVersion ?? 0;
+					const body = JSON.stringify({
+						saveId, baseVersion,
+						workspaceId: requestContext.workspaceId,
+						ownerUserId: parseOwnerUserIdAsNumber(requestContext.ownerUserId),
+						scopeRootBoardId: requestContext.boardId ?? undefined,
+						document: JSON.parse(serializeCanvasDocument(document)) as unknown,
+					});
 					return {
 						document, saveId, baseVersion, retryNotBefore: 0,
-						body: JSON.stringify({
-							saveId, baseVersion,
-							workspaceId: requestContext.workspaceId,
-							ownerUserId: parseOwnerUserIdAsNumber(requestContext.ownerUserId),
-							scopeRootBoardId: requestContext.boardId ?? undefined,
-							document: JSON.parse(serializeCanvasDocument(document)) as unknown,
-						}),
+						body, deadlineMs: getCanvasCloudJsonUploadDeadlineMs(body),
 					};
 				})();
 				const attempt = pendingSave;
 				const { response, payload } = await requestCanvasCloudJson(fetchForContext(requestContext), endpointUrl, {
 					method: "PUT", credentials: "include",
 					headers: { "Content-Type": "application/json" }, body: attempt.body,
-				}, requestSignal, attempt.retryNotBefore, options?.onProgress).catch((error: unknown) => {
+				}, requestSignal, attempt.retryNotBefore, options?.onProgress, attempt.deadlineMs).catch((error: unknown) => {
 					if (error instanceof CanvasCloudRetryExhaustedError) attempt.retryNotBefore = error.retryNotBefore;
 					if (pendingSave === attempt && error instanceof CanvasCloudRequestError && !isTransientCloudError(error)) {
 						pendingSave = null;

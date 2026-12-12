@@ -3,9 +3,18 @@ export type CanvasCloudRequestPhase = "requesting" | "retrying";
 
 export const CLOUD_REQUEST_DEADLINE_MS = 15_000;
 export const CLOUD_REQUEST_MAX_ATTEMPTS = 8;
+const BASE_UPLOAD_BYTES = 1024 * 1024;
+const UPLOAD_BYTES_PER_SECOND = 256 * 1024;
+const MAX_UPLOAD_DEADLINE_MS = 120_000;
 const RETRY_DELAY_BASE_MS = 1_000;
 const RETRY_DELAY_MAX_MS = 30_000;
 const MAX_TIMER_MS = 2_147_483_647;
+
+export function getCanvasCloudJsonUploadDeadlineMs(body: string): number {
+	const extraBytes = Math.max(0, new Blob([body]).size - BASE_UPLOAD_BYTES);
+	return Math.min(MAX_UPLOAD_DEADLINE_MS,
+		CLOUD_REQUEST_DEADLINE_MS + Math.ceil(extraBytes / UPLOAD_BYTES_PER_SECOND * 1_000));
+}
 
 export class CanvasCloudRequestError extends Error {
 	constructor(public readonly status: number, message: string, public readonly retryAfterMs = 0) {
@@ -101,6 +110,7 @@ export async function requestCanvasCloudJson(
 	signal: AbortSignal = new AbortController().signal,
 	retryNotBefore = 0,
 	onProgress?: (phase: CanvasCloudRequestPhase) => void,
+	deadlineMs = CLOUD_REQUEST_DEADLINE_MS,
 ): Promise<{ response: Response; payload: unknown }> {
 	return requestCanvasCloudOperation(async requestSignal => {
 		const response = await fetchImpl(url, { ...init, signal: requestSignal });
@@ -111,7 +121,7 @@ export async function requestCanvasCloudJson(
 		}
 		const payload: unknown = response.status === 401 ? null : await response.json();
 		return { response, payload };
-	}, signal, onProgress, CLOUD_REQUEST_DEADLINE_MS, retryNotBefore);
+	}, signal, onProgress, deadlineMs, retryNotBefore);
 }
 
 export async function requestCanvasCloudOperation<T>(

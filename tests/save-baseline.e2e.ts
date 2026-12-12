@@ -4,8 +4,11 @@ import { mockBaselineEnvironment } from "./fixtures/baseline-environment";
 import { attachBaseline, installBaselineProbe, readBaselineProbe, type BaselineStorageFault } from "./fixtures/baseline-probe";
 import { NOTES_ORIGIN } from "./fixtures/notes-environment";
 
-async function openBaseline(context: BrowserContext, page: Page, fault: BaselineStorageFault = "none") {
-	const environment = await mockBaselineEnvironment(context, createBaselineDocument());
+async function openBaseline(
+	context: BrowserContext, page: Page, fault: BaselineStorageFault = "none",
+	initialDocument = createBaselineDocument(),
+) {
+	const environment = await mockBaselineEnvironment(context, initialDocument);
 	await installBaselineProbe(context, fault);
 	await page.addInitScript(() => { Math.random = () => 0.5; });
 	await page.clock.install();
@@ -103,6 +106,42 @@ test("a stalled PUT times out and safely drains the newest queued edit", async (
 	expect(environment.getDocument().rootBoard.items[0]).toMatchObject({ htmlContent: "Synthetic newer queued edit." });
 	await attachBaseline(testInfo, {
 		scenario: "recovered-delayed-put", virtualClock: true,
+		errors, attempts: environment.attempts, probe: await readBaselineProbe(page),
+	});
+});
+
+test("a large snapshot stays saving beyond fifteen seconds and acknowledges without retry", async ({ page, context }, testInfo) => {
+	const initialDocument = createBaselineDocument();
+	initialDocument.rootBoard.items.push({
+		id: "large-child-group", type: "group", title: "Large child", x: 1_000, y: 1_000,
+		board: {
+			id: "large-child-board", title: "Large child", connections: [],
+			items: [{
+				id: "large-child-note", type: "note", x: 0, y: 0, typingBold: false,
+				htmlContent: "x".repeat(3 * 1024 * 1024),
+			}],
+		},
+	});
+	const { environment, errors } = await openBaseline(context, page, "none", initialDocument);
+	const gate = environment.blockNextSave();
+	try {
+		await editAndBlur(page, "Large snapshot edit");
+		await gate.requested;
+		expect(environment.attempts[0].bytes).toBeGreaterThan(3 * 1024 * 1024);
+		await page.clock.runFor(20_000);
+		expect(environment.attempts).toHaveLength(1);
+		expect(environment.attempts[0].outcome).toBe("pending");
+		await expect(page.locator(".canvas-save-status-label")).toHaveText("Saving... | Do not close");
+		gate.release();
+		await expect(page.locator(".canvas-save-status-label")).toHaveText("Saved");
+		expect(environment.attempts.map((attempt) => attempt.outcome)).toEqual(["committed"]);
+		expect(environment.getDocument().rootBoard.items[0]).toMatchObject({ htmlContent: "Large snapshot edit" });
+		expect(errors.save).toBe(0);
+	} finally {
+		gate.release();
+	}
+	await attachBaseline(testInfo, {
+		scenario: "large-save-upload-budget", virtualClock: true,
 		errors, attempts: environment.attempts, probe: await readBaselineProbe(page),
 	});
 });

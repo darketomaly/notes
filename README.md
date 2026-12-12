@@ -69,6 +69,14 @@ Visual note-making canvas app for `notes.darketomaly.com`, with authenticated cl
   - restricted embeds: production persistence does not depend on browser document storage; only localhost development storage can fall back to memory
   - tab sync: same-origin BroadcastChannel/storage-event replication scoped by workspace, authenticated user, and owner/self context
 
+## Private images and group backgrounds (2E.2)
+
+New cloud images and group backgrounds can upload separately and save stable private asset IDs instead of embedding new image bytes in every document save. Enable this with **`PUBLIC_NOTES_PRIVATE_ASSETS_ENABLED=true` on the Notes service before building**; the backend also needs enabled, configured private storage. This is the only additional variable the Notes service needs for 2E.2. Bucket credentials and all `NotesAssets__*` settings belong on the backend only.
+
+The flag defaults off, and localhost always retains its isolated data-URL experience. Existing asset references still render when the frontend creation flag is disabled, provided backend storage remains enabled. Schema 2 preserves legacy originals through an explicit migration; no bulk legacy migration or live collaboration transport is enabled.
+
+Deploy the schema-compatible backend first, then rebuild/deploy Notes. Use a disposable board to check upload, **Saved**, reload, duplication/move and shared permissions. The backend README's **Notes 2E.2 deployment and controlled smoke** section covers full configuration, provider verification and independent image backups.
+
 ## Commands
 
 | Command | Action |
@@ -89,8 +97,10 @@ Open the dev/preview server at `localhost`, `127.0.0.1`, or `[::1]` to test note
 | Repo | Required | Optional |
 |---|---|---|
 | `framework-site` | `AUTH_SESSION_SECRET`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | `GITHUB_OAUTH_REDIRECT_URI`, `AUTH_COOKIE_DOMAIN`, `AUTH_COOKIE_SECURE`, `AUTH_BASE_DOMAIN` |
-| `framework-backend` | `DATABASE_URL`, `AUTH_SESSION_SECRET` | `SESSION_COOKIE_NAME` (defaults to `darketomaly_session`) |
-| `notes` | none | none |
+| `framework-backend` | `DATABASE_URL`, `AUTH_SESSION_SECRET`; for private assets: `NotesAssets__Enabled=true` and private S3 configuration | `SESSION_COOKIE_NAME` (defaults to `darketomaly_session`) |
+| `notes` | For private image uploads: `PUBLIC_NOTES_PRIVATE_ASSETS_ENABLED=true` **at build time** | none |
+
+Keep existing service variables unchanged. The Notes flag is the only additional frontend variable for 2E.2; set it before rebuilding/deploying. All bucket credentials and `NotesAssets__*` variables stay on `framework-backend`, not `notes`.
 
 ### 2) Migration + deploy order
 
@@ -98,15 +108,19 @@ Open the dev/preview server at `localhost`, `127.0.0.1`, or `[::1]` to test note
 2. Apply backend SQL migration: `src/Database/Migrations/20261201_notes_sharing_foundation.sql`.
 3. Apply backend SQL migration: `src/Database/Migrations/20261206_notes_sharing_stage3_data_foundation.sql`.
 4. Apply backend SQL migration: `src/Database/Migrations/20261207_notes_board_index_foundation.sql`.
-5. Deploy `framework-backend`.
-6. Validate backend endpoints:
+5. Apply backend SQL migration: `src\Database\Migrations\20261211_notes_save_identity.sql`.
+6. For private assets, apply backend SQL migration: `src\Database\Migrations\20261212_notes_assets.sql` and configure backend storage.
+7. Deploy `framework-backend`, including schema-2 scoped-save and older-client downgrade safeguards.
+8. Validate backend endpoints:
    - `GET /v1/auth/session`
    - `GET /v1/notes/document`
    - `PUT /v1/notes/document`
    - `GET /v1/notes/share/grants?workspaceId=default&boardId=<boardId>`
    - `GET /v1/notes/share/resolve-board-link?boardId=<boardId>`
-7. Deploy `framework-site` (shared auth cookie issuer).
-8. Deploy `notes`.
+9. Deploy `framework-site` (shared auth cookie issuer).
+10. Set the Notes build-time flag when enabling private uploads, then rebuild/deploy `notes`.
+
+Apply only migrations not already applied. The 2E.2 frontend schema migration needs no additional SQL migration.
 
 ### 3) Smoke test script
 
@@ -117,6 +131,7 @@ Open the dev/preview server at `localhost`, `127.0.0.1`, or `[::1]` to test note
 5. **Two-tab live sync:** edit in tab A, verify tab B updates without reload.
 6. **Second device consistency:** log in on another device/browser, verify same notes load.
 7. **Logout behavior:** confirm the login-required screen replaces private notes and clears outgoing queued saves/history, including when auth changes in another tab.
+8. **Private assets:** on a disposable board, upload an image and replace a group background, wait for **Saved**, then reload and verify duplication/move and shared access. Later note saves must reuse asset IDs rather than upload those bytes again.
 
 ### 4) Observability checklist
 
@@ -135,6 +150,6 @@ Open the dev/preview server at `localhost`, `127.0.0.1`, or `[::1]` to test note
 ### 5) Rollback plan
 
 1. If backend sync is degraded, keep `framework-site` auth live and roll back `framework-backend` to last healthy release.
-2. If needed, roll back `notes` to the last healthy authenticated-cloud build.
+2. If needed, roll back `notes` to a healthy authenticated-cloud, schema-2-capable build. Disable new private uploads with a rebuilt `PUBLIC_NOTES_PRIVATE_ASSETS_ENABLED=false` frontend if necessary; keep backend storage enabled for existing references. Do not deploy a pre-2E.2 reader or downgrade stored documents.
 3. Keep session-secret compatibility (`AUTH_SESSION_SECRET`) unchanged during rollback.
 4. Re-run smoke test script after rollback confirmation.

@@ -82,10 +82,12 @@ export async function mockNotesEnvironment(
 		authenticated = true,
 		ownDocument = null,
 		sharedRole = null,
+		sharedDocument: initialSharedDocument,
 	}: {
 		authenticated?: boolean;
 		ownDocument?: CanvasDocumentV1 | null;
 		sharedRole?: "viewer" | "editor" | null;
+		sharedDocument?: CanvasDocumentV1;
 	} = {},
 ) {
 	let isAuthenticated = authenticated;
@@ -94,7 +96,7 @@ export async function mockNotesEnvironment(
 	let nextSaveGate: RequestGate | null = null;
 	let nextOwnLoadGate: RequestGate | null = null;
 	let sharedResolveCount = 0;
-	let sharedDocument = createSharedDocument();
+	let sharedDocument = initialSharedDocument ?? createSharedDocument();
 	const documentVersions = { own: 1, shared: 1 };
 	const cloudWrites: Array<{ ownerUserId: unknown; document: CanvasDocumentV1 }> = [];
 	const sharedAccess = {

@@ -1,0 +1,71 @@
+.canvas-asset-upload {
+	position: absolute;
+	left: 50%;
+	bottom: 24px;
+	transform: translateX(-50%);
+	z-index: 30;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	max-width: min(520px, calc(100% - 40px));
+	padding: 10px 14px;
+	border: 1px solid #555;
+	border-radius: 8px;
+	background: #252525;
+	color: #eee;
+	font-size: 14px;
+	box-shadow: 0 6px 20px #0006;
+}
+
+.canvas-asset-upload[hidden],
+.canvas-asset-upload [hidden],
+.asset-read-feedback[hidden],
+.asset-read-feedback [hidden] {
+	display: none;
+}
+
+.canvas-asset-upload[data-state="failed"] {
+	border-color: #a66060;
+}
+
+.canvas-asset-upload progress {
+	width: 64px;
+	flex-shrink: 0;
+	accent-color: #aac3ff;
+}
+
+.canvas-asset-upload button,
+.asset-read-feedback button {
+	border: 1px solid #666;
+	border-radius: 4px;
+	background: #363636;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+
+.canvas-asset-upload button:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+
+.asset-read-feedback {
+	position: absolute;
+	inset: 0;
+	z-index: 2;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 4px;
+	padding: 4px;
+	background: #252525;
+	color: #ddd;
+	font-size: 12px;
+	text-align: center;
+}
+
+.group-item .asset-read-feedback {
+	inset: auto 0 0;
+	background: #252525e6;
+	font-size: 10px;
+}

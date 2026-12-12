@@ -4,6 +4,7 @@ import {
 	DEFAULT_CANVAS_DOCUMENT_UPDATED_AT,
 	MAX_CANVAS_ZOOM,
 	parseCanvasDocumentValue,
+	serializeCanvasDocument,
 } from "./document";
 
 function createRootBoardPayload(): Record<string, unknown> {
@@ -16,6 +17,49 @@ function createRootBoardPayload(): Record<string, unknown> {
 }
 
 describe("parseCanvasDocumentValue", () => {
+	it("migrates version 1 without rewriting legacy image/background originals or view metadata", () => {
+		const original = {
+			version: 1,
+			rootBoard: {
+				...createRootBoardPayload(),
+				items: [
+					{ id: "image", type: "image", x: 10, y: 20, src: "data:image/png;base64,original", width: 200, height: 100 },
+					{ id: "group", type: "group", x: 30, y: 40, title: "Child", backgroundImageUrl: "data:image/png;base64,background",
+						board: { id: "child", title: "Child", items: [], connections: [] } },
+				],
+			},
+			boardPathIds: ["root"], selectedItemIds: ["image"], camera: { x: 10, y: 20, zoom: 0.5 },
+			metadata: { ownerId: "7", workspaceId: "default", updatedAt: "2026-01-01T00:00:00.000Z" },
+		};
+		const migrated = parseCanvasDocumentValue(original);
+		expect(migrated).toMatchObject({ ...original, version: 2 });
+		expect(original.version).toBe(1);
+	});
+
+	it("round-trips stable references, including a retained legacy original, without inventing image URLs", () => {
+		const id = "abcdef01-2345-6789-abcd-0123456789ab";
+		const parsed = parseCanvasDocumentValue({
+			version: 2, rootBoard: { ...createRootBoardPayload(), items: [
+				{ id: "image", type: "image", assetId: id.toUpperCase(), x: 0, y: 0, width: 200, height: 100 },
+				{ id: "group", type: "group", backgroundAssetId: id, backgroundImageUrl: "data:image/png;base64,original",
+					x: 10, y: 10, title: "Child", board: { id: "child", title: "Child", items: [], connections: [] } },
+			] }, boardPathIds: ["root"],
+		});
+		expect(parsed).not.toBeNull();
+		const wire = JSON.parse(serializeCanvasDocument(parsed!));
+		expect(wire.rootBoard.items[0]).toMatchObject({ assetId: id });
+		expect(wire.rootBoard.items[0]).not.toHaveProperty("src");
+		expect(wire.rootBoard.items[1]).toMatchObject({ backgroundAssetId: id, backgroundImageUrl: "data:image/png;base64,original" });
+	});
+
+	it.each(["not-a-uuid", "00000000-0000-0000-0000-000000000000", 42])("rejects invalid asset references without silently dropping originals (%s)", assetId => {
+		expect(parseCanvasDocumentValue({
+			version: 2, rootBoard: { ...createRootBoardPayload(), items: [
+				{ id: "image", type: "image", assetId, src: "data:image/png;base64,original" },
+			] }, boardPathIds: ["root"],
+		})).toBeNull();
+	});
+
 	it("migrates legacy version-0 payloads to the current document version", () => {
 		const parsed = parseCanvasDocumentValue({
 			version: 0,

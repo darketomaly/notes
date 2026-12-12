@@ -27,7 +27,7 @@ export function createGroupItemElement(
 		item.width = GROUP_WIDTH;
 	}
 	groupItem.style.width = `${item.width}px`;
-	if (item.backgroundImageUrl) {
+	if (!item.backgroundAssetId && item.backgroundImageUrl) {
 		groupItem.style.setProperty("--group-item-bg-image", `url("${item.backgroundImageUrl}")`);
 	}
 

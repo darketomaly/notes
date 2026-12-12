@@ -15,8 +15,8 @@ export class CanvasCloudRequestError extends Error {
 }
 
 export class CanvasCloudTimeoutError extends Error {
-	constructor() {
-		super("Cloud request exceeded its 15-second deadline.");
+	constructor(deadlineMs = CLOUD_REQUEST_DEADLINE_MS) {
+		super(`Cloud request exceeded its ${deadlineMs / 1_000}-second deadline.`);
 		this.name = "CanvasCloudTimeoutError";
 	}
 }
@@ -71,12 +71,13 @@ function waitForRetry(delay: number, signal: AbortSignal): Promise<void> {
 async function requestWithDeadline<T>(
 	operation: (signal: AbortSignal) => Promise<T>,
 	signal: AbortSignal,
+	deadlineMs = CLOUD_REQUEST_DEADLINE_MS,
 ): Promise<T> {
 	signal.throwIfAborted();
 	const controller = new AbortController();
 	const abort = () => controller.abort(signal.reason);
 	signal.addEventListener("abort", abort, { once: true });
-	const timer = setTimeout(() => controller.abort(new CanvasCloudTimeoutError()), CLOUD_REQUEST_DEADLINE_MS);
+	const timer = setTimeout(() => controller.abort(new CanvasCloudTimeoutError(deadlineMs)), deadlineMs);
 	let stopListening = () => {};
 	const interrupted = new Promise<never>((_resolve, reject) => {
 		const onAbort = () => reject(controller.signal.reason);
@@ -101,6 +102,25 @@ export async function requestCanvasCloudJson(
 	retryNotBefore = 0,
 	onProgress?: (phase: CanvasCloudRequestPhase) => void,
 ): Promise<{ response: Response; payload: unknown }> {
+	return requestCanvasCloudOperation(async requestSignal => {
+		const response = await fetchImpl(url, { ...init, signal: requestSignal });
+		if (!response.ok && response.status !== 401 && response.status !== 409) {
+			throw new CanvasCloudRequestError(response.status,
+				`Cloud request failed with status ${response.status}.`,
+				parseCloudRetryAfter(response.headers.get("Retry-After")));
+		}
+		const payload: unknown = response.status === 401 ? null : await response.json();
+		return { response, payload };
+	}, signal, onProgress, CLOUD_REQUEST_DEADLINE_MS, retryNotBefore);
+}
+
+export async function requestCanvasCloudOperation<T>(
+	operation: (signal: AbortSignal) => Promise<T>,
+	signal: AbortSignal,
+	onProgress?: (phase: CanvasCloudRequestPhase) => void,
+	deadlineMs = CLOUD_REQUEST_DEADLINE_MS,
+	retryNotBefore = 0,
+): Promise<T> {
 	if (retryNotBefore > Date.now()) {
 		onProgress?.("retrying");
 		await waitForRetry(retryNotBefore - Date.now(), signal);
@@ -109,16 +129,7 @@ export async function requestCanvasCloudJson(
 		signal.throwIfAborted();
 		onProgress?.("requesting");
 		try {
-			return await requestWithDeadline(async (requestSignal) => {
-				const response = await fetchImpl(url, { ...init, signal: requestSignal });
-				if (!response.ok && response.status !== 401 && response.status !== 409) {
-					throw new CanvasCloudRequestError(response.status,
-						`Cloud request failed with status ${response.status}.`,
-						parseCloudRetryAfter(response.headers.get("Retry-After")));
-				}
-				const payload: unknown = response.status === 401 ? null : await response.json();
-				return { response, payload };
-			}, signal);
+			return await requestWithDeadline(operation, signal, deadlineMs);
 		} catch (error) {
 			signal.throwIfAborted();
 			if (!isTransientCloudError(error)) throw error;

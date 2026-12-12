@@ -1,6 +1,7 @@
 import { type Board, type CanvasItem, type Connection } from "./model";
+import { isAssetId } from "./assets/contracts";
 
-export const CANVAS_DOCUMENT_VERSION = 1 as const;
+export const CANVAS_DOCUMENT_VERSION = 2 as const;
 export const LEGACY_CANVAS_DOCUMENT_VERSION = 0 as const;
 export const MIN_CANVAS_ZOOM = 0.25;
 export const MAX_CANVAS_ZOOM = 4;
@@ -30,7 +31,7 @@ export interface CanvasDocumentMetadata {
 	acl?: CanvasDocumentAcl;
 }
 
-export interface CanvasDocumentV1 {
+export interface CanvasDocument {
 	version: typeof CANVAS_DOCUMENT_VERSION;
 	rootBoard: Board;
 	boardPathIds: string[];
@@ -38,6 +39,8 @@ export interface CanvasDocumentV1 {
 	camera?: CanvasDocumentCamera;
 	metadata: CanvasDocumentMetadata;
 }
+
+export type CanvasDocumentV1 = CanvasDocument;
 
 export interface CreateCanvasDocumentSnapshotOptions {
 	rootBoard: Board;
@@ -58,8 +61,13 @@ export interface CanvasDocumentMigrationStep {
 export const CANVAS_DOCUMENT_MIGRATIONS: ReadonlyArray<CanvasDocumentMigrationStep> = [
 	{
 		fromVersion: LEGACY_CANVAS_DOCUMENT_VERSION,
-		toVersion: CANVAS_DOCUMENT_VERSION,
+		toVersion: 1,
 		migrate: migrateLegacyDocumentToV1,
+	},
+	{
+		fromVersion: 1,
+		toVersion: CANVAS_DOCUMENT_VERSION,
+		migrate: document => ({ ...document, version: CANVAS_DOCUMENT_VERSION }),
 	},
 ];
 
@@ -148,6 +156,7 @@ export function parseCanvasDocumentValue(value: unknown): CanvasDocumentV1 | nul
 		return null;
 	}
 
+	if (hasInvalidAssetReferences(migratedValue.rootBoard)) return null;
 	const rootBoard = parseBoard(migratedValue.rootBoard, new Set<string>());
 	if (!rootBoard) {
 		return null;
@@ -380,7 +389,7 @@ function normalizeZoom(zoom: number): number {
 function migrateLegacyDocumentToV1(document: CanvasDocumentRecord): CanvasDocumentRecord {
 	const migrated: CanvasDocumentRecord = {
 		...document,
-		version: CANVAS_DOCUMENT_VERSION,
+		version: 1,
 	};
 	if (!("metadata" in migrated) || !isRecord(migrated.metadata)) {
 		migrated.metadata = createDefaultCanvasDocumentMetadata();
@@ -483,6 +492,7 @@ function parseCanvasItem(value: unknown, activeBoardIds: Set<string>): CanvasIte
 			title: parseString(value.title) ?? "",
 			board,
 			backgroundImageUrl: parseString(value.backgroundImageUrl) ?? undefined,
+			backgroundAssetId: isAssetId(value.backgroundAssetId) ? value.backgroundAssetId.toLowerCase() : undefined,
 			width: parseOptionalNumber(value.width),
 			parentOrganizerId: parseString(value.parentOrganizerId) ?? undefined,
 		};
@@ -492,7 +502,8 @@ function parseCanvasItem(value: unknown, activeBoardIds: Set<string>): CanvasIte
 		return {
 			...base,
 			type: "image",
-			src: parseString(value.src) ?? "",
+			src: parseString(value.src) ?? (isAssetId(value.assetId) ? undefined : ""),
+			assetId: isAssetId(value.assetId) ? value.assetId.toLowerCase() : undefined,
 			width: parseNumber(value.width, 220),
 			height: parseNumber(value.height, 140),
 			parentOrganizerId: parseString(value.parentOrganizerId) ?? undefined,
@@ -512,6 +523,18 @@ function parseCanvasItem(value: unknown, activeBoardIds: Set<string>): CanvasIte
 	}
 
 	return null;
+}
+
+function hasInvalidAssetReferences(value: unknown, seen = new Set<unknown>()): boolean {
+	if (!isRecord(value) || seen.has(value)) return false;
+	seen.add(value);
+	if (!Array.isArray(value.items)) return false;
+	return value.items.some(item => {
+		if (!isRecord(item)) return false;
+		const reference = item.type === "image" ? item.assetId : item.type === "group" ? item.backgroundAssetId : null;
+		return (reference !== null && reference !== undefined && !isAssetId(reference)) ||
+			(item.type === "group" && hasInvalidAssetReferences(item.board, seen));
+	});
 }
 
 function parseConnection(value: unknown): Connection | null {

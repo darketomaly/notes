@@ -49,7 +49,7 @@ describe("createDevelopmentCanvasDocumentPersistenceAdapter", () => {
 
 		const serialized = storage.getItem(DEFAULT_DEVELOPMENT_CANVAS_DOCUMENT_STORAGE_KEY);
 		expect(serialized).not.toBeNull();
-		expect(serialized).toContain('"version":1');
+		expect(serialized).toContain(`"version":${CANVAS_DOCUMENT_VERSION}`);
 	});
 
 	it("loads null when nothing is stored", async () => {

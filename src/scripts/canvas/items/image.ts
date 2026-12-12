@@ -22,7 +22,7 @@ export function createImageItemElement(item: ImageItem): HTMLElement {
 	imageItem.style.height = `${item.height}px`;
 
 	const image = document.createElement("img");
-	image.src = item.src;
+	if (!item.assetId && item.src) image.src = item.src;
 	image.alt = "";
 	image.draggable = false;
 

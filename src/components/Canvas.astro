@@ -23,6 +23,12 @@ import "../styles/canvas.css";
 		</g>
 	</svg>
 	<div class="canvas-items-layer" id="canvas-items-layer"></div>
+	<section class="canvas-asset-upload" id="canvas-asset-upload" role="status" aria-live="polite" hidden>
+		<span data-asset-upload-label></span>
+		<progress aria-label="Image upload progress"></progress>
+		<button type="button" data-asset-upload-retry hidden>Retry</button>
+		<button type="button" data-asset-upload-cancel>Cancel</button>
+	</section>
 	<div class="canvas-vertical-scrollbar" id="canvas-vertical-scrollbar" aria-hidden="true">
 		<div class="canvas-vertical-scrollbar-thumb" id="canvas-vertical-scrollbar-thumb"></div>
 	</div>

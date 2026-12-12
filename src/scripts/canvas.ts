@@ -74,6 +74,11 @@ import {
 	type EditableRenameTarget,
 } from "./canvas/keyboard-shortcuts";
 import { createCanvasAutosaveController } from "./canvas/autosave";
+import { createNotesAssetsClient } from "./canvas/assets/client";
+import { createCanvasAssetUploadControls } from "./canvas/assets/upload-controls";
+import { createCanvasAssetRendering } from "./canvas/assets/rendering";
+import { initialImageSize } from "./canvas/assets/files";
+import type { NotesAssetScope } from "./canvas/assets/contracts";
 import { createCanvasCloudConflictApplyController } from "./canvas/cloud-conflict-apply";
 import {
 	createAuthAwareCanvasDocumentPersistenceAdapter,
@@ -484,6 +489,8 @@ export function initCanvas(): void {
 	});
 	let isApplyingRemoteDocument = false;
 	let autosaveController: ReturnType<typeof createCanvasAutosaveController> | null = null;
+	let assetUploadControls: ReturnType<typeof createCanvasAssetUploadControls> | null = null;
+	let assetRendering: ReturnType<typeof createCanvasAssetRendering> | null = null;
 	let tabSyncController: ReturnType<typeof createCanvasTabSyncController> | null = null;
 	let lastLoadedDocumentSource: CanvasDocumentLoadSource | null = null;
 	const sessionClient = createCanvasCloudSessionClient();
@@ -560,11 +567,14 @@ export function initCanvas(): void {
 			cameraControls.setState(camera);
 		},
 		onDidNavigate: () => {
+			assetUploadControls?.sync();
+			assetRendering?.reset();
 			if (!returnToOwnHomeAfterHydration && !isApplyingBoardIdFromUrl) {
 				syncCurrentBoardIdToUrl();
 			}
 		},
 		onDidChange: (change) => {
+			assetUploadControls?.sync();
 			if (returnToOwnHomeAfterHydration) {
 				return;
 			}
@@ -642,6 +652,7 @@ export function initCanvas(): void {
 	autosaveController = createCanvasAutosaveController({
 		persistenceAdapter,
 		onSaveSuccess: () => {
+			assetRendering?.acknowledge(autosaveController?.getState().acknowledgedRevision ?? null);
 			tabSyncController?.notifyDocumentSaved();
 			scheduleDeferredRemoteFlushIfIdle();
 			syncShareHierarchyAfterSave();
@@ -673,6 +684,19 @@ export function initCanvas(): void {
 	let queuedAuthContextForceHydrate = false;
 	let returnToOwnHomeAfterHydration = false;
 	let isNavigatingToOwnHome = false;
+	const assetsClient = createNotesAssetsClient();
+	const onAssetAuthError = () => applyResolvedAccessState(createDeniedCanvasDocumentAccessState("login-required"));
+	assetRendering = createCanvasAssetRendering({ client: assetsClient, onAuthError: onAssetAuthError });
+	const assetUploadElement = document.getElementById("canvas-asset-upload");
+	if (!(assetUploadElement instanceof HTMLElement)) throw new Error("Canvas asset upload UI is missing.");
+	assetUploadControls = createCanvasAssetUploadControls({
+		element: assetUploadElement,
+		client: assetsClient,
+		privateAssets: !isLocalhostShareDevMode && import.meta.env.PUBLIC_NOTES_PRIVATE_ASSETS_ENABLED === "true",
+		getScope: () => canEditCurrentBoard() && !isHydratingPersistenceDocument && !isNavigatingToOwnHome
+			? getReadableAssetScope(true) : null,
+		onAuthError: onAssetAuthError,
+	});
 	let lastHydratedAuthContextKey: string | null = null;
 	let resolvedBoardLinkContextBoardId: string | null = null;
 	let resolvedBoardLinkContextBoardTitle: string | null = null;
@@ -1365,6 +1389,7 @@ export function initCanvas(): void {
 		dom.homeAction.disabled = true;
 		dom.noAccessHomeAction.disabled = true;
 		try {
+			assetUploadControls?.reset();
 			textToolbarController.blurActiveEditor();
 			const activeElement = document.activeElement;
 			if (activeElement instanceof HTMLElement && dom.itemsLayer.contains(activeElement)) {
@@ -1393,6 +1418,7 @@ export function initCanvas(): void {
 			}
 			canvasState.clearHistory();
 			autosaveController?.reset();
+			assetRendering?.reset();
 			activePersistenceContext = {
 				workspaceId: DEFAULT_SHARE_WORKSPACE_ID,
 				ownerUserId: null,
@@ -1659,6 +1685,8 @@ export function initCanvas(): void {
 		if (!changed) {
 			return;
 		}
+		assetUploadControls?.sync();
+		assetRendering?.reset();
 		if (!state.canRead) {
 			if (state.unavailableReason === "login-required" || state.unavailableReason === "loading") {
 				autosaveController?.reset();
@@ -1726,6 +1754,8 @@ export function initCanvas(): void {
 				element.closest("#zoom-indicator") ||
 				element.closest("#canvas-tab-sync-status") ||
 				element.closest("#canvas-save-status") ||
+				element.closest("#canvas-asset-upload") ||
+				element.closest(".asset-read-feedback") ||
 				element.closest("#zoom-menu") ||
 				element.closest("#canvas-no-access-state") ||
 				element.closest("#share-toolbar") ||
@@ -3349,6 +3379,8 @@ export function initCanvas(): void {
 		}
 		dom.itemsLayer.appendChild(element);
 		itemElements.set(item.id, element);
+		if (item.type === "image" && item.assetId) assetRendering?.bind(item.assetId, element);
+		if (item.type === "group" && item.backgroundAssetId) assetRendering?.bind(item.backgroundAssetId, element);
 		if (item.type === "note") {
 			noteElements.set(item.id, element);
 		}
@@ -3379,8 +3411,19 @@ export function initCanvas(): void {
 		return false;
 	}
 
+	function getReadableAssetScope(allowDevelopment = false): NotesAssetScope | null {
+		if ((!allowDevelopment && isLocalhostShareDevMode) || !authenticatedSessionUserId ||
+			returnToOwnHomeAfterHydration || !canReadBoardById(currentBoard().id)) return null;
+		return {
+			userId: authenticatedSessionUserId, ownerUserId: activePersistenceContext.ownerUserId,
+			workspaceId: activePersistenceContext.workspaceId, boardId: currentBoard().id,
+		};
+	}
+
 	function renderBoard(): void {
 		const canReadCurrentBoard = ensureCurrentBoardReadable();
+		assetUploadControls?.sync();
+		assetRendering?.beginRender(canReadCurrentBoard ? getReadableAssetScope() : null);
 		tabSyncStatusController.setReadable(canReadCurrentBoard && !returnToOwnHomeAfterHydration);
 		syncCanvasSaveUiAccess();
 		if (!canReadCurrentBoard) {
@@ -3411,6 +3454,7 @@ export function initCanvas(): void {
 				shareCollaboratorsController.clear();
 			}
 			applyCameraTransform();
+			assetRendering?.endRender();
 			return;
 		}
 		closeContextMenu();
@@ -3449,6 +3493,7 @@ export function initCanvas(): void {
 			shareCollaboratorsController.clear();
 		}
 		applyCameraTransform();
+		assetRendering?.endRender();
 	}
 
 	function createNoteAt(positionX: number, positionY: number): void {
@@ -3481,87 +3526,23 @@ export function initCanvas(): void {
 		commitHistoryTransaction(historyToken);
 	}
 
-	function pickImageFile(): Promise<File | null> {
-		return new Promise((resolve) => {
-			const picker = document.createElement("input");
-			picker.type = "file";
-			picker.accept = "image/*";
-			picker.style.display = "none";
-			document.body.appendChild(picker);
-
-			const cleanup = () => {
-				picker.remove();
-			};
-
-			picker.addEventListener("change", () => {
-				const file = picker.files?.[0] ?? null;
-				cleanup();
-				resolve(file);
-			});
-
-			picker.addEventListener("cancel", () => {
-				cleanup();
-				resolve(null);
-			});
-
-			picker.click();
+	function createImageAt(positionX: number, positionY: number): void {
+		assetUploadControls?.start({
+			label: "image",
+			isCurrent: () => canEditCurrentBoard(),
+			commit: (source) => {
+				const size = initialImageSize(source.width, source.height);
+				const imageItem: ImageItem = {
+					id: createId(), type: "image", x: positionX - size.width / 2, y: positionY - size.height / 2,
+					src: source.src, assetId: source.asset?.assetId, ...size,
+				};
+				const historyToken = beginHistoryTransaction();
+				currentBoard().items.push(imageItem);
+				commitHistoryTransaction(historyToken);
+				if (source.asset) assetRendering?.preview(source.asset.assetId, source.file, canvasState.getRevision());
+				renderItem(imageItem, true);
+			},
 		});
-	}
-
-	async function createImageAt(positionX: number, positionY: number): Promise<void> {
-		if (!canEditCurrentBoard()) {
-			return;
-		}
-		const file = await pickImageFile();
-		if (!file || !file.type.startsWith("image/")) {
-			return;
-		}
-
-		const dataUrl = await new Promise<string | null>((resolve) => {
-			const reader = new FileReader();
-			reader.onload = () => {
-				resolve(typeof reader.result === "string" ? reader.result : null);
-			};
-			reader.onerror = () => resolve(null);
-			reader.readAsDataURL(file);
-		});
-		if (!dataUrl) {
-			return;
-		}
-
-		const initialSize = await new Promise<{ width: number; height: number }>((resolve) => {
-			const image = new Image();
-			image.onload = () => {
-				const maxWidth = 360;
-				const maxHeight = 260;
-				const widthRatio = maxWidth / image.naturalWidth;
-				const heightRatio = maxHeight / image.naturalHeight;
-				const ratio = Math.min(1, widthRatio, heightRatio);
-				resolve({
-					width: Math.max(100, Math.round(image.naturalWidth * ratio)),
-					height: Math.max(80, Math.round(image.naturalHeight * ratio)),
-				});
-			};
-			image.onerror = () => resolve({ width: 220, height: 140 });
-			image.src = dataUrl;
-		});
-
-		const imageItem: ImageItem = {
-			id: createId(),
-			type: "image",
-			x: positionX - initialSize.width / 2,
-			y: positionY - initialSize.height / 2,
-			src: dataUrl,
-			width: initialSize.width,
-			height: initialSize.height,
-		};
-		if (!canEditCurrentBoard()) {
-			return;
-		}
-		const historyToken = beginHistoryTransaction();
-		currentBoard().items.push(imageItem);
-		renderItem(imageItem, true);
-		commitHistoryTransaction(historyToken);
 	}
 
 	dom.canvas.addEventListener("dblclick", (event) => {
@@ -4011,45 +3992,21 @@ export function initCanvas(): void {
 			return;
 		}
 
-		const picker = document.createElement("input");
-		picker.type = "file";
-		picker.accept = "image/*";
-		picker.style.display = "none";
-		document.body.appendChild(picker);
-
-		picker.addEventListener("change", () => {
-			const file = picker.files?.[0];
-			if (!file || !file.type.startsWith("image/")) {
-				picker.remove();
-				return;
-			}
-
-			const reader = new FileReader();
-			reader.onload = () => {
-				if (typeof reader.result === "string") {
-					if (!canEditCurrentBoard()) {
-						picker.remove();
-						return;
-					}
-					const historyToken = beginHistoryTransaction();
-					group.backgroundImageUrl = reader.result;
-					renderBoard();
-					commitHistoryTransaction(historyToken);
-				}
-				picker.remove();
-			};
-			reader.onerror = () => {
-				picker.remove();
-			};
-			reader.readAsDataURL(file);
-		});
-
-		picker.addEventListener("cancel", () => {
-			picker.remove();
-		});
-
 		closeContextMenu();
-		picker.click();
+		assetUploadControls?.start({
+			label: "group background",
+			isCurrent: () => Boolean(findGroupInCurrentBoard(group.id)),
+			commit: (source) => {
+				const current = findGroupInCurrentBoard(group.id);
+				if (!current) throw new Error("The group no longer exists.");
+				const historyToken = beginHistoryTransaction();
+				current.backgroundAssetId = source.asset?.assetId;
+				current.backgroundImageUrl = source.src;
+				commitHistoryTransaction(historyToken);
+				if (source.asset) assetRendering?.preview(source.asset.assetId, source.file, canvasState.getRevision());
+				renderBoard();
+			},
+		});
 	});
 
 	dom.connectNoteAction.addEventListener("click", (event) => {
@@ -4314,6 +4271,8 @@ export function initCanvas(): void {
 		urlStateController.dispose();
 		statusPillController.dispose();
 		saveStatusController.dispose();
+		assetUploadControls?.dispose();
+		assetRendering?.reset();
 		shareCollaboratorsDataController.reset();
 	});
 

@@ -47,13 +47,15 @@ export interface GroupItem extends BaseItem {
 	title: string;
 	board: Board;
 	backgroundImageUrl?: string;
+	backgroundAssetId?: string;
 	width?: number;
 	parentOrganizerId?: string;
 }
 
 export interface ImageItem extends BaseItem {
 	type: "image";
-	src: string;
+	src?: string;
+	assetId?: string;
 	width: number;
 	height: number;
 	parentOrganizerId?: string;

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
 	DEFAULT_CANVAS_DOCUMENT_UPDATED_AT,
+	CANVAS_DOCUMENT_VERSION,
 	type CanvasDocumentCamera,
 } from "./document";
 import { createBoard, type Board } from "./model";
@@ -377,7 +378,7 @@ describe("createCanvasStateController", () => {
 		});
 
 		state.applyDocumentSnapshot({
-			version: 1,
+			version: CANVAS_DOCUMENT_VERSION,
 			rootBoard: {
 				id: "board-root",
 				title: "Home",

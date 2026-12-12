@@ -4,6 +4,7 @@
 @import "./canvas/scrollbars.css";
 @import "./canvas/zoom-indicator.css";
 @import "./canvas/save-status.css";
+@import "./canvas/assets.css";
 @import "./canvas/source-status.css";
 @import "./canvas/tab-sync-status.css";
 @import "./canvas/share-ui.css";

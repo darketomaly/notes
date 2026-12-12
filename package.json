@@ -10,7 +10,7 @@
     "build": "astro build",
     "start": "node ./dist/server/entry.mjs",
     "test": "vitest run",
-    "test:e2e": "npm run build && playwright test",
+    "test:e2e": "astro build --mode test && playwright test",
     "preview": "astro preview",
     "bp": "npm run build && npm run preview",
     "astro": "astro"

@@ -106,6 +106,7 @@ import { createCanvasTabSyncController } from "./canvas/tab-sync";
 import { createCanvasTabSyncStatusController } from "./canvas/tab-sync-status";
 import { createCanvasSaveStatusController } from "./canvas/save-status";
 import { createCanvasRecoveryDocument, downloadCanvasRecoveryDocument } from "./canvas/recovery";
+import { createCanvasTextDownloadController } from "./canvas/text-download";
 import { createTextToolbarController } from "./canvas/text-toolbar";
 import { createShareInviteControls } from "./canvas/share-invite-controls";
 import { createCanvasStatusPillController } from "./canvas/status-pill";
@@ -236,6 +237,7 @@ export function initCanvas(): void {
 	const sourceStatus = document.getElementById("canvas-source-status");
 	const tabSyncStatus = document.getElementById("canvas-tab-sync-status");
 	const saveStatus = document.getElementById("canvas-save-status");
+	const textDownload = document.getElementById("canvas-text-download");
 	const zoomMenu = document.getElementById("zoom-menu");
 	const zoomResetAction = document.getElementById("zoom-reset-action");
 	const contextMenu = document.getElementById("context-menu");
@@ -295,6 +297,7 @@ export function initCanvas(): void {
 		!(sourceStatus instanceof HTMLElement) ||
 		!(tabSyncStatus instanceof HTMLElement) ||
 		!(saveStatus instanceof HTMLElement) ||
+		!(textDownload instanceof HTMLButtonElement) ||
 		!(zoomMenu instanceof HTMLElement) ||
 		!(zoomResetAction instanceof HTMLButtonElement) ||
 		!(contextMenu instanceof HTMLElement) ||
@@ -726,6 +729,25 @@ export function initCanvas(): void {
 		element: dom.sourceStatus,
 		defaultHideAfterMs: STATUS_PILL_HIDE_DELAY_MS,
 	});
+	const textDownloadController = createCanvasTextDownloadController({
+		button: textDownload,
+		canvas: dom.canvas,
+		canDownload: () => Boolean(authenticatedSessionUserId) && hasCompletedInitialPersistenceHydration &&
+			!isHydratingPersistenceDocument && !returnToOwnHomeAfterHydration && !isNavigatingToOwnHome &&
+			!hasExternalOwnerContext() && permissionsController.canReadDocument() &&
+			canReadBoardById(canvasState.getBoardStack()[0].id),
+		getRootBoard: () => canvasState.getBoardStack()[0],
+		canReadBoard: canReadBoardById,
+		onError: (error) => {
+			console.error("Failed to download canvas text.", error);
+			if (permissionsController.canReadDocument()) {
+				statusPillController.show({
+					message: error instanceof Error ? error.message : "Could not download your notes. Your data has not been changed.",
+					tone: "error", icon: "cross",
+				});
+			}
+		},
+	});
 	const accessStateUiController = createCanvasAccessStateUiController({
 		noAccessState: dom.noAccessState,
 		noAccessTitle: dom.noAccessTitle,
@@ -1061,6 +1083,7 @@ export function initCanvas(): void {
 	}
 
 	function syncCanvasSaveUiAccess(): void {
+		textDownloadController.sync();
 		saveStatusController.setAccess({
 			visible: hasCompletedInitialPersistenceHydration && !isHydratingPersistenceDocument &&
 				!returnToOwnHomeAfterHydration && permissionsController.canEditDocument() &&
@@ -1754,6 +1777,7 @@ export function initCanvas(): void {
 				element.closest("#zoom-indicator") ||
 				element.closest("#canvas-tab-sync-status") ||
 				element.closest("#canvas-save-status") ||
+				element.closest("#canvas-text-download") ||
 				element.closest("#canvas-asset-upload") ||
 				element.closest(".asset-read-feedback") ||
 				element.closest("#zoom-menu") ||
@@ -4271,6 +4295,7 @@ export function initCanvas(): void {
 		urlStateController.dispose();
 		statusPillController.dispose();
 		saveStatusController.dispose();
+		textDownloadController.dispose();
 		assetUploadControls?.dispose();
 		assetRendering?.reset();
 		shareCollaboratorsDataController.reset();

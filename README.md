@@ -77,6 +77,14 @@ The flag defaults off, and localhost always retains its isolated data-URL experi
 
 Deploy the schema-compatible backend first, then rebuild/deploy Notes. Use a disposable board to check upload, **Saved**, reload, duplication/move and shared permissions. The backend README's **Notes 2E.2 deployment and controlled smoke** section covers full configuration, provider verification and independent image backups.
 
+## Temporary TXT download
+
+**Download TXT** appears in the bottom-right toolbar after your own document loads. It downloads `notes-export.txt` with all readable board/group headings, organizer titles and current note text, including committed unsaved input. It works from a nested board and in the embedded app. Finish any active IME composition first. Images, backgrounds, rich-text formatting and canvas layout are intentionally omitted.
+
+The button does not save, clear, reset or migrate notes. Download and open the file to verify it before explicitly clearing only your own content. It is hidden while loading, logged out, denied or viewing another owner's document. No backend change, SQL migration or new service variable is needed.
+
+This temporary feature replaces the discarded 2E.3 legacy migration work. Remove the control, `src\scripts\canvas\text-download.ts`, `src\styles\canvas\text-download.css`, their imports/wiring and `tests\text-download.e2e.ts` after the export/fresh-start step, before continuing with later prompts. Keep the existing private asset integration and schema 2.
+
 ## Commands
 
 | Command | Action |

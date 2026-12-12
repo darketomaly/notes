@@ -12,6 +12,7 @@ interface CreateCameraControlsOptions {
 	itemsLayer: HTMLElement;
 	connectionsCameraLayer: SVGGElement;
 	onTransform?: () => void;
+	onZoomChange?: (zoom: number) => void;
 }
 
 export interface CameraState {
@@ -50,6 +51,7 @@ export function createCameraControls({
 	itemsLayer,
 	connectionsCameraLayer,
 	onTransform,
+	onZoomChange,
 }: CreateCameraControlsOptions): CameraControls {
 	const camera = { x: 0, y: 0, zoom: 1 };
 	let middlePanPointerId: number | null = null;
@@ -113,6 +115,7 @@ export function createCameraControls({
 		const nextCameraY = viewportPoint.y - (viewportPoint.y - camera.y) * zoomRatio;
 		camera.zoom = nextZoom;
 		setCameraPosition(nextCameraX, nextCameraY, nextZoom === 1);
+		onZoomChange?.(nextZoom);
 		return true;
 	};
 

@@ -2,7 +2,9 @@ import { expect, test, type Frame, type Locator, type Page } from "@playwright/t
 import { createBaselineDocument, BASELINE_NOTE_TEXT } from "./fixtures/baseline-document";
 import { mockBaselineEnvironment } from "./fixtures/baseline-environment";
 import { installBaselineProbe, readBaselineProbe } from "./fixtures/baseline-probe";
-import { HOST_ORIGIN, NOTES_ORIGIN, OWN_HOME_ID, SYNC_NAMESPACE, createOwnDocument } from "./fixtures/notes-environment";
+import {
+	HOST_ORIGIN, NOTES_ORIGIN, OWN_HOME_ID, SHARED_QUERY, SYNC_NAMESPACE, createOwnDocument, mockNotesEnvironment,
+} from "./fixtures/notes-environment";
 
 const rootNote = '[data-item-id="baseline-note-0-0"]';
 const childNote = '[data-item-id="baseline-note-1-0"]';
@@ -19,6 +21,19 @@ function getApp(page: Page, embedded: boolean): Page | Frame {
 	const app = embedded ? page.frames().find((frame) => frame.url().startsWith(NOTES_ORIGIN)) : page;
 	if (!app) throw new Error("Missing notes application frame.");
 	return app;
+}
+
+async function changeZoom(page: Page, app: Page | Frame, delta: number) {
+	const previousZoom = (await readCamera(app.locator("#canvas-items-layer"))).zoom;
+	await app.locator("#canvas").hover({ position: { x: 350, y: 400 } });
+	await page.keyboard.down("Control");
+	try {
+		await page.mouse.wheel(0, delta);
+	} finally {
+		await page.keyboard.up("Control");
+	}
+	await expect.poll(async () => (await readCamera(app.locator("#canvas-items-layer"))).zoom).not.toBe(previousZoom);
+	return (await readCamera(app.locator("#canvas-items-layer"))).zoom;
 }
 
 for (const embedded of [false, true]) {
@@ -75,7 +90,7 @@ for (const embedded of [false, true]) {
 
 for (const embedded of [false, true]) {
 	for (const initialBoardId of [OWN_HOME_ID, "own-child"]) {
-		test(`navigation updates the URL before edits and survives refresh (${embedded ? "iframe" : "standalone"}, ${initialBoardId})`, async ({ page, context }) => {
+		test(`navigation and per-board zoom survive refresh without saving (${embedded ? "iframe" : "standalone"}, ${initialBoardId})`, async ({ page, context }) => {
 			const initialDocument = createOwnDocument();
 			initialDocument.boardPathIds = initialBoardId === OWN_HOME_ID ? [OWN_HOME_ID] : [OWN_HOME_ID, "own-child"];
 			const environment = await mockBaselineEnvironment(context, initialDocument);
@@ -105,9 +120,11 @@ for (const embedded of [false, true]) {
 			}
 			const destinationBoardId = initialBoardId === OWN_HOME_ID ? "own-child" : OWN_HOME_ID;
 			await expectUrl(destinationBoardId, destinationBoardId === OWN_HOME_ID ? "Notes | Home" : "Notes | Child");
+			const destinationZoom = await changeZoom(page, app, -120);
 			await page.reload();
 			app = getApp(page, embedded);
 			await expect(app.locator("#board-breadcrumbs")).toHaveText(destinationBoardId === OWN_HOME_ID ? "Home" : "Home/Child");
+			await expect.poll(async () => (await readCamera(app.locator("#canvas-items-layer"))).zoom).toBeCloseTo(destinationZoom, 5);
 			await expectUrl(destinationBoardId, destinationBoardId === OWN_HOME_ID ? "Notes | Home" : "Notes | Child");
 
 			if (destinationBoardId === "own-child") {
@@ -116,15 +133,100 @@ for (const embedded of [false, true]) {
 				await app.locator('[data-item-id="private-group"]').dblclick();
 			}
 			await expectUrl(initialBoardId, initialBoardId === OWN_HOME_ID ? "Notes | Home" : "Notes | Child");
+			const initialZoom = await changeZoom(page, app, 120);
 			await page.reload();
 			app = getApp(page, embedded);
 			await expect(app.locator("#board-breadcrumbs")).toHaveText(initialBoardId === OWN_HOME_ID ? "Home" : "Home/Child");
+			await expect.poll(async () => (await readCamera(app.locator("#canvas-items-layer"))).zoom).toBeCloseTo(initialZoom, 5);
 			await expectUrl(initialBoardId, initialBoardId === OWN_HOME_ID ? "Notes | Home" : "Notes | Child");
+			if (destinationBoardId === "own-child") {
+				await app.locator('[data-item-id="private-group"]').dblclick();
+			} else {
+				await app.getByRole("button", { name: "Go to Home", exact: true }).click();
+			}
+			await expect.poll(async () => (await readCamera(app.locator("#canvas-items-layer"))).zoom).toBeCloseTo(destinationZoom, 5);
 			expect(environment.getDocument()).toEqual(initialDocument);
 			expect(errors).toEqual([]);
 		});
 	}
 }
+
+test("two tabs retain independent zoom across refresh without document writes", async ({ page, context }) => {
+	const environment = await mockBaselineEnvironment(context, createBaselineDocument());
+	await installBaselineProbe(context);
+	await page.goto(NOTES_ORIGIN);
+	await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
+	const other = await context.newPage();
+	await other.goto(NOTES_ORIGIN);
+	await expect(other.locator("#board-breadcrumbs")).toHaveText("Home");
+	const firstZoom = await changeZoom(page, page, -120);
+	await expect(other.locator("#zoom-indicator")).toHaveText("100%");
+	const otherZoom = await changeZoom(other, other, 120);
+	for (const [tab, zoom] of [[page, firstZoom], [other, otherZoom]] as const) {
+		await tab.reload();
+		await expect(tab.locator("#board-breadcrumbs")).toHaveText("Home");
+		await expect.poll(async () => (await readCamera(tab.locator("#canvas-items-layer"))).zoom).toBeCloseTo(zoom, 5);
+		expect((await readBaselineProbe(tab)).broadcasts).toBe(0);
+		await expect(tab.locator("#canvas-save-status")).toBeHidden();
+	}
+	expect(environment.attempts).toHaveLength(0);
+});
+
+test("a shared viewer retains zoom on refresh without replacing their own Home zoom", async ({ page, context }) => {
+	const environment = await mockNotesEnvironment(context, { ownDocument: createOwnDocument(), sharedRole: "viewer" });
+	await page.goto(`${NOTES_ORIGIN}/?${SHARED_QUERY}`);
+	await expect(page.locator("#board-breadcrumbs")).toHaveText("Company");
+	const sharedZoom = await changeZoom(page, page, -120);
+	await page.reload();
+	await expect(page.locator("#board-breadcrumbs")).toHaveText("Company");
+	await expect.poll(async () => (await readCamera(page.locator("#canvas-items-layer"))).zoom).toBeCloseTo(sharedZoom, 5);
+	await page.getByRole("button", { name: "Go to your Home", exact: true }).click();
+	await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
+	await expect(page.locator("#zoom-indicator")).toHaveText("100%");
+	const ownZoom = await changeZoom(page, page, 120);
+	await page.reload();
+	await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
+	await expect.poll(async () => (await readCamera(page.locator("#canvas-items-layer"))).zoom).toBeCloseTo(ownZoom, 5);
+	await page.goto(`${NOTES_ORIGIN}/?${SHARED_QUERY}`);
+	await expect(page.locator("#board-breadcrumbs")).toHaveText("Company");
+	await expect.poll(async () => (await readCamera(page.locator("#canvas-items-layer"))).zoom).toBeCloseTo(sharedZoom, 5);
+	environment.setSession(true, 8);
+	await page.reload();
+	await expect(page.locator("#board-breadcrumbs")).toHaveText("Company");
+	await expect(page.locator("#zoom-indicator")).toHaveText("100%");
+	expect(environment.getCloudWrites()).toHaveLength(0);
+	await expect(page.locator("#canvas-save-status")).toBeHidden();
+});
+
+test("blocked zoom storage reports once without breaking zoom or causing saves", async ({ page, context }) => {
+	const environment = await mockBaselineEnvironment(context, createBaselineDocument());
+	await installBaselineProbe(context);
+	await context.addInitScript(({ origin }) => {
+		if (location.origin !== origin) return;
+		Object.defineProperty(window, "sessionStorage", {
+			get: () => { throw new DOMException("Blocked zoom storage.", "SecurityError"); },
+		});
+	}, { origin: NOTES_ORIGIN });
+	const errors: Error[] = [];
+	const warnings: string[] = [];
+	page.on("pageerror", (error) => errors.push(error));
+	page.on("console", (message) => {
+		if (message.type() === "warning" && message.text().startsWith("Could not restore or retain canvas zoom")) {
+			warnings.push(message.text());
+		}
+	});
+	await page.goto(NOTES_ORIGIN);
+	await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
+	await changeZoom(page, page, -120);
+	await changeZoom(page, page, -120);
+	await page.locator("#zoom-indicator").click();
+	await page.locator("#zoom-reset-action").click();
+	await expect(page.locator("#zoom-indicator")).toHaveText("100%");
+	expect(warnings).toHaveLength(1);
+	expect(errors).toEqual([]);
+	expect(environment.attempts).toHaveLength(0);
+	expect((await readBaselineProbe(page)).broadcasts).toBe(0);
+});
 
 for (const broadcast of ["none", "unavailable"] as const) {
 	test(`incoming ${broadcast === "none" ? "BroadcastChannel" : "committed fallback"} content preserves the receiver's board, camera, selection and focus`, async ({ page, context }) => {

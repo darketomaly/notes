@@ -66,6 +66,7 @@ import {
 } from "./canvas/interactions/scrollbar-controls";
 import { createSelectionControls } from "./canvas/interactions/selection-controls";
 import { createZoomIndicatorControls } from "./canvas/interactions/zoom-indicator-controls";
+import { createCanvasZoomSession } from "./canvas/interactions/zoom-session";
 import {
 	setupKeyboardShortcuts,
 	type EditableRenameTarget,
@@ -477,6 +478,7 @@ export function initCanvas(): void {
 		canvas: dom.canvas,
 		itemsLayer: dom.itemsLayer,
 		connectionsCameraLayer: dom.connectionsCameraLayer,
+		onZoomChange: (zoom) => zoomSession.rememberZoom(zoom),
 		onTransform: () => {
 			textToolbarController.repositionActive();
 			scrollbarsControlsRef?.scheduleRefresh();
@@ -557,11 +559,25 @@ export function initCanvas(): void {
 		}
 		return ownerUserId !== authenticatedSessionUserId;
 	};
+	const zoomSession = createCanvasZoomSession({
+		getScope: () => {
+			const userId = authenticatedSessionUserId;
+			if (!userId || !permissionsController.canReadDocument()) return null;
+			const rootBoard = canvasState.getBoardStack()[0];
+			const boardId = canvasState.currentBoard().id;
+			if (!rootBoard || !permissionsController.canReadBoard(rootBoard, boardId)) return null;
+			return {
+				userId, ownerUserId: activePersistenceContext.ownerUserId ?? userId,
+				workspaceId: activePersistenceContext.workspaceId, rootBoardId: rootBoard.id, boardId,
+			};
+		},
+	});
 	const canvasState = createCanvasStateController({
 		selectedItemIds,
 		getCameraState: () => cameraControls.getState(),
 		setCameraState: (camera) => {
-			cameraControls.setState(camera);
+			const zoom = zoomSession.getZoom();
+			cameraControls.setState(zoom === undefined ? camera : { ...camera, zoom });
 		},
 		onDidNavigate: () => {
 			assetUploadControls?.sync();

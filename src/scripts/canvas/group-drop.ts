@@ -2,7 +2,6 @@ import {
 	GROUP_HEIGHT,
 	GROUP_WIDTH,
 	type Board,
-	type CanvasItem,
 	type Connection,
 	type GroupItem,
 	type Point,

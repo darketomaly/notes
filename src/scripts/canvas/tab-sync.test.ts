@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { CANVAS_DOCUMENT_VERSION, type CanvasDocumentV1 } from "./document";
+import { CANVAS_DOCUMENT_VERSION, type CanvasDocument } from "./document";
 import {
 	createCanvasTabSyncController,
 	type CanvasTabSyncBroadcastChannel,
@@ -383,7 +383,7 @@ function createEnvelope({
 	};
 }
 
-function createDocument(updatedAt: string, title: string): CanvasDocumentV1 {
+function createDocument(updatedAt: string, title: string): CanvasDocument {
 	return {
 		version: CANVAS_DOCUMENT_VERSION,
 		rootBoard: {

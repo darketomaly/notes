@@ -1,4 +1,4 @@
-import { parseCanvasDocumentValue, type CanvasDocumentV1 } from "./document";
+import { parseCanvasDocumentValue, type CanvasDocument } from "./document";
 
 export const TAB_SYNC_CHANNEL_NAME = "notes.canvas.tab-sync";
 export const TAB_SYNC_STORAGE_EVENT_KEY = "notes.canvas.tab-sync-event";
@@ -15,7 +15,7 @@ export interface CanvasTabSyncIdentity {
 export interface CanvasTabSyncEnvelope extends CanvasTabSyncIdentity {
 	version: 1;
 	updatedAt: string;
-	document: CanvasDocumentV1;
+	document: CanvasDocument;
 }
 
 export interface CanvasTabSyncNotice extends CanvasTabSyncIdentity {

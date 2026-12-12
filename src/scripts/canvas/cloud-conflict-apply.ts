@@ -1,7 +1,7 @@
-import { serializeCanvasDocument, type CanvasDocumentV1 } from "./document";
+import { serializeCanvasDocument, type CanvasDocument } from "./document";
 
 export interface CanvasCloudConflictApplyController {
-	queueRemoteDocument: (document: CanvasDocumentV1) => void;
+	queueRemoteDocument: (document: CanvasDocument) => void;
 	flushDeferredRemoteDocumentIfIdle: () => boolean;
 	hasDeferredRemoteDocument: () => boolean;
 	reset: () => void;
@@ -9,16 +9,16 @@ export interface CanvasCloudConflictApplyController {
 
 export interface CreateCanvasCloudConflictApplyControllerOptions {
 	shouldDeferApply: () => boolean;
-	applyDocument: (document: CanvasDocumentV1) => void;
+	applyDocument: (document: CanvasDocument) => void;
 }
 
 export function createCanvasCloudConflictApplyController({
 	shouldDeferApply,
 	applyDocument,
 }: CreateCanvasCloudConflictApplyControllerOptions): CanvasCloudConflictApplyController {
-	let deferredRemoteDocument: CanvasDocumentV1 | null = null;
+	let deferredRemoteDocument: CanvasDocument | null = null;
 
-	const applyOrDeferDocument = (document: CanvasDocumentV1): void => {
+	const applyOrDeferDocument = (document: CanvasDocument): void => {
 		if (shouldDeferApply()) {
 			if (
 				deferredRemoteDocument &&
@@ -55,7 +55,7 @@ export function createCanvasCloudConflictApplyController({
 	};
 }
 
-function compareDocumentsFreshness(left: CanvasDocumentV1, right: CanvasDocumentV1): number {
+function compareDocumentsFreshness(left: CanvasDocument, right: CanvasDocument): number {
 	const leftTimestamp = Date.parse(left.metadata.updatedAt);
 	const rightTimestamp = Date.parse(right.metadata.updatedAt);
 	const leftTimestampFinite = Number.isFinite(leftTimestamp);

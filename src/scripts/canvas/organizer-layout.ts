@@ -129,23 +129,6 @@ export function layoutOrganizerItems({
 	}
 }
 
-export function moveContainedItemToOrganizerEnd({
-	board,
-	organizerId,
-	itemId,
-}: {
-	board: Board;
-	organizerId: string;
-	itemId: string;
-}): void {
-	moveContainedItemToOrganizerIndex({
-		board,
-		organizerId,
-		itemId,
-		insertIndex: Number.MAX_SAFE_INTEGER,
-	});
-}
-
 export interface OrganizerContainedItemBounds {
 	itemId: string;
 	top: number;
@@ -204,59 +187,6 @@ export function moveContainedItemToOrganizerIndex({
 		...others.slice(boundedInsertIndex),
 	];
 
-	let nextContainedIndex = 0;
-	for (let index = 0; index < board.items.length; index += 1) {
-		const candidate = board.items[index];
-		if (!isContainableItem(candidate) || candidate.parentOrganizerId !== organizerId) {
-			continue;
-		}
-		board.items[index] = ordered[nextContainedIndex];
-		nextContainedIndex += 1;
-	}
-}
-
-export function reorderContainedItemInOrganizer({
-	board,
-	organizerId,
-	movedItemId,
-	dropPoint,
-	getElementCenter,
-}: {
-	board: Board;
-	organizerId: string;
-	movedItemId: string;
-	dropPoint: Point;
-	getElementCenter: (id: string) => Point | null;
-}): void {
-	const contained = board.items.filter(
-		(candidate): candidate is ContainableItem =>
-			isContainableItem(candidate) && candidate.parentOrganizerId === organizerId,
-	);
-	if (contained.length <= 1) {
-		return;
-	}
-
-	const moved = contained.find((candidate) => candidate.id === movedItemId);
-	if (!moved) {
-		return;
-	}
-
-	const toSortable = (item: ContainableItem): number => {
-		const center = getElementCenter(item.id) ?? { x: item.x, y: item.y };
-		return center.y * 100000 + center.x;
-	};
-
-	const others = contained
-		.filter((candidate) => candidate.id !== movedItemId)
-		.sort((left, right) => toSortable(left) - toSortable(right));
-
-	const movedKey = dropPoint.y * 100000 + dropPoint.x;
-	let insertIndex = others.findIndex((candidate) => toSortable(candidate) > movedKey);
-	if (insertIndex === -1) {
-		insertIndex = others.length;
-	}
-
-	const ordered = [...others.slice(0, insertIndex), moved, ...others.slice(insertIndex)];
 	let nextContainedIndex = 0;
 	for (let index = 0; index < board.items.length; index += 1) {
 		const candidate = board.items[index];

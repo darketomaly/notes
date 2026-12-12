@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { createCanvasDocumentSnapshot } from "../src/scripts/canvas/document";
-import { createOwnDocument, NOTES_ORIGIN, OWN_HOME_ID, SHARED_QUERY, SHARED_BOARD_ID } from "./fixtures/notes-environment";
+import { createOwnDocument, NOTES_ORIGIN, SHARED_QUERY, SHARED_BOARD_ID } from "./fixtures/notes-environment";
 import { mockAssetEnvironment, type ImageFilePayload } from "./fixtures/asset-environment";
 
 async function imageFile(page: Page): Promise<ImageFilePayload> {

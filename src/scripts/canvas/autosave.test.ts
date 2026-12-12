@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { CANVAS_DOCUMENT_VERSION, type CanvasDocumentV1 } from "./document";
+import { CANVAS_DOCUMENT_VERSION, type CanvasDocument } from "./document";
 import { createCanvasAutosaveController, type CanvasAutosaveState } from "./autosave";
 import type { CanvasDocumentPersistenceAdapter } from "./persistence";
 import type { CanvasStateChange } from "./state";
@@ -488,7 +488,7 @@ function createStateChange(
 	};
 }
 
-function createDocumentSnapshot(updatedAt: string, title: string): CanvasDocumentV1 {
+function createDocumentSnapshot(updatedAt: string, title: string): CanvasDocument {
 	return {
 		version: CANVAS_DOCUMENT_VERSION,
 		rootBoard: {

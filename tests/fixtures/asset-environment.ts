@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { expect, type BrowserContext } from "@playwright/test";
 import { type Board } from "../../src/scripts/canvas/model";
 import { type NotesAsset } from "../../src/scripts/canvas/assets/contracts";
-import { type CanvasDocumentV1 } from "../../src/scripts/canvas/document";
+import { type CanvasDocument } from "../../src/scripts/canvas/document";
 import { mockNotesEnvironment, SHARED_BOARD_ID } from "./notes-environment";
 
 export interface ImageFilePayload {
@@ -19,7 +19,7 @@ export function boardReferencesAsset(board: Board, boardId: string, id: string):
 
 export async function mockAssetEnvironment(context: BrowserContext, {
 	document, file, sharedRole,
-}: { document: CanvasDocumentV1; file: ImageFilePayload; sharedRole?: "viewer" | "editor" }) {
+}: { document: CanvasDocument; file: ImageFilePayload; sharedRole?: "viewer" | "editor" }) {
 	const environment = await mockNotesEnvironment(context, {
 		ownDocument: sharedRole ? null : document,
 		sharedRole,

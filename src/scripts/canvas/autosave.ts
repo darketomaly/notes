@@ -1,4 +1,4 @@
-import type { CanvasDocumentV1 } from "./document";
+import type { CanvasDocument } from "./document";
 import type { CanvasDocumentPersistenceAdapter } from "./persistence";
 import type { CanvasStateChange, CanvasStateMutationMarker } from "./state";
 import { CanvasCloudRetryExhaustedError } from "./cloud-requests";
@@ -243,7 +243,7 @@ export function createCanvasAutosaveController({
 	};
 }
 
-function createSaveMarker(revision: number, document: CanvasDocumentV1): SaveMarker {
+function createSaveMarker(revision: number, document: CanvasDocument): SaveMarker {
 	return {
 		revision,
 		updatedAt: document.metadata.updatedAt,

@@ -40,8 +40,6 @@ export interface CanvasDocument {
 	metadata: CanvasDocumentMetadata;
 }
 
-export type CanvasDocumentV1 = CanvasDocument;
-
 export interface CreateCanvasDocumentSnapshotOptions {
 	rootBoard: Board;
 	boardPathIds: Iterable<string>;
@@ -77,7 +75,7 @@ export function createCanvasDocumentSnapshot({
 	selectedItemIds,
 	camera,
 	metadata,
-}: CreateCanvasDocumentSnapshotOptions): CanvasDocumentV1 {
+}: CreateCanvasDocumentSnapshotOptions): CanvasDocument {
 	return normalizeCanvasDocument({
 		version: CANVAS_DOCUMENT_VERSION,
 		rootBoard: cloneBoardTree(rootBoard),
@@ -88,10 +86,10 @@ export function createCanvasDocumentSnapshot({
 	});
 }
 
-export function normalizeCanvasDocument(document: CanvasDocumentV1): CanvasDocumentV1 {
+export function normalizeCanvasDocument(document: CanvasDocument): CanvasDocument {
 	const rootBoard = normalizeBoardTree(document.rootBoard);
 	const boardPathIds = normalizeBoardPathIds(rootBoard, document.boardPathIds);
-	const normalized: CanvasDocumentV1 = {
+	const normalized: CanvasDocument = {
 		version: CANVAS_DOCUMENT_VERSION,
 		rootBoard,
 		boardPathIds,
@@ -134,11 +132,11 @@ export function normalizeCanvasDocumentMetadata(
 	return normalized;
 }
 
-export function serializeCanvasDocument(document: CanvasDocumentV1): string {
+export function serializeCanvasDocument(document: CanvasDocument): string {
 	return JSON.stringify(normalizeCanvasDocument(document));
 }
 
-export function parseCanvasDocument(serializedDocument: string): CanvasDocumentV1 | null {
+export function parseCanvasDocument(serializedDocument: string): CanvasDocument | null {
 	try {
 		return parseCanvasDocumentValue(JSON.parse(serializedDocument));
 	} catch {
@@ -146,7 +144,7 @@ export function parseCanvasDocument(serializedDocument: string): CanvasDocumentV
 	}
 }
 
-export function parseCanvasDocumentValue(value: unknown): CanvasDocumentV1 | null {
+export function parseCanvasDocumentValue(value: unknown): CanvasDocument | null {
 	if (!isRecord(value)) {
 		return null;
 	}

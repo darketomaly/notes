@@ -5,9 +5,9 @@ import {
 } from "./cloud-persistence";
 import { createCanvasAutosaveController } from "./autosave";
 import { CanvasCloudRetryExhaustedError, type CanvasFetch } from "./cloud-requests";
-import { createCanvasDocumentSnapshot, type CanvasDocumentV1 } from "./document";
+import { createCanvasDocumentSnapshot, type CanvasDocument } from "./document";
 
-function document(title: string): CanvasDocumentV1 {
+function document(title: string): CanvasDocument {
 	return createCanvasDocumentSnapshot({
 		rootBoard: { id: "home", title, items: [], connections: [] }, boardPathIds: ["home"],
 	});
@@ -16,7 +16,7 @@ function document(title: string): CanvasDocumentV1 {
 interface Write {
 	saveId: string;
 	baseVersion: number;
-	document: CanvasDocumentV1;
+	document: CanvasDocument;
 }
 
 function server() {

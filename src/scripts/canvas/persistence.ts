@@ -1,7 +1,7 @@
 import {
 	parseCanvasDocument,
 	serializeCanvasDocument,
-	type CanvasDocumentV1,
+	type CanvasDocument,
 } from "./document";
 import {
 	createFullCanvasDocumentAccessState,
@@ -14,8 +14,8 @@ export interface CanvasDocumentSaveOptions {
 }
 
 export interface CanvasDocumentPersistenceAdapter {
-	loadDocument: (signal?: AbortSignal) => Promise<CanvasDocumentV1 | null>;
-	saveDocument: (document: CanvasDocumentV1, signal?: AbortSignal, options?: CanvasDocumentSaveOptions) => Promise<void>;
+	loadDocument: (signal?: AbortSignal) => Promise<CanvasDocument | null>;
+	saveDocument: (document: CanvasDocument, signal?: AbortSignal, options?: CanvasDocumentSaveOptions) => Promise<void>;
 	cancelPending?: () => void;
 }
 

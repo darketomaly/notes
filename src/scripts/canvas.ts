@@ -8,15 +8,12 @@ import {
 	ORGANIZER_BODY_INSET,
 	ORGANIZER_GRID_SIZE,
 	ORGANIZER_HEADER_HEIGHT,
-	ORGANIZER_HEIGHT,
-	ORGANIZER_WIDTH,
 	SVG_NS,
 	createBoard,
 	createId,
 	getItemFallbackSize,
 	type Board,
 	type CanvasItem,
-	type Connection,
 	type ContainableItem,
 	type GroupItem,
 	type ImageItem,
@@ -96,7 +93,7 @@ import { createDevelopmentCanvasDocumentPersistenceAdapter } from "./canvas/pers
 import {
 	createCanvasDocumentSnapshot,
 	serializeCanvasDocument,
-	type CanvasDocumentV1,
+	type CanvasDocument,
 } from "./canvas/document";
 import { createItemActions } from "./canvas/item-actions";
 import { resolveBoardPathById } from "./canvas/history";
@@ -106,7 +103,6 @@ import { createCanvasTabSyncController } from "./canvas/tab-sync";
 import { createCanvasTabSyncStatusController } from "./canvas/tab-sync-status";
 import { createCanvasSaveStatusController } from "./canvas/save-status";
 import { createCanvasRecoveryDocument, downloadCanvasRecoveryDocument } from "./canvas/recovery";
-import { createCanvasTextDownloadController } from "./canvas/text-download";
 import { createTextToolbarController } from "./canvas/text-toolbar";
 import { createShareInviteControls } from "./canvas/share-invite-controls";
 import { createCanvasStatusPillController } from "./canvas/status-pill";
@@ -237,7 +233,6 @@ export function initCanvas(): void {
 	const sourceStatus = document.getElementById("canvas-source-status");
 	const tabSyncStatus = document.getElementById("canvas-tab-sync-status");
 	const saveStatus = document.getElementById("canvas-save-status");
-	const textDownload = document.getElementById("canvas-text-download");
 	const zoomMenu = document.getElementById("zoom-menu");
 	const zoomResetAction = document.getElementById("zoom-reset-action");
 	const contextMenu = document.getElementById("context-menu");
@@ -297,7 +292,6 @@ export function initCanvas(): void {
 		!(sourceStatus instanceof HTMLElement) ||
 		!(tabSyncStatus instanceof HTMLElement) ||
 		!(saveStatus instanceof HTMLElement) ||
-		!(textDownload instanceof HTMLButtonElement) ||
 		!(zoomMenu instanceof HTMLElement) ||
 		!(zoomResetAction instanceof HTMLButtonElement) ||
 		!(contextMenu instanceof HTMLElement) ||
@@ -598,9 +592,9 @@ export function initCanvas(): void {
 			tabSyncController?.publishChange(change);
 		},
 	});
-	const acceptCommittedDocumentVersion = new WeakMap<CanvasDocumentV1, () => void>();
+	const acceptCommittedDocumentVersion = new WeakMap<CanvasDocument, () => void>();
 	const applyRemoteDocument = (
-		document: CanvasDocumentV1,
+		document: CanvasDocument,
 		options = { preserveView: true },
 	): void => {
 		const sanitizedDocument = sanitizeDocumentForPermissions(document);
@@ -728,25 +722,6 @@ export function initCanvas(): void {
 	const statusPillController = createCanvasStatusPillController({
 		element: dom.sourceStatus,
 		defaultHideAfterMs: STATUS_PILL_HIDE_DELAY_MS,
-	});
-	const textDownloadController = createCanvasTextDownloadController({
-		button: textDownload,
-		canvas: dom.canvas,
-		canDownload: () => Boolean(authenticatedSessionUserId) && hasCompletedInitialPersistenceHydration &&
-			!isHydratingPersistenceDocument && !returnToOwnHomeAfterHydration && !isNavigatingToOwnHome &&
-			!hasExternalOwnerContext() && permissionsController.canReadDocument() &&
-			canReadBoardById(canvasState.getBoardStack()[0].id),
-		getRootBoard: () => canvasState.getBoardStack()[0],
-		canReadBoard: canReadBoardById,
-		onError: (error) => {
-			console.error("Failed to download canvas text.", error);
-			if (permissionsController.canReadDocument()) {
-				statusPillController.show({
-					message: error instanceof Error ? error.message : "Could not download your notes. Your data has not been changed.",
-					tone: "error", icon: "cross",
-				});
-			}
-		},
 	});
 	const accessStateUiController = createCanvasAccessStateUiController({
 		noAccessState: dom.noAccessState,
@@ -1083,7 +1058,6 @@ export function initCanvas(): void {
 	}
 
 	function syncCanvasSaveUiAccess(): void {
-		textDownloadController.sync();
 		saveStatusController.setAccess({
 			visible: hasCompletedInitialPersistenceHydration && !isHydratingPersistenceDocument &&
 				!returnToOwnHomeAfterHydration && permissionsController.canEditDocument() &&
@@ -1121,7 +1095,7 @@ export function initCanvas(): void {
 		return false;
 	}
 
-	async function loadCommittedDocumentForCurrentScope(restoreAccess = false): Promise<CanvasDocumentV1 | null> {
+	async function loadCommittedDocumentForCurrentScope(restoreAccess = false): Promise<CanvasDocument | null> {
 		const scopeKey = getTabSyncScopeKey();
 		const expectedUserId = authenticatedSessionUserId;
 		const requestContext = {
@@ -1738,7 +1712,7 @@ export function initCanvas(): void {
 		}
 	}
 
-	function sanitizeDocumentForPermissions(document: CanvasDocumentV1): CanvasDocumentV1 | null {
+	function sanitizeDocumentForPermissions(document: CanvasDocument): CanvasDocument | null {
 		if (!permissionsController.canReadBoard(document.rootBoard, document.rootBoard.id)) {
 			return null;
 		}
@@ -1777,7 +1751,6 @@ export function initCanvas(): void {
 				element.closest("#zoom-indicator") ||
 				element.closest("#canvas-tab-sync-status") ||
 				element.closest("#canvas-save-status") ||
-				element.closest("#canvas-text-download") ||
 				element.closest("#canvas-asset-upload") ||
 				element.closest(".asset-read-feedback") ||
 				element.closest("#zoom-menu") ||
@@ -2261,10 +2234,6 @@ export function initCanvas(): void {
 
 	function setSingleSelectedItem(id: string | null): void {
 		selectionControls.setSingleSelectedItem(itemElements, id);
-	}
-
-	function setSelectedItems(ids: Set<string>): void {
-		selectionControls.setSelectedItems(itemElements, ids);
 	}
 
 	function stopMarqueeSelection(): void {
@@ -4295,7 +4264,6 @@ export function initCanvas(): void {
 		urlStateController.dispose();
 		statusPillController.dispose();
 		saveStatusController.dispose();
-		textDownloadController.dispose();
 		assetUploadControls?.dispose();
 		assetRendering?.reset();
 		shareCollaboratorsDataController.reset();

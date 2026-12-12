@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { CANVAS_DOCUMENT_VERSION, type CanvasDocumentV1 } from "./document";
+import { CANVAS_DOCUMENT_VERSION, type CanvasDocument } from "./document";
 import {
 	CanvasCloudAuthError,
 	CanvasCloudConflictError,
@@ -269,8 +269,8 @@ describe("createAuthAwareCanvasDocumentPersistenceAdapter", () => {
 	});
 
 	it("ignores an in-flight cloud snapshot after the observed session changes", async () => {
-		let releaseLoad = (_document: CanvasDocumentV1) => {};
-		const loading = new Promise<CanvasDocumentV1>((resolve) => { releaseLoad = resolve; });
+		let releaseLoad = (_document: CanvasDocument) => {};
+		const loading = new Promise<CanvasDocument>((resolve) => { releaseLoad = resolve; });
 		const onResolvedAccessState = vi.fn();
 		const adapter = createAuthAwareCanvasDocumentPersistenceAdapter({
 			cloudAdapter: { loadDocument: () => loading, saveDocument: async () => {} },
@@ -613,7 +613,7 @@ describe("createAuthAwareCanvasDocumentPersistenceAdapter", () => {
 	});
 });
 
-function createDocument(title: string, updatedAt: string): CanvasDocumentV1 {
+function createDocument(title: string, updatedAt: string): CanvasDocument {
 	return {
 		version: CANVAS_DOCUMENT_VERSION,
 		rootBoard: {

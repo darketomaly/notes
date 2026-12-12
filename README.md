@@ -77,13 +77,11 @@ The flag defaults off, and localhost always retains its isolated data-URL experi
 
 Deploy the schema-compatible backend first, then rebuild/deploy Notes. Use a disposable board to check upload, **Saved**, reload, duplication/move and shared permissions. The backend README's **Notes 2E.2 deployment and controlled smoke** section covers full configuration, provider verification and independent image backups.
 
-## Temporary TXT download
+## Maintenance and live-sync roadmap
 
-**Download TXT** appears in the bottom-right toolbar after your own document loads. It downloads `notes-export.txt` with all readable board/group headings, organizer titles and current note text, including committed unsaved input. It works from a nested board and in the embedded app. Finish any active IME composition first. Images, backgrounds, rich-text formatting and canvas layout are intentionally omitted.
+`AGENTS.md` documents current behavior; `Live sync plan.md` is the authoritative roadmap. The obsolete local-saving handoff and the temporary TXT download have been removed after the operator verified the export. The 2E.3 legacy converter was discarded; future live sync starts with explicitly approved fresh content, not an HTML/image import or a permanent compatibility writer.
 
-The button does not save, clear, reset or migrate notes. Download and open the file to verify it before explicitly clearing only your own content. It is hidden while loading, logged out, denied or viewing another owner's document. No backend change, SQL migration or new service variable is needed.
-
-This temporary feature replaces the discarded 2E.3 legacy migration work. Remove the control, `src\scripts\canvas\text-download.ts`, `src\styles\canvas\text-download.css`, their imports/wiring and `tests\text-download.e2e.ts` after the export/fresh-start step, before continuing with later prompts. Keep the existing private asset integration and schema 2.
+Cleanup does not reset cloud notes or delete database/bucket data. Current authentication, snapshot saving, tab sync, schema-2 parsing and localhost image support remain active until their live replacements are verified. Backend SQL used to initialize those services is not obsolete migration tooling.
 
 ## Commands
 
@@ -110,25 +108,18 @@ Open the dev/preview server at `localhost`, `127.0.0.1`, or `[::1]` to test note
 
 Keep existing service variables unchanged. The Notes flag is the only additional frontend variable for 2E.2; set it before rebuilding/deploying. All bucket credentials and `NotesAssets__*` variables stay on `framework-backend`, not `notes`.
 
-### 2) Migration + deploy order
+### 2) Schema prerequisites + deploy order
 
-1. Apply backend SQL migration: `src/Database/Migrations/20261130_notes_documents.sql`.
-2. Apply backend SQL migration: `src/Database/Migrations/20261201_notes_sharing_foundation.sql`.
-3. Apply backend SQL migration: `src/Database/Migrations/20261206_notes_sharing_stage3_data_foundation.sql`.
-4. Apply backend SQL migration: `src/Database/Migrations/20261207_notes_board_index_foundation.sql`.
-5. Apply backend SQL migration: `src\Database\Migrations\20261211_notes_save_identity.sql`.
-6. For private assets, apply backend SQL migration: `src\Database\Migrations\20261212_notes_assets.sql` and configure backend storage.
-7. Deploy `framework-backend`, including schema-2 scoped-save and older-client downgrade safeguards.
-8. Validate backend endpoints:
+1. For a new database, follow the backend README's current schema setup and private-storage configuration. Existing deployments need no SQL operation for this cleanup; do not rerun or delete schemas because source files were tidied.
+2. Deploy `framework-backend`, including schema-2 scoped-save and older-client downgrade safeguards.
+3. Validate backend endpoints:
    - `GET /v1/auth/session`
    - `GET /v1/notes/document`
    - `PUT /v1/notes/document`
    - `GET /v1/notes/share/grants?workspaceId=default&boardId=<boardId>`
    - `GET /v1/notes/share/resolve-board-link?boardId=<boardId>`
-9. Deploy `framework-site` (shared auth cookie issuer).
-10. Set the Notes build-time flag when enabling private uploads, then rebuild/deploy `notes`.
-
-Apply only migrations not already applied. The 2E.2 frontend schema migration needs no additional SQL migration.
+4. Deploy `framework-site` (shared auth cookie issuer).
+5. Set the Notes build-time flag when enabling private uploads, then rebuild/deploy `notes`.
 
 ### 3) Smoke test script
 
@@ -136,7 +127,7 @@ Apply only migrations not already applied. The 2E.2 frontend schema migration ne
 2. **Login switch to cloud document:** log in, confirm cloud document loads without requiring a manual page refresh.
 3. **Shared board (authorized collaborator):** open a board/title share link as invited collaborator and confirm board loads with collaborator avatars visible and revoke hidden.
 4. **Shared board (unauthorized):** confirm a non-invited account sees no-access UI; logged-out visitors see the login screen and keep their shared link for later login.
-5. **Two-tab live sync:** edit in tab A, verify tab B updates without reload.
+5. **Same-account tab sync:** edit in tab A and verify same-origin tab B updates; the fallback delivers committed content after saving. This is not cross-user live collaboration.
 6. **Second device consistency:** log in on another device/browser, verify same notes load.
 7. **Logout behavior:** confirm the login-required screen replaces private notes and clears outgoing queued saves/history, including when auth changes in another tab.
 8. **Private assets:** on a disposable board, upload an image and replace a group background, wait for **Saved**, then reload and verify duplication/move and shared access. Later note saves must reuse asset IDs rather than upload those bytes again.

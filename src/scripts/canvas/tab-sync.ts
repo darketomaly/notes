@@ -1,4 +1,4 @@
-import type { CanvasDocumentV1 } from "./document";
+import type { CanvasDocument } from "./document";
 import type { CanvasStateChange } from "./state";
 import {
 	TAB_SYNC_CHANNEL_NAME, TAB_SYNC_STORAGE_EVENT_KEY, TAB_SYNC_NOTICE_MAX_BYTES, TAB_SYNC_SEEN_EVENTS_MAX,
@@ -45,7 +45,7 @@ export interface CanvasTabSyncBroadcastChannel {
 }
 
 export interface CreateCanvasTabSyncControllerOptions {
-	onRemoteDocument: (document: CanvasDocumentV1) => void;
+	onRemoteDocument: (document: CanvasDocument) => void;
 	channelName?: string;
 	storageEventKey?: string;
 	getScopeKey?: () => string | null;
@@ -55,7 +55,7 @@ export interface CreateCanvasTabSyncControllerOptions {
 	tabId?: string;
 	shouldDeferRemoteDocumentApply?: () => boolean;
 	getCurrentDocumentUpdatedAt?: () => string;
-	loadCommittedDocument?: () => Promise<CanvasDocumentV1 | null>;
+	loadCommittedDocument?: () => Promise<CanvasDocument | null>;
 	onStatusChange?: (status: CanvasTabSyncStatus) => void;
 	onSyncError?: (error: unknown) => void;
 }

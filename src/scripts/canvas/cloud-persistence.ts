@@ -1,7 +1,7 @@
 import {
 	parseCanvasDocumentValue,
 	serializeCanvasDocument,
-	type CanvasDocumentV1,
+	type CanvasDocument,
 } from "./document";
 import {
 	parseNotesEffectiveAccess,
@@ -56,7 +56,7 @@ export interface CreateAuthAwareCanvasDocumentPersistenceAdapterOptions {
 	sessionClient?: CanvasCloudSessionClient;
 	authCacheMs?: number;
 	onCloudSyncError?: (error: unknown) => void;
-	onRemoteDocument?: (document: CanvasDocumentV1) => void | Promise<void>;
+	onRemoteDocument?: (document: CanvasDocument) => void | Promise<void>;
 	onDocumentLoaded?: (source: CanvasDocumentLoadSource) => void;
 	onResolvedAccessState?: (state: CanvasDocumentAccessState) => void;
 }
@@ -112,9 +112,9 @@ export class CanvasCloudAuthError extends Error {
 
 export class CanvasCloudConflictError extends Error {
 	public readonly currentVersion: number;
-	public readonly currentDocument: CanvasDocumentV1 | null;
+	public readonly currentDocument: CanvasDocument | null;
 
-	constructor(currentVersion: number, currentDocument: CanvasDocumentV1 | null) {
+	constructor(currentVersion: number, currentDocument: CanvasDocument | null) {
 		super("Cloud notes changed elsewhere. Your unsaved edits remain in this page; resolve the conflict before saving.");
 		this.currentVersion = currentVersion;
 		this.currentDocument = currentDocument;
@@ -202,7 +202,7 @@ export function createCanvasCloudDocumentPersistenceAdapter({
 	let knownContextKey: string | null = null;
 	let scopeController = new AbortController();
 	let pendingSave: {
-		document: CanvasDocumentV1; body: string; saveId: string; baseVersion: number; retryNotBefore: number;
+		document: CanvasDocument; body: string; saveId: string; baseVersion: number; retryNotBefore: number;
 	} | null = null;
 	let blockedConflict: CanvasCloudConflictError | null = null;
 	let loadRetryNotBefore = 0;
@@ -685,7 +685,7 @@ function parseCloudDocumentEnvelope(value: unknown): CloudDocumentEnvelope {
 
 function parseCloudConflictPayload(value: unknown): {
 	currentVersion: number | null;
-	currentDocument: CanvasDocumentV1 | null;
+	currentDocument: CanvasDocument | null;
 	currentAccessState: CanvasDocumentAccessState | null;
 } {
 	if (typeof value !== "object" || value === null) {
@@ -703,7 +703,7 @@ function parseCloudConflictPayload(value: unknown): {
 			? currentVersion
 			: null;
 	let currentAccessState: CanvasDocumentAccessState | null = null;
-	let currentDocument: CanvasDocumentV1 | null = null;
+	let currentDocument: CanvasDocument | null = null;
 	try {
 		const currentEnvelope = parseCloudDocumentEnvelope(current);
 		currentDocument = parseCanvasDocumentValue(currentEnvelope.document);
@@ -732,7 +732,7 @@ function resolveCloudAdapterAccessState(
 
 function normalizeCloudAccessState(
 	envelope: CloudDocumentEnvelope,
-	document: CanvasDocumentV1 | null,
+	document: CanvasDocument | null,
 ): CanvasDocumentAccessState {
 	const effectiveAccess = envelope.effectiveAccess;
 	if (!effectiveAccess) {

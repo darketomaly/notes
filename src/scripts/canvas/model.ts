@@ -11,7 +11,6 @@ export const EDGE_PADDING = 12;
 export const DRAG_SNAP_DISTANCE = 14;
 export const DRAG_SNAP_RELEASE_DISTANCE = 18;
 export const CONTEXT_MENU_WIDTH = 170;
-export const CONTEXT_MENU_HEIGHT = 84;
 export const SVG_NS = "http://www.w3.org/2000/svg";
 
 export type Point = { x: number; y: number };

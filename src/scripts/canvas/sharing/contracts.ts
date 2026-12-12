@@ -24,14 +24,6 @@ export interface NotesEffectiveAccess {
 	effectiveScopes: NotesShareScope[];
 }
 
-export interface CreateNotesInvitationRequest {
-	workspaceId: string;
-	scopeRootBoardId: string;
-	role: NotesSharingRole;
-	inviteeUserId: number | null;
-	inviteeEmail: string | null;
-}
-
 export interface CreateNotesShareGrantRequest {
 	workspaceId: string;
 	scopeRootBoardId: string;

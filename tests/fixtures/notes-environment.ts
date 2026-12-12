@@ -2,7 +2,7 @@ import { expect, type BrowserContext } from "@playwright/test";
 import {
 	createCanvasDocumentSnapshot,
 	parseCanvasDocumentValue,
-	type CanvasDocumentV1,
+	type CanvasDocument,
 } from "../../src/scripts/canvas/document";
 
 export const NOTES_ORIGIN = "https://notes.e2e.test";
@@ -15,7 +15,7 @@ export const SHARED_QUERY = new URLSearchParams({
 	title: "Company",
 }).toString();
 
-export function createOwnDocument(): CanvasDocumentV1 {
+export function createOwnDocument(): CanvasDocument {
 	return createCanvasDocumentSnapshot({
 		rootBoard: {
 			id: OWN_HOME_ID,
@@ -44,7 +44,7 @@ export function createOwnDocument(): CanvasDocumentV1 {
 	});
 }
 
-function createSharedDocument(): CanvasDocumentV1 {
+function createSharedDocument(): CanvasDocument {
 	return createCanvasDocumentSnapshot({
 		rootBoard: {
 			id: SHARED_BOARD_ID,
@@ -85,9 +85,9 @@ export async function mockNotesEnvironment(
 		sharedDocument: initialSharedDocument,
 	}: {
 		authenticated?: boolean;
-		ownDocument?: CanvasDocumentV1 | null;
+		ownDocument?: CanvasDocument | null;
 		sharedRole?: "viewer" | "editor" | null;
-		sharedDocument?: CanvasDocumentV1;
+		sharedDocument?: CanvasDocument;
 	} = {},
 ) {
 	let isAuthenticated = authenticated;
@@ -98,7 +98,7 @@ export async function mockNotesEnvironment(
 	let sharedResolveCount = 0;
 	let sharedDocument = initialSharedDocument ?? createSharedDocument();
 	const documentVersions = { own: 1, shared: 1 };
-	const cloudWrites: Array<{ ownerUserId: unknown; document: CanvasDocumentV1 }> = [];
+	const cloudWrites: Array<{ ownerUserId: unknown; document: CanvasDocument }> = [];
 	const sharedAccess = {
 		workspaceId: "default",
 		isWorkspaceOwner: false,
@@ -282,7 +282,7 @@ export async function mockNotesEnvironment(
 			isAuthenticated = authenticated;
 			sessionUserId = userId;
 		},
-		setOwnDocument: (document: CanvasDocumentV1 | null) => {
+		setOwnDocument: (document: CanvasDocument | null) => {
 			ownDocument = document;
 		},
 		getSharedResolveCount: () => sharedResolveCount,

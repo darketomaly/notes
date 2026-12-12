@@ -1,10 +1,10 @@
-import { serializeCanvasDocument, type CanvasDocumentV1 } from "./document";
+import { serializeCanvasDocument, type CanvasDocument } from "./document";
 import type { Board } from "./model";
 
 export function createCanvasRecoveryDocument(
-	document: CanvasDocumentV1,
+	document: CanvasDocument,
 	canReadBoard: (boardId: string) => boolean,
-): CanvasDocumentV1 {
+): CanvasDocument {
 	if (!canReadBoard(document.rootBoard.id)) throw new Error("Notes recovery requires readable document access.");
 	const readableItemIds = new Set<string>();
 	const copyBoard = (board: Board): Board => {
@@ -36,7 +36,7 @@ export function createCanvasRecoveryDocument(
 	};
 }
 
-export function downloadCanvasRecoveryDocument(snapshot: CanvasDocumentV1): void {
+export function downloadCanvasRecoveryDocument(snapshot: CanvasDocument): void {
 	const url = URL.createObjectURL(new Blob([serializeCanvasDocument(snapshot)], { type: "application/json" }));
 	const link = document.createElement("a");
 	link.href = url;

@@ -1,5 +1,5 @@
 import { expect, type BrowserContext } from "@playwright/test";
-import { parseCanvasDocumentValue, type CanvasDocumentV1 } from "../../src/scripts/canvas/document";
+import { parseCanvasDocumentValue, type CanvasDocument } from "../../src/scripts/canvas/document";
 import { parseNotesShareGrant, type NotesShareGrant } from "../../src/scripts/canvas/sharing/contracts";
 import { buildMockEffectiveCollaborators } from "../../src/scripts/canvas/sharing/effective-collaborators-mock";
 import { EFFECTIVE_COLLABORATORS_VERSION } from "../../src/scripts/canvas/sharing/effective-collaborators-contracts";
@@ -26,7 +26,7 @@ const image = '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><r
 
 export async function mockBaselineEnvironment(
 	context: BrowserContext,
-	document: CanvasDocumentV1,
+	document: CanvasDocument,
 	latency = { documentMs: 0, grantsMs: 0, imageMs: 0 },
 ) {
 	const notesEnvironment = await mockNotesEnvironment(context, { ownDocument: document });
@@ -189,7 +189,7 @@ export async function mockBaselineEnvironment(
 		failNextGrants: (boardId: string, status = 503) => { grantFailures.set(boardId, status); },
 		getDocument: () => storedDocument,
 		getVersion: () => version,
-		remoteWrite: (document: CanvasDocumentV1) => {
+		remoteWrite: (document: CanvasDocument) => {
 			storedDocument = document;
 			version += 1;
 			lastSaveId = null;

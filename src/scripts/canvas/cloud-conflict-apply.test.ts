@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { CANVAS_DOCUMENT_VERSION, type CanvasDocumentV1 } from "./document";
+import { CANVAS_DOCUMENT_VERSION, type CanvasDocument } from "./document";
 import { createCanvasCloudConflictApplyController } from "./cloud-conflict-apply";
 
 describe("createCanvasCloudConflictApplyController", () => {
 	it("discards deferred documents when the authenticated scope is reset", () => {
 		let isEditing = true;
-		const applied: CanvasDocumentV1[] = [];
+		const applied: CanvasDocument[] = [];
 		const controller = createCanvasCloudConflictApplyController({
 			shouldDeferApply: () => isEditing,
 			applyDocument: (document) => { applied.push(document); },
@@ -55,7 +55,7 @@ describe("createCanvasCloudConflictApplyController", () => {
 	});
 
 	it("keeps deterministic tie-breaker ordering for equal timestamps", () => {
-		const appliedDocuments: CanvasDocumentV1[] = [];
+		const appliedDocuments: CanvasDocument[] = [];
 		let isEditing = true;
 		const controller = createCanvasCloudConflictApplyController({
 			shouldDeferApply: () => isEditing,
@@ -78,7 +78,7 @@ describe("createCanvasCloudConflictApplyController", () => {
 	});
 });
 
-function createDocument(title: string, updatedAt: string): CanvasDocumentV1 {
+function createDocument(title: string, updatedAt: string): CanvasDocument {
 	return {
 		version: CANVAS_DOCUMENT_VERSION,
 		rootBoard: {

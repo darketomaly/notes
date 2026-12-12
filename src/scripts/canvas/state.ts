@@ -5,7 +5,7 @@ import {
 	normalizeCanvasDocumentMetadata,
 	type CanvasDocumentCamera,
 	type CanvasDocumentMetadata,
-	type CanvasDocumentV1,
+	type CanvasDocument,
 } from "./document";
 import {
 	createCanvasHistoryController,
@@ -25,7 +25,7 @@ export type CanvasStateChangeReason =
 export interface CanvasStateChange {
 	reason: CanvasStateChangeReason;
 	revision: number;
-	document: CanvasDocumentV1;
+	document: CanvasDocument;
 }
 
 export interface CanvasStateMutationMarker {
@@ -62,8 +62,8 @@ export interface CanvasStateController {
 	undoHistory: () => boolean;
 	redoHistory: () => boolean;
 	clearHistory: () => void;
-	createDocumentSnapshot: () => CanvasDocumentV1;
-	applyDocumentSnapshot: (document: CanvasDocumentV1, options?: CanvasDocumentApplyOptions) => void;
+	createDocumentSnapshot: () => CanvasDocument;
+	applyDocumentSnapshot: (document: CanvasDocument, options?: CanvasDocumentApplyOptions) => void;
 	notifyDocumentMutation: () => void;
 	markDocumentMutation: () => CanvasStateMutationMarker;
 }
@@ -122,7 +122,7 @@ export function createCanvasStateController({
 		}
 	};
 
-	const createDocumentSnapshot = (): CanvasDocumentV1 =>
+	const createDocumentSnapshot = (): CanvasDocument =>
 		createCanvasDocumentSnapshot({
 			rootBoard: boardStack[0],
 			boardPathIds: boardStack.map((board) => board.id),

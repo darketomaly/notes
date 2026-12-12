@@ -114,6 +114,8 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
   - Split styles by concern (`layout`, `selection`, `scrollbars`, `items/*`, etc.).
 - `tests/collaboration-spike/`
   - Separately locked phase-1 Yjs/Tiptap/Hocuspocus feasibility harness with disposable real PostgreSQL and independent browser clients. Test-only; not application transport, production authentication, or deployment code. Technical target contracts live in `Live sync plan.md`.
+- Companion repository `framework-backend`, `src\Notes\Assets\*`
+  - Backend-only private asset contracts/configuration, raster validation and request leases, S3 object I/O, PostgreSQL reservation/quota/state storage, current-reference authorization, attachment validation, service and API. Notes frontend integration remains 2E.2; no new canvas/controller/style ownership yet.
 
 ## Current feature mechanics (source of truth)
 
@@ -270,6 +272,15 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - The client now includes a dedicated realtime session negotiation client (`/v1/notes/realtime/session`) that can request owner/scoped collaboration session metadata for future transport wiring.
 - No live websocket/broadcast transport or remote cursor/caret rendering is enabled yet.
 - The isolated collaboration proof covers editor convergence, relative carets/local undo, supported HTML/blank lines, browser composition, read-only rejection, commit-before-broadcast, save acknowledgements and crash/reconnect. It does not enable these features in the application or prove production ACL/migration/multi-instance behavior.
+
+### Private asset foundation (backend-only)
+
+- 2E.1 implements disabled-by-default, authenticated private Railway S3 storage with stable `notes-assets.v1` UUID identities, exact size/SHA-256/type binding, safe upload/finalize replay and explicit configuration/provider/integrity failures. No storage has been provisioned or enabled, and no production filesystem/data-URL fallback exists.
+- Upload/finalize requires the reserving actor and current original-board edit access; owners may stage first-Home content before a document exists. Finalized byte reads require an actual current committed reference and current read permission in the requested board, rechecked after object fetch so held reads cannot outlive an observed move/removal/revocation.
+- New/moved/copied image `assetId` and group `backgroundAssetId` references require finalized same-owner/workspace assets and an editable destination. Shared actors need an authorized currently unreferenced staged asset or a currently readable source; guessing a private ID is not sufficient. An original uploader's old board permission cannot bypass an asset's current unreadable references after a private move. Unchanged unreadable references outside the edited scope are preserved without granting access.
+- Default bounds are 10 MiB/object, 8192/dimension, 16,777,216 total frame pixels and 64 frames, with encoded GIF extents checked before allocation because decoder metadata clips frame bounds. HTTP delivery remains inside nonqueued per-process/per-actor leases and the deadline. Retained reservations count toward a 1 GiB owner/workspace quota; pending uploads expire after 24 hours without deleting retained bytes.
+- Objects/metadata are never automatically pruned: retained database backups need corresponding external bytes. Actual Railway provisioning/secret/billing approval, deployed-Linux verification and independent backup/restore readiness remain rollout blockers.
+- Current Notes images/backgrounds remain data URLs. This prompt changes no frontend item types, rendering, localhost experience or canonical document version. 2E.2 will integrate finalized references behind real-storage readiness; 2E.3 owns resumable legacy migration/recovery. Do not persist expiring URLs, drop legacy originals or advance those prompts implicitly.
 
 ### Persistence
 

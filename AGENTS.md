@@ -127,7 +127,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Companion repository `framework-backend`, `src\Notes\Assets\*`
   - Private asset contracts/configuration, raster validation and request leases, S3 object I/O, PostgreSQL reservation/quota/state storage, current-reference authorization, attachment validation, service and API. Document saves propagate scoped schema upgrades and reject older-client downgrades of schema-2 documents.
 - Companion repository `framework-backend`, `src\Integrations\SpriteGlyphs.cs`
-  - Shared sprite-sheet loading, managed glyph rectangles and PNG encoding for the Word/WT generators. Both use documented SkiaSharp drawing/sampling APIs; ImageSharp is removed. Private Notes asset validation and configuration are unchanged.
+  - Sprite-sheet loading, managed glyph rectangles and PNG encoding for the retained Word generator using documented SkiaSharp drawing/sampling APIs. ImageSharp and the unused WT generator/sprite are removed. Private Notes asset validation and configuration are unchanged.
 
 ## Current feature mechanics (source of truth)
 
@@ -277,7 +277,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Current snapshot saving, authentication/access, tab sync, schema parsing and localhost image support are still used. Remove a current subsystem only when its replacement and stale-client rejection are verified. Backend schema bootstrap SQL is an active dependency, not a disposable converter.
 - Backend cleanup removes only unreferenced historical rollback scripts and the HTTP scratch file. Current schema resources and save-identity/asset rollback regression fixtures remain; the backend README identifies their consumers. No SQL operation is required on existing deployments.
 - Unused organizer reorder wrappers, the unused selection wrapper and menu-height constant are removed; active insertion/reorder and selection controllers remain. TypeScript rejects unused locals/parameters, and current snapshots use the single `CanvasDocument` type rather than a misleading version-1 alias.
-- 2E.4 consolidates the backend's two bundled-sprite generators on existing MIT-licensed SkiaSharp 4.159.0 and removes ImageSharp, rather than bypassing vendor licensing. Glyph detection/spacing, transparent PNG output and Discord dimensions retain their contracts; only resized raster sampling may differ slightly. No new package, Railway variable, database/bucket operation or Notes data migration is introduced.
+- 2E.4 uses existing MIT-licensed SkiaSharp 4.159.0 for the retained Word generator and removes ImageSharp, rather than bypassing vendor licensing. On the user's confirmation, the unused WT implementation, endpoints, sprite and test cases are retired. The public `/tools/word-generator` page, glyph detection/spacing, transparent PNG output and Discord dimensions are unchanged. No new package, Railway variable, database/bucket operation or Notes data migration is introduced.
 
 ### Saving feedback + recovery
 

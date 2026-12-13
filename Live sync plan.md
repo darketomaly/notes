@@ -9,7 +9,7 @@ The order is **define the synchronization contract -> fix saving and optimize ->
 - **Phase 1 technical planning and bounded local proof:** complete within the scope recorded in the readiness review.
 - **Phase 1 sign-off:** approved by the user on 2026-12-10.
 - **Phase 2 - Optimization:** complete locally through 2F.3, including the separate TypeScript, zoom-resize and camera-refresh repairs. The user confirmed deployed collaborator caching/source management, private image/background uploads, restored saving after the large-upload deadline repair, and refreshed zoom/camera position. The user reports deploying 2F.1 and reapplying its updated existing SQL. 2F.2 narrows item/SVG updates, preserves unrelated active editors and reduces redundant snapshot/history/serialization passes; 2F.3 verifies those changes, the database and the actual iframe host without deploying them. Saving remains whole-document, not a one-to-two-second latency guarantee. **2E.3 legacy migration is superseded by an explicit fresh-start decision**; the verified temporary TXT export and stale handoff are retired. Current snapshot/schema/auth behavior remains required until its live replacement is verified. 2E.4 removes ImageSharp using existing SkiaSharp; the user verified the public word generator and approved unused WT retirement. **Dependency advisories and real-provider/backup-restore evidence remain explicit rollout gates; local completion is not production sign-off.** No new configuration, production reset/conversion or live implementation is introduced.
-- **Phase 3 - Mobile support:** **3A.1 audit/planning is complete**: ownership, touch routes, supported layout/browser policy and regression budgets are settled below, with emulated phone/tablet baselines against standalone Notes and the actual host. The user confirmed mobile access through `npm run bph`. **Runtime implementation (3B.1-3E.1) and real-device sign-off (3F.1) have not started**; emulation and successful LAN access are not full mobile parity.
+- **Phase 3 - Mobile support:** **3A.1 audit/planning and 3B.1 touch activation/camera are complete locally**: scoped single/double tap, long press, background pan, anchored pinch/midpoint pan and safe InteractJS cancellation are implemented and verified against standalone Notes and the actual host. The user confirmed mobile access through `npm run bph`. **3C.1-3F.1 have not started**; responsive chrome, full manipulation, keyboard work and physical-device sign-off remain outstanding. Emulation and successful LAN access are not full mobile parity.
 - **Phase 4 - Live sync:** not started. The existing architecture and fresh-start decisions remain unchanged; implementation follows mobile sign-off.
 - **Live-collaboration production readiness:** not complete. Dependency remediation, ticket/ACL integration, live-schema setup, deployment, fresh-scope activation and backup/restore verification remain outstanding. Existing authenticated cloud notes/private assets are not an unimplemented foundation.
 
@@ -853,7 +853,7 @@ Official documentation reviewed on 2026-12-10; recheck selected package versions
 
 **Purpose:** make the current Notes application fully usable on phones and tablets before changing its persistence/editor architecture. Preserve desktop behavior, independent camera/navigation, authentication and acknowledged saving.
 
-**Status:** **3A.1 audit/planning complete; 3B.1-3F.1 not started**. Execute one bounded prompt at a time. The completed audit changes documentation only, not gestures, responsive UI, editor/persistence behavior, dependencies, live transport or deployment.
+**Status:** **3A.1 audit/planning and 3B.1 touch activation/camera complete locally; 3C.1-3F.1 not started**. Execute one bounded prompt at a time. The audit was documentation-only; 3B.1 adds scoped runtime gestures without responsive chrome, a new editor/persistence model, dependencies, live transport or deployment.
 
 **Meaning of full support:** every current feature must have a usable touch path on the agreed supported browser/device matrix, not just pan and zoom. This is not a promise for every historical browser/device, unsupported image format or recovery after an OS kills an unsaved tab. Missing real-device evidence remains an explicit sign-off gap.
 
@@ -893,11 +893,11 @@ Use pointer type/capability and responsive queries, not user-agent sniffing or a
 
 **Trusted testing:** keep `bph` HTTP LAN checks for isolated development behavior. For native secure-context clipboard/file checks, use an operator-owned LAN HTTPS endpoint with a certificate explicitly trusted by each device, including the PC's `192.168` IP in its certificate identity; a warning-bypassed/self-signed connection is not sufficient evidence. A trusted reverse proxy can forward to the existing local preview without changing application dependencies. This IP hostname retains development isolation, so it still cannot prove production authentication. Separately use an operator-approved HTTPS host/Notes/API deployment with synthetic shared scopes and owner/editor/viewer accounts to verify real cross-origin cookies, login/logout, clipboard-write delegation and denial/Home behavior. Do not broaden CORS/auth or introduce a development bypass for that test. No certificates, deployment, credentials or real API traffic were introduced here.
 
-### Gesture ownership and current blockers
+### Gesture ownership and 3A.1 source findings
 
-Ownership is decided from the actual hit surface **before browser arbitration**, not by changing `touch-action` after movement. Native text/input/scroll/control ownership wins over a canvas gesture. An explicit structural mode wins over normal one-finger camera behavior; two eligible canvas contacts may upgrade it only through safe cancellation. A contact starting in native text, a scrollbar or control is not eligible to steal for a camera pinch.
+Ownership is decided from the actual hit surface **before browser arbitration**, not by changing `touch-action` after movement. Native text/input/scroll/control ownership wins over a canvas gesture. An explicit structural mode wins over normal one-finger camera behavior; two eligible canvas contacts may upgrade it only through safe cancellation. A contact starting in native text, a scrollbar or control is not eligible to steal for a camera pinch. The source findings below are the historical pre-implementation audit; 3B.1 resolves its assigned gesture/ancestry/cancellation blockers as described below, not the later layout/keyboard/full-parity gates.
 
-| Surface | Current source finding | Required owner / assigned prompt |
+| Surface | 3A.1 source finding | Required owner / assigned prompt |
 | --- | --- | --- |
 | Blank canvas / items-layer gaps | `canvas.ts` starts marquee on any primary pointer, without a touch-type/mode guard; camera APIs handle wheel and middle button only. | 3B.1 background pan/tap/pinch; 3E.1 explicit Select mode reuses `selection-controls.ts`. Ordinary blank drag must stop being implicit marquee on touch. |
 | Note body, including inactive overflowing text | `.note` has `touch-action: none`; InteractJS ignores active contenteditable/input/resize handles, but not inactive scrollable note bodies. | Native body scrolling; card dragging only from separate non-editing chrome/selected drag affordance (3B.1 surface scoping, 3D.1 scrolling/editing, 3E.1 structural affordances). |
@@ -945,7 +945,7 @@ These are assigned implementation routes, **not claims that the current app alre
 | Authentication, owner/editor/viewer and revoked access | Existing fail-closed loading/login/error/no-access and mutation gates; demotion/removal ends editing/gestures promptly, cached profiles never authorize. | 3B.1/3C.1/3F.1 |
 | Accessibility, reduced motion and hybrid input | Named/focusable controls, non-color feedback and 44-pixel targets; native browser/system zoom outside owned gestures; no hover-only or touch-exclusive action. | 3B.1-3F.1 |
 
-### Measured emulation baseline
+### Historical 3A.1 emulation baseline
 
 **Conditions:** Windows Edge **159.0.4402.55**, one Playwright worker, fresh contexts, **three runs for each of eight scenarios (24 cases)**. Generic touch/mobile viewport emulation: phone **390 x 844, DPR 3**; tablet **768 x 1024, DPR 2**. No CPU throttling or device/thermal simulation. Reuse `baseline-document.ts`, `baseline-environment.ts` and `baseline-probe.ts`: 100 boards/1,000 items/**1,927,674 JSON bytes**, ten root items; or the unchanged 200-item board, 180 notes/20 image references/**384,578 bytes** at 25% zoom. Mock document/grant/image delays are **40/120/80 ms**, with HTTP caching disabled by routing.
 
@@ -972,10 +972,10 @@ Every scenario produces **zero document PUTs, broadcasts and tab-sync storage wr
 
 ### Module boundaries and measurable gates for the next prompts
 
-| Responsibility | Planned focused ownership / regression gate |
+| Responsibility | Focused ownership / regression gate |
 | --- | --- |
-| Surface eligibility and recognition | `canvas\interactions\touch-surfaces.ts` and `touch-controls.ts`, with focused threshold options; only composition/shared-action callbacks in `canvas.ts`. Add exact 299/300/301 ms, 499/500/501 ms and 8/20-pixel boundary cases, identity mismatch, compatibility delivery and cancellation. No InteractJS replacement. |
-| Camera math and gesture cancellation | Reuse `camera-controls.ts`, `camera-session.ts` and selection/history lifecycle. Verify inward/outward pinch, moving midpoint, 25/100/400% and contact-count rebasing; world-anchor error at most **1 viewport CSS pixel** including existing 100% rounding. Safe structural cancellation must precede camera takeover, not wait until 3E.1. |
+| Surface eligibility and recognition | `canvas\interactions\touch-gestures.ts`, `touch-surfaces.ts` and `touch-controls.ts`, with focused threshold options; only composition/shared-action callbacks in `canvas.ts`. Verify exact 299/300/301 ms, 499/500/501 ms and 8/20-pixel boundaries, identity mismatch, compatibility delivery and cancellation. No InteractJS replacement. |
+| Camera math and gesture cancellation | Reuse `camera-controls.ts`, `camera-session.ts` and selection/history lifecycle; `touch-structural.ts` owns provisional geometry cancellation. Verify inward/outward pinch, moving midpoint, 25/100/400% and contact-count rebasing; world-anchor error at most **1 viewport CSS pixel** including existing 100% rounding. Safe structural cancellation precedes camera takeover, not 3E.1. |
 | Responsive chrome and host | `Canvas.astro`, focused `canvas\mobile-chrome-controls.ts` / `styles\canvas\mobile-chrome.css`, existing action controllers and site `ToolEmbed`/`tool-embed.css`. Exact 44-pixel target and bounds/overlap assertions at all declared frame sizes; scroll to every overflow profile/action/destination. No iframe reload or new board/title protocol. |
 | Native editor/keyboard | Focused `canvas\interactions\editor-viewport.ts` plus existing item/inline-input/text-toolbar/note-scrollbar modules; use `visualViewport` for control/caret reveal. Keep one text model. Reveal/layout cannot advance revision, save geometry or overwrite session camera preferences. Real-device IME/selection/menu/autozoom evidence is mandatory in 3F.1. |
 | Structural touch actions | Reuse/extract the existing InteractJS lifecycle, CRUD/clipboard/history/group-drop/organizer/connection helpers as needed in 3E.1, rather than growing a second engine in `canvas.ts`. Each completed action commits once; cancellation/upgrades commit zero; existing transfer/asset/permission invariants remain. |
@@ -984,6 +984,31 @@ Every scenario produces **zero document PUTs, broadcasts and tab-sync storage wr
 | Real-device/host acceptance | Record exact hardware/software, trusted HTTPS/cookies/policy, portrait/landscape/safe-area/keyboard and touch/hybrid conditions with each result. Repeat native typing/IME, selection/menu/paste/undo, photo/file picker/cancel, clipboard denial, permissions/Home, refresh/background and held/offline saves. Emulated Chromium multi-touch and desktop WebKit cannot close native iOS gates. |
 
 **Remaining device evidence:** the user's `bph` confirmation verifies LAN access only; exact device/browser, native keyboard/IME/selection, secure clipboard/file selection, authenticated iframe and cancellation/background behavior remain unverified. Missing hardware/operator evidence blocks **3F.1 sign-off**, not completion of this audit. Dependency/provider/backup rollout gates from phase 2 remain open. **No runtime change, schema bump, backend migration, production reset or live implementation is authorized by 3A.1.**
+
+## 3B.1 implementation and verification
+
+**Runtime:** focused recognition, DOM eligibility, native event lifecycle and InteractJS cancellation live in `touch-gestures.ts`, `touch-surfaces.ts`, `touch-controls.ts` and `touch-structural.ts`. Single/double taps and editable-scope long press invoke existing selection/create/edit/open/rename/menu actions directly. Native active text/input/control/scroll ownership is preserved; inactive note bodies select/edit but swipe natively, while separate background/chrome/handles own gestures. Blanket ancestor selection/callout/touch-action restrictions and premature native-editor context-menu suppression are removed. These are ownership fixes, not complete Safari keyboard/selection or 44-pixel affordance sign-off.
+
+**Camera and cancellation:** blank drag pans, eligible contacts pinch plus midpoint pan with the existing limits/snap, and contact changes rebase without resumed dragging/clicks. Existing InteractJS starts only after touch movement recognition; takeover stops it, restores still-present provisional geometry/derived organizer layout and aborts history before end commit. It never resurrects removed items or restores editor text. Cancellation, navigation/access/account transitions and page lifecycle clear captures/timers and stale actions. Touch compatibility suppression is bounded and does not swallow ordinary buttons, keyboard, mouse or pen. Pinch combines anchored zoom/translation into one camera call per pointer update, updates the model/session memory immediately and coalesces DOM/SVG/grid transforms to one rAF; wheel/pan/restoration remain immediate, with outgoing pinch frames cancelled on restoration. No new per-pointer full-tree capture, content writes, schema, draft storage or transport is added.
+
+**Functional evidence:** 345 unit tests and the standalone semantic TypeScript check pass. The 12 native-touch browser cases pass three repetitions (36 cases); directly affected resize, camera/session, content/view, retained-rendering, focused-input, copy-link and private-asset regressions pass (64 cases, one intentional gate-disabled skip). Tests use controlled clocks after authorized readiness and await native touch delivery, explicitly advancing coalesced frames; performance uses real unpaused time. Existing actual-host URL/saving/Home/clipboard-policy cases also pass three repetitions (six cases). No physical iOS/Android device or production-authentication claim follows.
+
+**Comparable measurements:** `tests\touch-performance.e2e.ts` repeats the same eight 3A.1 profiles/fixtures/modes three times (24 cases), including the actual built host. Conditions, geometry, DPR, mock delays and routed HTTP caching remain unchanged. Each run meets the **50 ms** warm-selection and applied-camera-rAF p95 gates, retains item DOM and records **zero PUTs, broadcasts, tab-sync storage writes or committed-content changes**. Values below are startup median/max and worst per-run gesture p95/max in milliseconds; rAF/class timing is not hardware display latency.
+
+| Profile / fixture / surface | Item DOM ready, median / max | Largest startup task, median / max | Selection p95 / max | Camera rAF p95 / max |
+| --- | ---: | ---: | ---: | ---: |
+| Phone / workspace / standalone | 304 / 371.6 | 0 / 0 | 0.9 / 0.9 | 1.9 / 2.6 |
+| Phone / workspace / actual iframe | 331 / 374.4 | 0 / 0 | 1.6 / 1.6 | 2 / 2.2 |
+| Tablet / workspace / standalone | 343.8 / 358.5 | 0 / 0 | 1.1 / 1.1 | 1.6 / 1.9 |
+| Tablet / workspace / actual iframe | 337 / 340.2 | 0 / 0 | 0.9 / 0.9 | 1.8 / 2.1 |
+| Phone / 200-item board / standalone | 360.2 / 385.9 | 231 / 358 | 0.9 / 0.9 | 2 / 3 |
+| Phone / 200-item board / actual iframe | 359.4 / 361.6 | 183 / 281 | 1.5 / 1.5 | 1.8 / 1.9 |
+| Tablet / 200-item board / standalone, bounded recheck | 331.1 / 417.3 | 185 / 403 | 0.7 / 0.7 | 1.8 / 1.8 |
+| Tablet / 200-item board / actual iframe | 339.4 / 348.1 | 207 / 229 | 0.5 / 0.5 | 1.5 / 1.8 |
+
+The initial tablet/200-item/standalone startup result was **323.3/330 ms DOM, 226/237 ms largest task**, missing its unchanged **224.4 ms task-median limit by 1.6 ms**. One bounded three-run recheck, without source/budget changes, yields the row above; all eight comparative startup medians now meet the historical limits. Preserve both results and the **403 ms startup-task outlier**: the passing median is not a guarantee of smooth startup or native-device latency. Other initial rows remain unchanged, and no budget was widened.
+
+**Reproduction/evidence:** build Notes in test mode and run `npm.cmd exec -- playwright test touch-camera.e2e.ts --repeat-each=3 --workers=1` for functional gestures. For the unpaused comparison, start/verify the owned built framework-site server, set `NOTES_TEST_HOST_ORIGIN=http://127.0.0.1:4388`, then run `npm.cmd exec -- playwright test touch-performance.e2e.ts framework-host.e2e.ts --repeat-each=3 --workers=1`; do not compete with CPU-heavy validation. Attachments are preserved in this session's `files\touch-baseline`, including the original 24 samples, three startup rechecks and `comparison.json`; preserve future `test-results` before another runner replaces it. No probes enter application code. Restore a normal flag-gated build and stop only the owned helper afterward. Responsive chrome, explicit Select/full structural routes, native keyboard/visual viewport and physical-device acceptance remain **3C.1-3F.1**; phase 4 stays unstarted.
 
 ## Bounded implementation prompts
 
@@ -997,13 +1022,15 @@ Every scenario produces **zero document PUTs, broadcasts and tab-sync storage wr
 
   **Complete:** the audit/ownership/parity tables, declared rolling browser policy, smallest standalone/actual-frame layouts, 24 repeated fixture baselines, 40 layout samples and measurable next-prompt gates are recorded above. The actual host is inspected and tested; `bph` mobile access is user-confirmed. Physical-device gaps remain explicit. Runtime support starts with the separately approved 3B.1.
 
-- [ ] **3B.1 - Implement touch activation and camera gestures**
+- [x] **3B.1 - Implement touch activation and camera gestures**
 
   **Repository:** `notes`. **Depends on:** 3A.1.
 
   **Prompt:** add a focused touch interaction controller under `canvas\interactions`, wiring only composition in `canvas.ts`. Implement single/double tap, long press, one-finger background pan and two-finger pinch plus midpoint pan through existing actions/camera APIs. Deduplicate browser compatibility click/double-click delivery without breaking ordinary buttons or native editor interactions. Scope gesture surfaces/CSS before browser arbitration; do not apply blanket `touch-action: none` across native editor ancestors. Handle pointer capture, cancellation, contact changes and existing wheel/middle-pan coexistence.
 
   **Done when:** multi-touch tests verify exact direction, anchored zoom/translation, limits/snap and no jump on contact changes. Pan/pinch/navigation produce **zero document revisions/timestamp changes/PUTs/broadcasts/history entries**. Double tap creates/opens/edits exactly once; long press never also creates or drags. Camera memory/refresh remains scoped and coalesced; restoration/layout changes do not newly write preferences. Mouse/trackpad/pen regressions pass.
+
+  **Complete locally:** scoped activation/pan/pinch, direct shared actions, native ownership and safe InteractJS takeover are implemented. Exact units/native browser regressions and the unchanged frame/comparative startup gates pass with the recheck/outliers recorded above. Camera session, view-only state, desktop/hybrid input, auth/saving and actual-host contracts remain intact. Full mobile parity and physical-device evidence remain later prompts, not implied by this completion.
 
 - [ ] **3C.1 - Make canvas chrome and the real host responsive**
 

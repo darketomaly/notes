@@ -1,0 +1,151 @@
+import { expect, test } from "@playwright/test";
+import { createBaselineDocument } from "./fixtures/baseline-document";
+import { mockBaselineEnvironment } from "./fixtures/baseline-environment";
+import { attachBaseline, distribution, installBaselineProbe, readBaselineProbe } from "./fixtures/baseline-probe";
+import { HOST_ORIGIN, NOTES_ORIGIN } from "./fixtures/notes-environment";
+
+interface TouchPerformance {
+	taps: { up: number; frameMs?: number; selectionMs?: number }[];
+	cameraFrames: number[];
+	cameraAt: number;
+}
+
+declare global {
+	interface Window {
+		notesTouchPerformance: TouchPerformance;
+	}
+}
+
+for (const profile of [
+	{ name: "phone", viewport: { width: 390, height: 844 }, deviceScaleFactor: 3 },
+	{ name: "tablet", viewport: { width: 768, height: 1024 }, deviceScaleFactor: 2 },
+]) {
+	test.describe(profile.name, () => {
+		test.use({ viewport: profile.viewport, deviceScaleFactor: profile.deviceScaleFactor, isMobile: true, hasTouch: true });
+		for (const fixture of ["workspace", "large-board"] as const) {
+			for (const embedded of [false, true]) {
+				test(`touch budget: ${fixture} ${embedded ? "actual-host" : "standalone"}`, async ({ page, context }, testInfo) => {
+					const hostOrigin = process.env.NOTES_TEST_HOST_ORIGIN;
+					test.skip(embedded && !hostOrigin, "Set NOTES_TEST_HOST_ORIGIN to an owned built framework-site server.");
+					const initialDocument = createBaselineDocument(fixture);
+					const latency = { documentMs: 40, grantsMs: 120, imageMs: 80 };
+					const environment = await mockBaselineEnvironment(context, initialDocument, latency);
+					if (embedded) {
+						await context.route(`${HOST_ORIGIN}/**`, async route => {
+							const url = new URL(route.request().url());
+							if (url.pathname === "/api/auth/me") {
+								await route.fulfill({ json: { authenticated: false } });
+								return;
+							}
+							const response = await route.fetch({ url: `${hostOrigin}${url.pathname}${url.search}` });
+							const html = response.headers()["content-type"]?.includes("text/html");
+							await route.fulfill({ response, body: html ? (await response.text()).replaceAll("https://notes.darketomaly.com", NOTES_ORIGIN) : undefined });
+						});
+					}
+					await installBaselineProbe(context);
+					await context.addInitScript(origin => {
+						if (location.origin !== origin) return;
+						const probe: TouchPerformance = window.notesTouchPerformance = { taps: [], cameraFrames: [], cameraAt: 0 };
+						document.addEventListener("pointerup", event => {
+							if (event.pointerType !== "touch") return;
+							const tap: TouchPerformance["taps"][number] = { up: performance.now() };
+							probe.taps.push(tap);
+							requestAnimationFrame(() => { tap.frameMs = performance.now() - tap.up; });
+						}, true);
+						document.addEventListener("pointermove", event => {
+							if (event.pointerType !== "touch") return;
+							probe.cameraAt = performance.now();
+						}, true);
+						document.addEventListener("DOMContentLoaded", () => {
+							const layer = document.getElementById("canvas-items-layer");
+							if (!layer) throw new Error("Missing item layer.");
+							new MutationObserver(records => {
+								if (!records.some(record => record.target instanceof Element && record.target.classList.contains("is-selected"))) return;
+								const tap = probe.taps.at(-1);
+								if (tap && tap.selectionMs === undefined) tap.selectionMs = performance.now() - tap.up;
+							}).observe(layer, { subtree: true, attributes: true, attributeFilter: ["class"] });
+						}, { once: true });
+					}, NOTES_ORIGIN);
+					const errors: string[] = [];
+					page.on("pageerror", error => errors.push(error.message));
+					await page.goto(embedded ? `${HOST_ORIGIN}/tools/note` : NOTES_ORIGIN);
+					if (embedded) await expect(page.locator("[data-tool-embed]")).toHaveClass(/is-loaded/);
+					const app = embedded ? page.frames().find(frame => frame.url().startsWith(NOTES_ORIGIN)) : page;
+					if (!app) throw new Error("Missing Notes frame.");
+					const count = fixture === "workspace" ? 10 : 200;
+					await expect(app.locator("#canvas-items-layer > .item")).toHaveCount(count);
+					await expect(app.locator(".share-collaborators-avatar")).toHaveCount(5);
+					if (fixture === "large-board") await expect.poll(() => app.locator(".image-item img").evaluateAll(images =>
+						images.every(image => image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0),
+					)).toBe(true);
+					await page.waitForTimeout(250);
+					const startup = await readBaselineProbe(app);
+					await app.evaluate(() => {
+						document.addEventListener("pointermove", event => {
+							if (event.pointerType !== "touch") return;
+							const probe = window.notesTouchPerformance;
+							const at = probe.cameraAt;
+							requestAnimationFrame(() => { probe.cameraFrames.push(performance.now() - at); });
+						}, true);
+					});
+					const note = app.locator(fixture === "workspace" ? '[data-item-id="baseline-note-0-0"]' : '[data-item-id="baseline-note-0-1"]');
+					const canvas = await app.locator("#canvas").boundingBox();
+					if (!canvas) throw new Error("Missing canvas bounds.");
+					for (let sample = 0; sample < 10; sample++) {
+						const box = await note.boundingBox();
+						if (!box) throw new Error("Missing note bounds.");
+						await page.touchscreen.tap(box.x + 8, box.y + 8);
+						await expect(note).toHaveClass(/is-selected/);
+						await page.touchscreen.tap(canvas.x + 3, canvas.y + canvas.height - 100);
+						await expect(note).not.toHaveClass(/is-selected/);
+					}
+					await expect.poll(() => app.evaluate(() => window.notesTouchPerformance.taps.filter(tap => tap.frameMs !== undefined).length)).toBe(20);
+					const taps = await app.evaluate(() => window.notesTouchPerformance.taps);
+					const layer = app.locator("#canvas-items-layer");
+					const initial = await layer.evaluate(element => {
+						const matrix = new DOMMatrixReadOnly(getComputedStyle(element).transform);
+						return { x: matrix.e, y: matrix.f, zoom: matrix.a };
+					});
+					const cdp = await context.newCDPSession(page);
+					const point = { x: canvas.x + 3, y: canvas.y + canvas.height - 200 };
+					await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ ...point, id: 1 }, { ...point, y: point.y + 80, id: 2 }] });
+					for (let step = 1; step <= 10; step++) {
+						await cdp.send("Input.dispatchTouchEvent", {
+							type: "touchMove", touchPoints: [
+								{ x: point.x + step, y: point.y - step, id: 1 },
+								{ x: point.x + step, y: point.y + 80 + 3 * step, id: 2 },
+							],
+						});
+					}
+					await expect.poll(() => layer.evaluate(element => new DOMMatrixReadOnly(getComputedStyle(element).transform).a)).toBeCloseTo(initial.zoom * 1.5);
+					await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+					await cdp.detach();
+					await page.waitForTimeout(100);
+					const cameraFrames = await app.evaluate(() => window.notesTouchPerformance.cameraFrames);
+					const selection = distribution(taps.flatMap(tap => tap.selectionMs === undefined ? [] : [tap.selectionMs]));
+					const tapFrames = distribution(taps.flatMap(tap => tap.frameMs === undefined ? [] : [tap.frameMs]));
+					const frames = distribution(cameraFrames);
+					expect(selection.count).toBe(10);
+					expect(frames.count).toBeGreaterThanOrEqual(10);
+					const final = await readBaselineProbe(app);
+					expect(environment.attempts).toHaveLength(0);
+					expect(final.broadcasts).toBe(0);
+					expect(final.storage).toHaveLength(0);
+					expect(final.itemRenders).toEqual(startup.itemRenders);
+					expect(environment.getDocument()).toEqual(initialDocument);
+					expect(errors).toEqual([]);
+					await attachBaseline(testInfo, {
+						scenario: `touch-${profile.name}-${fixture}-${embedded ? "actual-host" : "standalone"}`,
+						profile, fixture, embedded, browser: context.browser()?.version(),
+						documentBytes: Buffer.byteLength(JSON.stringify(initialDocument)), latency, httpCacheDisabledByRouting: true,
+						itemDomReadyMs: startup.itemRenders.find(render => render.count === count)?.at,
+						longTasksMs: startup.longTasks, selectionMs: selection, tapFrameMs: tapFrames, cameraFrameMs: frames,
+						contentPuts: environment.attempts.length, broadcasts: final.broadcasts, tabSyncStorageWrites: final.storage.length,
+					});
+					expect(selection.p95).toBeLessThanOrEqual(50);
+					expect(frames.p95).toBeLessThanOrEqual(50);
+				});
+			}
+		}
+	});
+}

@@ -8,9 +8,12 @@ const MAX_ZOOM = 4;
 const ZOOM_SNAP_TO_ONE_THRESHOLD = 0.02;
 
 interface CreateCameraControlsOptions {
-	canvas: HTMLElement;
-	itemsLayer: HTMLElement;
-	connectionsCameraLayer: SVGGElement;
+	canvas: Pick<HTMLElement, "clientWidth" | "clientHeight" | "getBoundingClientRect"> & {
+		style: Pick<CSSStyleDeclaration, "setProperty">;
+		classList: Pick<DOMTokenList, "add" | "remove">;
+	};
+	itemsLayer: { style: Pick<CSSStyleDeclaration, "transform"> };
+	connectionsCameraLayer: Pick<SVGGElement, "setAttribute">;
 	onTransform?: () => void;
 	onChange?: (camera: CameraState) => void;
 }
@@ -30,7 +33,7 @@ export interface CameraControls {
 	getState: () => CameraState;
 	setState: (state: CameraState) => void;
 	getWheelPixelDeltas: (event: WheelEvent) => Point;
-	setZoomAtViewportPoint: (viewportPoint: Point, zoom: number) => boolean;
+	setZoomAtViewportPoint: (viewportPoint: Point, zoom: number, worldAnchor?: Point) => boolean;
 	zoomAtViewportPoint: (
 		viewportPoint: Point,
 		wheelDeltaY: number,
@@ -58,8 +61,11 @@ export function createCameraControls({
 	let middlePanLastPoint: Point | null = null;
 	let wheelPanTarget: Point | null = null;
 	let wheelPanAnimationFrame: number | null = null;
+	let transformFrame: number | null = null;
 
 	const applyTransform = (): void => {
+		if (transformFrame !== null) cancelAnimationFrame(transformFrame);
+		transformFrame = null;
 		const translateScale = `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})`;
 		itemsLayer.style.transform = translateScale;
 		connectionsCameraLayer.setAttribute(
@@ -104,17 +110,19 @@ export function createCameraControls({
 	const applyZoomAtViewportPoint = (
 		viewportPoint: Point,
 		requestedZoom: number,
+		worldAnchor?: Point,
 	): boolean => {
 		const nextZoom = normalizeZoom(clampZoom(requestedZoom));
-		if (nextZoom === camera.zoom) {
+		if (nextZoom === camera.zoom && !worldAnchor) {
 			return false;
 		}
 
-		const zoomRatio = nextZoom / camera.zoom;
-		const nextCameraX = viewportPoint.x - (viewportPoint.x - camera.x) * zoomRatio;
-		const nextCameraY = viewportPoint.y - (viewportPoint.y - camera.y) * zoomRatio;
+		const anchor = worldAnchor ?? viewportToWorldPoint(viewportPoint);
+		const nextCameraX = viewportPoint.x - anchor.x * nextZoom;
+		const nextCameraY = viewportPoint.y - anchor.y * nextZoom;
+		if (nextZoom === camera.zoom && nextCameraX === camera.x && nextCameraY === camera.y) return false;
 		camera.zoom = nextZoom;
-		setCameraPosition(nextCameraX, nextCameraY, nextZoom === 1);
+		setCameraPosition(nextCameraX, nextCameraY, nextZoom === 1, true, worldAnchor !== undefined);
 		return true;
 	};
 
@@ -123,10 +131,12 @@ export function createCameraControls({
 		positionY: number,
 		snapToInteger: boolean,
 		notifyChange = true,
+		deferTransform = false,
 	): void => {
 		camera.x = snapToInteger ? Math.round(positionX) : positionX;
 		camera.y = snapToInteger ? Math.round(positionY) : positionY;
-		applyTransform();
+		if (!deferTransform) applyTransform();
+		else if (transformFrame === null) transformFrame = requestAnimationFrame(applyTransform);
 		if (notifyChange) onChange?.({ ...camera });
 	};
 
@@ -285,8 +295,7 @@ export function createCameraControls({
 			setCameraPosition(state.x, state.y, camera.zoom === 1, false);
 		},
 		getWheelPixelDeltas,
-		setZoomAtViewportPoint: (viewportPoint, zoom) =>
-			applyZoomAtViewportPoint(viewportPoint, zoom),
+		setZoomAtViewportPoint: applyZoomAtViewportPoint,
 		zoomAtViewportPoint,
 		panBy,
 		queueSmoothPan,

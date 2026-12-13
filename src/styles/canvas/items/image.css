@@ -14,7 +14,6 @@
 		0 0 0 2px rgba(var(--glow-rgb), 0.28);
 
 	overflow: hidden;
-	touch-action: none;
 }
 
 .image-item img {

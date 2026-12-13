@@ -104,7 +104,7 @@ export function clampToCanvas(
 }
 
 export function getRelativePoint(
-	canvas: HTMLElement,
+	canvas: Pick<HTMLElement, "getBoundingClientRect">,
 	clientX: number,
 	clientY: number,
 ): Point {

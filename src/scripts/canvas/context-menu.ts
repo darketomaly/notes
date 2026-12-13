@@ -51,6 +51,7 @@ export interface CanvasContextMenuController {
 	getState: () => ContextMenuState | null;
 	getActionTargetIds: (selectedItemIds: Set<string>) => Set<string>;
 	handleContextMenuEvent: (event: MouseEvent) => void;
+	openAt: (target: EventTarget | null, clientX: number, clientY: number) => void;
 }
 
 export function createCanvasContextMenu({
@@ -222,14 +223,13 @@ export function createCanvasContextMenu({
 		setSelectionActionsVisibility(false);
 	};
 
-	const handleContextMenuEvent = (event: MouseEvent): void => {
-		event.preventDefault();
-		const target = event.target instanceof Element ? event.target : null;
-		const viewportPoint = deps.getViewportPoint(event.clientX, event.clientY);
+	const openAt = (eventTarget: EventTarget | null, clientX: number, clientY: number): void => {
+		const target = eventTarget instanceof Element ? eventTarget : null;
+		const viewportPoint = deps.getViewportPoint(clientX, clientY);
 		const worldPoint = deps.viewportToWorldPoint(viewportPoint);
 		const connectionIdAtPoint = deps.findConnectionAtClientPoint(
-			event.clientX,
-			event.clientY,
+			clientX,
+			clientY,
 		);
 		const noteTarget = target?.closest(".note");
 		const groupTarget = target?.closest(".group-item");
@@ -293,7 +293,7 @@ export function createCanvasContextMenu({
 				return;
 			}
 			showImageMenu(imageId, true);
-		} else if (deps.canOpenCanvasMenu(event.target)) {
+		} else if (deps.canOpenCanvasMenu(eventTarget)) {
 			showCanvasMenu(worldPoint);
 		} else {
 			close();
@@ -312,6 +312,14 @@ export function createCanvasContextMenu({
 		dom.contextMenu.hidden = false;
 	};
 
+	const handleContextMenuEvent = (event: MouseEvent): void => {
+		if (event.target instanceof Element && event.target.closest(
+			".item.is-editing, input, textarea, select, [contenteditable='true']",
+		)) return;
+		event.preventDefault();
+		openAt(event.target, event.clientX, event.clientY);
+	};
+
 	const getActionTargetIds = (selectedItemIds: Set<string>): Set<string> => {
 		const contextItemId = getContextMenuItemId();
 		if (!contextItemId) {
@@ -328,5 +336,6 @@ export function createCanvasContextMenu({
 		getState,
 		getActionTargetIds,
 		handleContextMenuEvent,
+		openAt,
 	};
 }

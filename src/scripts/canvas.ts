@@ -45,6 +45,7 @@ import {
 import {
 	createNoteItemElement,
 	disposeNoteItemElement,
+	editNoteItemElement,
 	type NoteItemRenderDeps,
 } from "./canvas/items/note";
 import {
@@ -71,6 +72,9 @@ import {
 import { createSelectionControls } from "./canvas/interactions/selection-controls";
 import { createZoomIndicatorControls } from "./canvas/interactions/zoom-indicator-controls";
 import { createCanvasCameraSession } from "./canvas/interactions/camera-session";
+import { createCanvasTouchControls } from "./canvas/interactions/touch-controls";
+import { attachCanvasTouchChrome } from "./canvas/interactions/touch-surfaces";
+import { attachTouchStructuralActions, createTouchStructuralGestures } from "./canvas/interactions/touch-structural";
 import {
 	setupKeyboardShortcuts,
 	type EditableRenameTarget,
@@ -468,6 +472,7 @@ export function initCanvas(): void {
 	dom.canvas.appendChild(organizerInsertGuide);
 	let scrollbarsControlsRef: CanvasScrollbarsControls | null = null;
 	let zoomIndicatorControlsRef: ReturnType<typeof createZoomIndicatorControls> | null = null;
+	let touchControls: ReturnType<typeof createCanvasTouchControls> | null = null;
 	const textToolbarController = createTextToolbarController({
 		canvas: dom.canvas,
 		textToolbar: dom.textToolbar,
@@ -576,10 +581,12 @@ export function initCanvas(): void {
 		selectedItemIds,
 		getCameraState: () => cameraControls.getState(),
 		setCameraState: (camera) => {
+			touchControls?.reset();
 			const remembered = cameraSession.getCamera();
 			cameraControls.setState(remembered ? { ...camera, ...remembered } : camera);
 		},
 		onDidNavigate: () => {
+			touchControls?.reset();
 			assetUploadControls?.sync();
 			assetRendering?.reset();
 			if (!returnToOwnHomeAfterHydration && !isApplyingBoardIdFromUrl) {
@@ -1443,6 +1450,7 @@ export function initCanvas(): void {
 		dom.homeAction.disabled = true;
 		dom.noAccessHomeAction.disabled = true;
 		try {
+			touchControls?.reset();
 			assetUploadControls?.reset();
 			textToolbarController.blurActiveEditor();
 			const activeElement = document.activeElement;
@@ -1741,6 +1749,7 @@ export function initCanvas(): void {
 		if (!changed) {
 			return;
 		}
+		touchControls?.reset();
 		assetUploadControls?.sync();
 		assetRendering?.reset();
 		if (!state.canEdit) {
@@ -2796,6 +2805,7 @@ export function initCanvas(): void {
 						return;
 					}
 					dragHistoryToken = beginHistoryTransaction();
+					structuralGestures.begin(dragHistoryToken, event.interaction);
 					closeContextMenu();
 					hideSnapGuides();
 					setActiveDropTargetOrganizer(null);
@@ -3075,6 +3085,7 @@ export function initCanvas(): void {
 						return;
 					}
 					dragAllowed = false;
+					if (!structuralGestures.finish(dragHistoryToken)) return;
 					activeSnapX = null;
 					activeSnapY = null;
 					dragStartPointerWorld = null;
@@ -3295,8 +3306,9 @@ export function initCanvas(): void {
 		interact(element).resizable({
 			edges: { right: ".item-resize-handle", bottom: ".item-resize-handle" },
 			listeners: {
-				start() {
+				start(event) {
 					resizeHistoryToken = beginHistoryTransaction();
+					structuralGestures.begin(resizeHistoryToken, event.interaction);
 					closeContextMenu();
 				},
 				move(event) {
@@ -3333,6 +3345,7 @@ export function initCanvas(): void {
 					refreshConnectionPreview();
 				},
 				end() {
+					if (!structuralGestures.finish(resizeHistoryToken)) return;
 					commitHistoryTransaction(resizeHistoryToken);
 					resizeHistoryToken = null;
 				},
@@ -3346,8 +3359,9 @@ export function initCanvas(): void {
 		interact(element).resizable({
 			edges: { right: ".item-resize-handle", bottom: ".item-resize-handle" },
 			listeners: {
-				start() {
+				start(event) {
 					resizeHistoryToken = beginHistoryTransaction();
+					structuralGestures.begin(resizeHistoryToken, event.interaction);
 					closeContextMenu();
 				},
 				move(event) {
@@ -3364,6 +3378,7 @@ export function initCanvas(): void {
 					refreshConnectionPreview();
 				},
 				end() {
+					if (!structuralGestures.finish(resizeHistoryToken)) return;
 					commitHistoryTransaction(resizeHistoryToken);
 					resizeHistoryToken = null;
 				},
@@ -3429,6 +3444,20 @@ export function initCanvas(): void {
 			noteElements.delete(id);
 		},
 	});
+	const structuralGestures = createTouchStructuralGestures({
+		getBoard: currentBoard,
+		getElement: id => itemElements.get(id),
+		cancelHistory: cancelHistoryTransaction,
+		onRestore: () => {
+			hideSnapGuides();
+			clearOrganizerInsertPreview();
+			setActiveDropTargetOrganizer(null);
+			setActiveDropTargetGroup(null);
+			setActiveDropTargetBreadcrumbBoard(null);
+			renderConnections();
+			refreshConnectionPreview();
+		},
+	});
 	let renderedScopeKey: string | null = null;
 
 	function renderItem(item: CanvasItem, focusInput = false): void {
@@ -3446,6 +3475,7 @@ export function initCanvas(): void {
 
 		element.dataset.itemId = item.id;
 		element.dataset.itemType = item.type;
+		attachCanvasTouchChrome(element, item.type, () => handleCanvasItemClick(element));
 		element.style.left = `${item.x}px`;
 		element.style.top = `${item.y}px`;
 		if (focusInput) {
@@ -3469,6 +3499,7 @@ export function initCanvas(): void {
 			if (item.type === "image") {
 				makeResizableImage(element, item);
 			}
+			attachTouchStructuralActions(element, id => touchControls?.getStructuralSurface(id) ?? null);
 		}
 		scrollbarsControls.scheduleRefresh();
 	}
@@ -3507,6 +3538,7 @@ export function initCanvas(): void {
 	}
 
 	function renderBoard(): void {
+		touchControls?.syncScope();
 		const canReadCurrentBoard = ensureCurrentBoardReadable();
 		assetUploadControls?.sync();
 		assetRendering?.beginRender(canReadCurrentBoard ? getReadableAssetScope() : null);
@@ -3624,6 +3656,47 @@ export function initCanvas(): void {
 			},
 		});
 	}
+
+	touchControls = createCanvasTouchControls({
+		canvas: dom.canvas,
+		camera: cameraControls,
+		getScope: () => hasCompletedInitialPersistenceHydration && !isHydratingPersistenceDocument &&
+			!isNavigatingToOwnHome && !returnToOwnHomeAfterHydration && canReadBoardById(currentBoard().id)
+			? JSON.stringify([getTabSyncScopeKey(), canvasState.getBoardStack()[0].id, currentBoard().id, canEditCurrentBoard()])
+			: null,
+		canEdit: canEditCurrentBoard,
+		isChrome: isCanvasChromeElement,
+		onTap: surface => handleCanvasItemClick(surface.element),
+		onDoubleTap: (surface, point) => {
+			closeContextMenu();
+			if (surface.kind === "background") {
+				const world = viewportToWorldPoint(point);
+				createNoteAt(world.x, world.y);
+				return;
+			}
+			const item = currentBoard().items.find(candidate => candidate.id === surface.itemId);
+			if (!item) return;
+			if (item.type === "group") groupItemRenderDeps.openBoard(item);
+			else if (canEditCurrentBoard() && item.type === "organizer" && surface.region === "header") {
+				startOrganizerEditingById(item.id);
+			} else if (item.type === "note" && surface.element instanceof HTMLElement) {
+				const bounds = dom.canvas.getBoundingClientRect();
+				editNoteItemElement(surface.element, point.x + bounds.left, point.y + bounds.top);
+			}
+		},
+		onLongPress: (surface, point) => {
+			if (!canEditCurrentBoard()) return;
+			zoomIndicatorControls.closeMenu();
+			shareInviteControls.close();
+			shareCollaboratorPopoverControls?.close();
+			const bounds = dom.canvas.getBoundingClientRect();
+			contextMenuController.openAt(surface.element, point.x + bounds.left, point.y + bounds.top);
+		},
+		cancelStructural: () => {
+			structuralGestures.cancel();
+			stopMarqueeSelection();
+		},
+	});
 
 	dom.canvas.addEventListener("dblclick", (event) => {
 		const target = event.target instanceof HTMLElement ? event.target : null;
@@ -3770,6 +3843,10 @@ export function initCanvas(): void {
 			dom.canvas.classList.remove("is-connection-hovering");
 			return;
 		}
+		if (touchControls?.isCameraActive()) {
+			event.preventDefault();
+			return;
+		}
 		refreshConnectionHoverCursor(event.clientX, event.clientY);
 	});
 
@@ -3810,6 +3887,10 @@ export function initCanvas(): void {
 			if (cameraControls.isMiddlePanning()) {
 				return;
 			}
+			if (touchControls?.isCameraActive()) {
+				event.preventDefault();
+				return;
+			}
 
 			const wheelDeltas = getWheelPixelDeltas(event);
 			const { y: deltaY } = wheelDeltas;
@@ -3846,14 +3927,14 @@ export function initCanvas(): void {
 		{ passive: false },
 	);
 
-	dom.canvas.addEventListener("click", (event) => {
+	function handleCanvasItemClick(eventTarget: EventTarget | null): void {
 		if (suppressNextCanvasClick) {
 			suppressNextCanvasClick = false;
 			return;
 		}
 
 		if (!connectionDraft) {
-			const target = event.target instanceof HTMLElement ? event.target : null;
+			const target = eventTarget instanceof HTMLElement ? eventTarget : null;
 			if (isCanvasChromeTarget(target)) {
 				return;
 			}
@@ -3898,7 +3979,7 @@ export function initCanvas(): void {
 			return;
 		}
 
-		const target = event.target instanceof HTMLElement ? event.target : null;
+		const target = eventTarget instanceof HTMLElement ? eventTarget : null;
 		if (target && target.closest("#context-menu")) {
 			return;
 		}
@@ -3955,10 +4036,15 @@ export function initCanvas(): void {
 		clearConnectionPreview();
 		renderConnections();
 		commitHistoryTransaction(historyToken);
+	}
+	dom.canvas.addEventListener("click", event => handleCanvasItemClick(event.target));
+	dom.canvas.querySelector(".canvas-gesture-surface")?.addEventListener("click", event => {
+		event.stopPropagation();
+		handleCanvasItemClick(event.target);
 	});
 
 	dom.canvas.addEventListener("pointerdown", (event) => {
-		if (event.button !== 0) {
+		if (event.pointerType === "touch" || event.button !== 0) {
 			return;
 		}
 		if (connectionDraft) {
@@ -4345,6 +4431,7 @@ export function initCanvas(): void {
 	window.addEventListener("pagehide", (event) => {
 		cameraSession.flush();
 		if (event.persisted) return;
+		touchControls?.dispose();
 		if (authStateRefreshIntervalHandle !== null) {
 			clearInterval(authStateRefreshIntervalHandle);
 			authStateRefreshIntervalHandle = null;

@@ -20,10 +20,16 @@ export interface NoteItemRenderDeps {
 }
 
 const noteScrollbars = new WeakMap<HTMLElement, NoteVerticalScrollbarControls>();
+const noteEditors = new WeakMap<HTMLElement, (clientX: number, clientY: number) => void>();
+
+export function editNoteItemElement(element: HTMLElement, clientX: number, clientY: number): void {
+	noteEditors.get(element)?.(clientX, clientY);
+}
 
 export function disposeNoteItemElement(element: HTMLElement): void {
 	noteScrollbars.get(element)?.dispose();
 	noteScrollbars.delete(element);
+	noteEditors.delete(element);
 }
 
 export function createNoteItemElement(
@@ -68,7 +74,7 @@ export function createNoteItemElement(
 		},
 	});
 
-	note.addEventListener("dblclick", (event) => {
+	const edit = (clientX: number, clientY: number): void => {
 		if (note.classList.contains("is-editing")) {
 			return;
 		}
@@ -76,15 +82,20 @@ export function createNoteItemElement(
 			return;
 		}
 
-		event.preventDefault();
-		event.stopPropagation();
 		note.classList.add("is-editing");
 		lastInputTypingBold = item.typingBold;
 		editor.contentEditable = "true";
 		editor.focus();
 		deps.showTextToolbarFor(editor, item);
-		deps.placeCaretNearPoint(editor, event.clientX, event.clientY);
+		deps.placeCaretNearPoint(editor, clientX, clientY);
 		deps.syncEditorTypingBold(item.typingBold);
+	};
+	noteEditors.set(note, edit);
+	note.addEventListener("dblclick", (event) => {
+		if (note.classList.contains("is-editing") || !deps.canEditCurrentBoard()) return;
+		event.preventDefault();
+		event.stopPropagation();
+		edit(event.clientX, event.clientY);
 	});
 
 	editor.addEventListener("blur", () => {

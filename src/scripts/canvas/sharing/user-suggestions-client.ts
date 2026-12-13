@@ -1,3 +1,5 @@
+import { isCanvasDevelopmentEnvironment } from "../development-origin";
+
 type CanvasFetch = (
 	input: RequestInfo | URL,
 	init?: RequestInit,
@@ -50,7 +52,7 @@ export function createNotesUserSuggestionsClient({
 	const endpointUrl = resolveEndpointUrl(apiBaseUrl, userSuggestionsEndpointPath);
 	const resolvedFetch = resolveCanvasFetch(fetchImpl);
 	const useLocalMockSuggestions =
-		typeof isLocalhostOverride === "boolean" ? isLocalhostOverride : isLocalhostEnvironment();
+		typeof isLocalhostOverride === "boolean" ? isLocalhostOverride : isCanvasDevelopmentEnvironment();
 
 	return {
 		searchUsers: async (query, options = {}) => {
@@ -191,14 +193,6 @@ function normalizeLimit(limit: number | undefined): number {
 		return Math.min(normalizedLimit, 10);
 	}
 	return DEFAULT_USER_SUGGESTIONS_LIMIT;
-}
-
-function isLocalhostEnvironment(): boolean {
-	const locationCandidate = (globalThis as { location?: { hostname?: unknown } }).location;
-	const hostname = typeof locationCandidate?.hostname === "string"
-		? locationCandidate.hostname.toLowerCase()
-		: "";
-	return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]" || hostname === "::1";
 }
 
 function buildLocalMockSuggestions(query: string, limit: number): NotesUserSuggestion[] {

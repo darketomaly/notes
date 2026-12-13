@@ -857,6 +857,8 @@ Official documentation reviewed on 2026-12-10; recheck selected package versions
 
 **Meaning of full support:** every current feature must have a usable touch path on the agreed supported browser/device matrix, not just pan and zoom. This is not a promise for every historical browser/device, unsupported image format or recovery after an OS kills an unsaved tab. Missing real-device evidence remains an explicit sign-off gap.
 
+**Local device-test setup:** loopback and exact private IPv4 hosts listed in local build-time `PUBLIC_NOTES_DEVELOPMENT_HOSTS` use the isolated development account/document/share/image behavior. Keep this variable in ignored `.env.local`, never deployment configuration; expose dev/preview with `--host 0.0.0.0` and rebuild after changing a preview setting. Other LAN/public hosts still require cloud authentication. Phone and PC browser/origin data are separate, not cross-device sync. Plain HTTP is useful for initial checks but does not prove secure-context clipboard or real authenticated iframe behavior; 3A.1 must settle trusted HTTPS/device setup and 3F.1 still requires real-device evidence. This setup change does not implement or sign off mobile gestures.
+
 ## Mobile interaction contract
 
 | Surface/action | Mobile behavior |

@@ -95,6 +95,7 @@ import {
 	type CanvasCloudSession,
 } from "./canvas/cloud-persistence";
 import { createDevelopmentCanvasDocumentPersistenceAdapter } from "./canvas/persistence";
+import { isCanvasDevelopmentEnvironment } from "./canvas/development-origin";
 import {
 	createCanvasDocumentSnapshot,
 	type CanvasDocument,
@@ -217,16 +218,6 @@ const AUTH_STATE_REFRESH_INTERVAL_MS = 5_000;
 const SESSION_UNAVAILABLE_CONTEXT_KEY = "session-unavailable";
 const STATUS_PILL_HIDE_DELAY_MS = 2_000;
 const DEFAULT_SHARE_WORKSPACE_ID = "default";
-
-function isLocalhostHostname(hostname: string): boolean {
-	const normalizedHostname = hostname.trim().toLowerCase();
-	return (
-		normalizedHostname === "localhost" ||
-		normalizedHostname === "127.0.0.1" ||
-		normalizedHostname === "[::1]" ||
-		normalizedHostname === "::1"
-	);
-}
 
 export function initCanvas(): void {
 	const canvas = document.getElementById("canvas");
@@ -502,8 +493,8 @@ export function initCanvas(): void {
 	let tabSyncController: ReturnType<typeof createCanvasTabSyncController> | null = null;
 	let lastLoadedDocumentSource: CanvasDocumentLoadSource | null = null;
 	const sessionClient = createCanvasCloudSessionClient();
-	const isLocalhostShareDevMode = isLocalhostHostname(window.location.hostname);
-	const persistenceSessionClient: CanvasCloudSessionClient = isLocalhostShareDevMode
+	const isLocalDevelopmentMode = isCanvasDevelopmentEnvironment();
+	const persistenceSessionClient: CanvasCloudSessionClient = isLocalDevelopmentMode
 		? {
 				getSession: async () => ({ authenticated: true, userId: "localhost-development" }),
 			}
@@ -676,7 +667,7 @@ export function initCanvas(): void {
 	});
 	const persistenceAdapter = createAuthAwareCanvasDocumentPersistenceAdapter({
 		sessionClient: persistenceSessionClient,
-		cloudAdapter: isLocalhostShareDevMode
+		cloudAdapter: isLocalDevelopmentMode
 			? createDevelopmentCanvasDocumentPersistenceAdapter()
 			: cloudDocumentPersistenceAdapter,
 		onCloudSyncError: (error) => {
@@ -740,7 +731,7 @@ export function initCanvas(): void {
 	assetUploadControls = createCanvasAssetUploadControls({
 		element: assetUploadElement,
 		client: assetsClient,
-		privateAssets: !isLocalhostShareDevMode && import.meta.env.PUBLIC_NOTES_PRIVATE_ASSETS_ENABLED === "true",
+		privateAssets: !isLocalDevelopmentMode && import.meta.env.PUBLIC_NOTES_PRIVATE_ASSETS_ENABLED === "true",
 		getScope: () => canEditCurrentBoard() && !isHydratingPersistenceDocument && !isNavigatingToOwnHome
 			? getReadableAssetScope(true) : null,
 		onAuthError: onAssetAuthError,
@@ -1129,7 +1120,7 @@ export function initCanvas(): void {
 				!returnToOwnHomeAfterHydration && permissionsController.canEditDocument() &&
 				canReadBoardById(currentBoard().id),
 			canAct: canEditCurrentBoard(),
-			development: isLocalhostShareDevMode,
+			development: isLocalDevelopmentMode,
 		});
 	}
 
@@ -1181,7 +1172,7 @@ export function initCanvas(): void {
 					return session;
 				},
 			},
-			cloudAdapter: isLocalhostShareDevMode
+			cloudAdapter: isLocalDevelopmentMode
 				? createDevelopmentCanvasDocumentPersistenceAdapter()
 				: cloudReader,
 			onResolvedAccessState: (state) => {
@@ -1368,7 +1359,7 @@ export function initCanvas(): void {
 	}
 
 	function canManageSharingForCurrentBoard(): boolean {
-		if (isLocalhostShareDevMode) {
+		if (isLocalDevelopmentMode) {
 			return canEditCurrentBoard();
 		}
 
@@ -1384,7 +1375,7 @@ export function initCanvas(): void {
 	}
 
 	function canViewSharingForCurrentBoard(): boolean {
-		if (isLocalhostShareDevMode) {
+		if (isLocalDevelopmentMode) {
 			return canReadBoardById(currentBoard().id);
 		}
 
@@ -1624,7 +1615,7 @@ export function initCanvas(): void {
 	}
 
 	async function resolveBoardLinkContextFromPendingBoardIdIfNeeded(): Promise<boolean> {
-		if (isLocalhostShareDevMode) {
+		if (isLocalDevelopmentMode) {
 			return false;
 		}
 
@@ -3507,7 +3498,7 @@ export function initCanvas(): void {
 	}
 
 	function getReadableAssetScope(allowDevelopment = false): NotesAssetScope | null {
-		if ((!allowDevelopment && isLocalhostShareDevMode) || !authenticatedSessionUserId ||
+		if ((!allowDevelopment && isLocalDevelopmentMode) || !authenticatedSessionUserId ||
 			returnToOwnHomeAfterHydration || !canReadBoardById(currentBoard().id)) return null;
 		return {
 			userId: authenticatedSessionUserId, ownerUserId: activePersistenceContext.ownerUserId,

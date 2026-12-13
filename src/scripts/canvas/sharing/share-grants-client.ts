@@ -13,6 +13,7 @@ import {
 	type NotesEffectiveCollaborator,
 } from "./effective-collaborators-contracts";
 import { buildMockEffectiveCollaborators } from "./effective-collaborators-mock";
+import { isCanvasDevelopmentEnvironment } from "../development-origin";
 
 type CanvasFetch = (
 	input: RequestInfo | URL,
@@ -92,7 +93,7 @@ export function createNotesShareGrantsClient({
 	resolveLocalBoardPath,
 }: CreateNotesShareGrantsClientOptions = {}): NotesShareGrantsClient {
 	const useLocalMock =
-		typeof isLocalhostOverride === "boolean" ? isLocalhostOverride : isLocalhostEnvironment();
+		typeof isLocalhostOverride === "boolean" ? isLocalhostOverride : isCanvasDevelopmentEnvironment();
 	if (useLocalMock) {
 		return createLocalMockShareGrantsClient(resolveLocalBoardPath);
 	}
@@ -556,14 +557,6 @@ function normalizeGitHubLogin(value: unknown): string | null {
 		}
 	}
 	return withoutPrefix;
-}
-
-function isLocalhostEnvironment(): boolean {
-	const locationCandidate = (globalThis as { location?: { hostname?: unknown } }).location;
-	const hostname = typeof locationCandidate?.hostname === "string"
-		? locationCandidate.hostname.toLowerCase()
-		: "";
-	return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]" || hostname === "::1";
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

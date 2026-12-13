@@ -93,6 +93,7 @@ Cleanup does not reset cloud notes or delete database/bucket data. Current authe
 | `npm run test` | Run Vitest suite |
 | `npm run build` | Build production bundle |
 | `npm run preview` | Preview latest build |
+| `npm run bph` | Build and preview for LAN testing |
 
 Open the dev/preview server at `localhost`, `127.0.0.1`, or `[::1]` to test note functionality without an account or deployment. Development notes persist across reloads in `notes.canvas.document.development`, are separate from old local notes, and never sync to real cloud accounts.
 
@@ -103,7 +104,7 @@ Every valid `192.168.x.x` IPv4 address automatically uses local development mode
 ```powershell
 npm.cmd run dev -- --host 0.0.0.0
 # Or build and preview:
-npm.cmd run bp -- -- --host 0.0.0.0
+npm.cmd run bph
 ```
 
 Open `http://<PC-192.168-IPv4>:4321` on the phone and allow the server through Windows Firewall on the private network if needed. If the PC's IP changes within this subnet, update only the phone's URL, not code/configuration. Development auth, notes, sharing and images use the same isolated local behavior as localhost. Each browser/origin has separate notes; this does not sync the PC's localhost notes to the phone.

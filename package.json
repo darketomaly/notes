@@ -13,6 +13,7 @@
     "test:e2e": "astro build --mode test && playwright test",
     "preview": "astro preview",
     "bp": "npm run build && npm run preview",
+    "bph": "npm run build && npm run preview -- --host 0.0.0.0",
     "astro": "astro"
   },
   "devDependencies": {

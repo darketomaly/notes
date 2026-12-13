@@ -125,7 +125,7 @@ export async function mockNotesEnvironment(
 				contentType: "text/html",
 				body: `<!doctype html>
 					<title>Notes | Company</title>
-					<iframe src="${NOTES_ORIGIN}/?${url.searchParams}"
+					<iframe src="${NOTES_ORIGIN}/?${url.searchParams}" allow="clipboard-write 'src'"
 						style="width: 100%; height: 90vh"></iframe>
 					<script>
 						const frame = document.querySelector("iframe");

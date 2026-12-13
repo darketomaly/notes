@@ -109,6 +109,7 @@ import { createCanvasSaveStatusController } from "./canvas/save-status";
 import { createCanvasRecoveryDocument, downloadCanvasRecoveryDocument } from "./canvas/recovery";
 import { createTextToolbarController } from "./canvas/text-toolbar";
 import { createShareInviteControls } from "./canvas/share-invite-controls";
+import { createShareLinkControls } from "./canvas/share-link-controls";
 import { createCanvasStatusPillController } from "./canvas/status-pill";
 import { createNotesUserSuggestionsClient } from "./canvas/sharing/user-suggestions-client";
 import {
@@ -186,6 +187,7 @@ interface DomRefs {
 	noAccessHomeAction: HTMLButtonElement;
 	shareToolbar: HTMLElement;
 	shareCollaborators: HTMLElement;
+	shareLinkButton: HTMLButtonElement;
 	shareInviteButton: HTMLButtonElement;
 	shareInvitePopover: HTMLElement;
 	shareInviteTokenInput: HTMLElement;
@@ -263,6 +265,7 @@ export function initCanvas(): void {
 	const noAccessHomeAction = document.getElementById("canvas-no-access-home-action");
 	const shareToolbar = document.getElementById("share-toolbar");
 	const shareCollaborators = document.getElementById("share-collaborators");
+	const shareLinkButton = document.getElementById("share-link-button");
 	const shareInviteButton = document.getElementById("share-invite-button");
 	const shareInvitePopover = document.getElementById("share-invite-popover");
 	const shareInviteTokenInput = document.getElementById("share-invite-token-input");
@@ -322,6 +325,7 @@ export function initCanvas(): void {
 		!(noAccessHomeAction instanceof HTMLButtonElement) ||
 		!(shareToolbar instanceof HTMLElement) ||
 		!(shareCollaborators instanceof HTMLElement) ||
+		!(shareLinkButton instanceof HTMLButtonElement) ||
 		!(shareInviteButton instanceof HTMLButtonElement) ||
 		!(shareInvitePopover instanceof HTMLElement) ||
 		!(shareInviteTokenInput instanceof HTMLElement) ||
@@ -389,6 +393,7 @@ export function initCanvas(): void {
 		noAccessHomeAction,
 		shareToolbar,
 		shareCollaborators,
+		shareLinkButton,
 		shareInviteButton,
 		shareInvitePopover,
 		shareInviteTokenInput,
@@ -818,6 +823,13 @@ export function initCanvas(): void {
 				});
 			}
 		},
+	});
+	const shareLinkControls = createShareLinkControls({
+		button: dom.shareLinkButton,
+		getScope: getCurrentShareCollaboratorsScope,
+		isCurrentScope: shareCollaboratorsDataController.isCurrentScope,
+		getBoardTitle: () => currentBoard().title.trim() || "Home",
+		statusPill: statusPillController,
 	});
 	const shareInviteControls = createShareInviteControls({
 		shareToolbar: dom.shareToolbar,
@@ -1387,6 +1399,7 @@ export function initCanvas(): void {
 	function syncShareUiAccessState(): void {
 		const canReadDocument = permissionsController.canReadDocument();
 		dom.shareToolbar.hidden = !canReadDocument;
+		dom.shareLinkButton.disabled = !canViewSharingForCurrentBoard();
 		if (!canReadDocument) {
 			dom.shareInviteButton.hidden = true;
 			dom.shareInviteButton.disabled = true;
@@ -4346,6 +4359,7 @@ export function initCanvas(): void {
 			authStateRefreshIntervalHandle = null;
 		}
 		urlStateController.dispose();
+		shareLinkControls.dispose();
 		statusPillController.dispose();
 		saveStatusController.dispose();
 		assetUploadControls?.dispose();

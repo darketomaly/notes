@@ -3,6 +3,12 @@ import {
 	createOwnDocument, HOST_ORIGIN, mockNotesEnvironment, NOTES_ORIGIN, OWN_HOME_ID, SHARED_QUERY,
 } from "./fixtures/notes-environment";
 
+declare global {
+	interface Window {
+		notesHostCopiedUrl?: string;
+	}
+}
+
 const siteOrigin = process.env.NOTES_TEST_HOST_ORIGIN;
 test.skip(!siteOrigin, "Requires the separately built framework-site loopback server.");
 
@@ -37,6 +43,14 @@ test("the real host preserves deep links, local navigation, saving and refresh",
 	const document = createOwnDocument();
 	const environment = await mockNotesEnvironment(context, { ownDocument: document });
 	await installRealHost(context);
+	await context.addInitScript(() => {
+		Object.defineProperty(navigator, "clipboard", {
+			configurable: true,
+			value: {
+				writeText: async (url: string) => { window.notesHostCopiedUrl = url; },
+			},
+		});
+	});
 	let documentRequests = 0;
 	page.on("request", request => {
 		if (request.url().startsWith(NOTES_ORIGIN) && request.resourceType() === "document") documentRequests++;
@@ -44,6 +58,21 @@ test("the real host preserves deep links, local navigation, saving and refresh",
 	await page.goto(`${HOST_ORIGIN}/tools/note?board=own-child&title=Child&ownerUserId=42&workspaceId=other`);
 	const app = await appFrame(page);
 	await expect(app.locator("#board-breadcrumbs")).toHaveText("Home/Child");
+	expect(await app.evaluate(() => {
+		const policy: unknown = Reflect.get(window.document, "permissionsPolicy") ??
+			Reflect.get(window.document, "featurePolicy");
+		if (!policy || typeof policy !== "object" || !("allowsFeature" in policy) ||
+			typeof policy.allowsFeature !== "function") {
+			throw new Error("Native iframe permissions policy is required.");
+		}
+		return {
+			write: policy.allowsFeature("clipboard-write") === true,
+			read: policy.allowsFeature("clipboard-read") === true,
+		};
+	})).toEqual({ write: true, read: false });
+	await app.getByRole("button", { name: "Copy board link", exact: true }).click();
+	await expect(app.locator("#canvas-source-status")).toHaveText("Board Child URL copied to clipboard");
+	expect(await app.evaluate(() => window.notesHostCopiedUrl)).toBe(app.url());
 	const initialDocumentRequests = documentRequests;
 	const timeOrigin = await app.evaluate(() => performance.timeOrigin);
 	await expect.poll(() => new URL(page.url()).searchParams.has("ownerUserId")).toBe(false);

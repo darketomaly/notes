@@ -19,7 +19,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 ## Current architecture map
 
 - `src/components/Canvas.astro`
-  - Canvas shell and static UI elements (layers, persistent own-Home button + breadcrumbs toolbar, share header/invite + collaborator popovers, no-access empty state, context menu, scrollbars, persistent image-upload feedback, persistence-source status HUD, separate persistent tab-sync status, and the bottom-right save-status/zoom toolbar).
+  - Canvas shell and static UI elements (layers, persistent own-Home button + breadcrumbs toolbar, share header/copy-link/invite + collaborator popovers, no-access empty state, context menu, scrollbars, persistent image-upload feedback, persistence-source status HUD, separate persistent tab-sync status, and the bottom-right save-status/zoom toolbar).
 - `src/scripts/canvas.ts`
   - Composition root: wires modules, board state, item rendering, top-level event plumbing, and startup auth-aware document hydration.
 - `src/scripts/canvas/model.ts`
@@ -112,6 +112,8 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
   - Rich-text bold toolbar behavior for note editing; updates caret-bold intent before emitting the synthetic input notification.
 - `src/scripts/canvas/share-invite-controls.ts`
   - Share header invite-button/popover orchestrator (open/close interactions, submit lifecycle, and routing between invite chips + suggestion controllers).
+- `src/scripts/canvas/share-link-controls.ts`
+  - Current-board URL clipboard action using the existing readable sharing scope and status pill, with explicit failures and latest-request/scope/disposal guards.
 - `src/scripts/canvas/share-invite-chips.ts`
   - Invite-chip token model + DOM renderer for GitHub username normalization, dedupe/merge, append/remove, and removable chip rendering.
 - `src/scripts/canvas/share-invite-suggestions.ts`
@@ -127,7 +129,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - `src/scripts/canvas/access-state-ui.ts`
   - Shared access screen controller for loading, login-required, cloud-load failure, and no-access messaging; Home actions are only available for authenticated permission denials, never as a login bypass.
 - `src/scripts/canvas/status-pill.ts`
-  - Reusable top-right status pill controller (show/hide lifecycle, timed fade-out, and tone/icon variants used by both persistence-source and share-invite outcomes).
+  - Reusable top-right status pill controller (show/hide lifecycle, timed fade-out, and tone/icon variants used by persistence-source, share-invite and copy-link outcomes).
 - `src/scripts/canvas/keyboard-shortcuts.ts`
   - Keyboard bindings and routing.
 - `src/styles/canvas/*.css`
@@ -253,6 +255,8 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 ### Sharing UX (invite surface)
 
 - A top-right share header renders effective direct/inherited collaborators for readable scopes, while the circular **+ invite** button is shown only when the current user can manage sharing for that board scope. This is an access roster, not online presence.
+- A matching paperclip **Copy board link** button sits immediately left of Invite. It copies the current canvas URL (the Notes frame URL when embedded), including the active board/title, and uses the existing success pill: **Board {title} URL copied to clipboard**. Readable viewers can copy without sharing-management permission; unavailable access cannot copy. Clipboard denial/unavailability logs and shows an explicit error in the same pill, without claiming success. Late results after navigation/account/access changes or a newer copy request cannot replace the current scope's feedback. The shared toolbar retains canvas hit-through isolation; copying creates no content/save/history change.
+- The companion site's two Notes routes explicitly delegate `clipboard-write 'src'` through `ToolEmbed`; rebuild/deploy the site alongside Notes for cross-origin copying. Clipboard read is not granted and other embeds remain unchanged. Actual host tests check native browser policy separately from their write mock.
 - Clicking the invite button opens an anchored popover that prompts **GitHub usernames** only, with **Invite** and **Cancel** actions.
 - Selecting an autocomplete suggestion now inserts a removable username chip inside the invite input field; chip remove buttons support quick de-selection.
 - Typed usernames are normalized/filtered client-side (trimmed, optional `@` prefix handling, invalid-token rejection, case-insensitive dedupe) and emitted on submit for future API integration.
@@ -283,7 +287,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 ### Persistence source HUD
 
 - Top-right source status pill reports **Loaded cloud notes**, or **Loaded development notes** on localhost. No production local-notes mode exists.
-- The same status pill surface is now shared with invite outcome notifications, rather than duplicating toast/message UI.
+- The same status pill surface is shared with invite and copy-link outcomes, rather than duplicating toast/message UI.
 
 ### Cleanup and fresh-start policy
 
@@ -406,6 +410,7 @@ Do not leave `AGENTS.md` stale.
 - `npm.cmd exec --yes --package typescript@5.9.3 -- tsc --noEmit --project tsconfig.json --pretty false` runs the standalone semantic TypeScript check without changing dependency manifests; it must remain free of diagnostics, not bypassed with suppressions or unsafe casts.
 - Phase-2 baseline scenarios live in `tests\save-baseline.e2e.ts` and `tests\performance-baseline.e2e.ts`, with synthetic documents, API faults and browser-only probes split across `tests\fixtures\baseline-*.ts`. After building, run `npm.cmd exec -- playwright test save-baseline.e2e.ts performance-baseline.e2e.ts --workers=1`; use `--repeat-each=3` on the performance selector for the 2F.3 comparison. Sanitized measurements persist as ignored `test-results\...\notes-baseline.json` files/attachments; preserve them before another Playwright run replaces that directory. Image paint uses Chromium Element Timing, not response completion; routed tests disable HTTP caching, so warm means a previously visited board, not a warm image cache. Input/blur-to-Saved measures actual feedback after matching mock commit/response parsing, separately from response headers; deliberately blurred edits do not measure focused-input maximum wait or production durability. Save-failure characterizations describe the pre-optimization defects: update their expectations as the corresponding prompts fix behavior, rather than treating those defects as UX contracts. No probes or persistent draft storage are added to the application.
 - `tests\framework-host.e2e.ts` runs two opt-in regressions against the actual built companion site's `ToolEmbed`, covering URL/title/deep links, focused saving/refresh, popstate and denied-link in-place Home. Build/start the site on an owned `127.0.0.1:4388` server as described in its `AGENTS.md`, set `NOTES_TEST_HOST_ORIGIN=http://127.0.0.1:4388`, build Notes in test mode and run `npm.cmd exec -- playwright test framework-host.e2e.ts --workers=1` (or the full suite). Without the variable they explicitly skip. No extra iframe document request and stable `performance.timeOrigin` prove no reload; history navigation events do not. Host auth/Notes APIs are mocked, not production OAuth/cookie verification; stop only the owned helper afterward.
+- `tests\share-link.e2e.ts` covers current-URL copying after standalone/iframe navigation, keyboard/double-click activation without canvas creation/writes, readable-viewer access, explicit clipboard failure/retry and late completion after board/logout changes. Its browser-only clipboard mock never overwrites the shared machine's system clipboard.
 - `tests\tab-sync.e2e.ts` covers real two-page BroadcastChannel/storage delivery, committed-only fallback with large documents, blocked/full/inaccessible storage, persistent non-spamming degradation, revoked access, and stale reloads after logout. Tab-sync unit coverage is split between `tab-sync.test.ts` (primary/freshness) and `tab-sync-storage.test.ts` (bounded invalidation/reload lifecycle).
 - `cloud-requests.test.ts` and `cloud-save-recovery.test.ts` cover small-request deadlines, large-upload/header/body budgets, UTF-8 sizing, the 120-second cap, eight-attempt exhaustion/cooldowns, immutable lost-response reconciliation, genuine conflicts and scope cancellation. `tests\save-baseline.e2e.ts` exercises large snapshots held past fifteen seconds without retry, queue recovery, overlapping edits, online resume and same-account auth recovery through the actual application with controlled clocks/request barriers.
 - `tests\input-saving.e2e.ts` covers focused note/group/organizer saving at the exact debounce/maximum-wait boundaries, formatting and caret-bold intent, native Chromium IME (including another pending save), blank-line reloads, blur, in-flight input and read-only guards. Autosave unit tests verify coalesced capture counts, immutable retry identity and scope-reset timer cancellation.

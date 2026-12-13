@@ -1,8 +1,6 @@
 import { expect, test, type BrowserContext } from "@playwright/test";
 import { createOwnDocument, OWN_HOME_ID } from "./fixtures/notes-environment";
 
-const lanHost = process.env.PUBLIC_NOTES_DEVELOPMENT_HOSTS?.split(",")[0].trim() ?? "192.168.50.10";
-
 async function installEnvironment(context: BrowserContext, origin: string) {
 	const document = createOwnDocument();
 	document.boardPathIds = [OWN_HOME_ID];
@@ -35,7 +33,7 @@ async function installEnvironment(context: BrowserContext, origin: string) {
 	return cloudRequests;
 }
 
-for (const origin of [`http://${lanHost}:4387`, "http://127.0.0.1:4387"]) {
+for (const origin of ["http://192.168.50.10:4387", "http://192.168.68.50:4387", "http://127.0.0.1:4387"]) {
 	test(`local editing, sharing and images stay isolated on ${origin}`, async ({ page, context }) => {
 		const cloudRequests = await installEnvironment(context, origin);
 		await page.goto(origin);
@@ -75,8 +73,10 @@ for (const origin of [`http://${lanHost}:4387`, "http://127.0.0.1:4387"]) {
 	});
 }
 
-for (const origin of ["http://192.168.50.11:4387", "https://notes.darketomaly.com"]) {
-	test(`unconfigured hosts still require real authentication on ${origin}`, async ({ page, context }) => {
+for (const origin of [
+	"http://192.169.50.10:4387", "http://10.0.0.2:4387", "http://172.16.0.1:4387", "https://notes.darketomaly.com",
+]) {
+	test(`non-development hosts still require real authentication on ${origin}`, async ({ page, context }) => {
 		const cloudRequests = await installEnvironment(context, origin);
 		await page.goto(origin);
 		await expect(page.locator("#canvas-no-access-title")).toHaveText("Please log in to view your cloud notes");

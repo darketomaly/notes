@@ -20,7 +20,7 @@ Visual note-making canvas app for `notes.darketomaly.com`, with authenticated cl
 - Added an invite popover with GitHub-username invite input plus **Invite**/**Cancel** actions.
 - Clicking an autocomplete suggestion inserts a removable username chip inside the input field.
 - Invite input now provides username autocomplete suggestions from backend-proxied public GitHub user search while typing.
-- On local-development origins (loopback and explicitly configured private LAN hosts), invite autocomplete uses local mock GitHub-style suggestions so local builds still show typeahead without cloud auth.
+- On local-development origins (loopback and any `192.168.x.x` IPv4 host), invite autocomplete uses local mock GitHub-style suggestions so local builds still show typeahead without cloud auth.
 - On local-development origins, share-grant add/list/remove calls also use a local mock store so invite/remove UX remains testable without authenticated backend sessions.
 - Pressing **Tab** accepts the latest (top) suggestion into the invite chip list.
 - Pressing **Arrow Up/Down** cycles the highlighted suggestion, and **Enter** accepts the highlighted suggestion into the invite chip list.
@@ -58,7 +58,7 @@ Visual note-making canvas app for `notes.darketomaly.com`, with authenticated cl
 - **Client behavior (`notes`):**
   - logged out: the access screen shows **Please log in to view your cloud notes**; viewing/editing and Home navigation are blocked
   - logged in: cloud as strict source of truth; empty cloud stays empty
-  - loopback and explicitly configured private LAN development origins simulate a signed-in account with an isolated development document store and sharing mocks, without real auth/document/asset API calls
+  - loopback and all valid `192.168.x.x` IPv4 development origins simulate a signed-in account with an isolated development document store and sharing mocks, without real auth/document/asset API calls
   - auth/network failures: fail closed with login/error messaging; no local-document or account-cache fallbacks
   - cloud document requests now include active scoped context when present (`ownerUserId`, `workspaceId`, `boardId/scopeRootBoardId`), including backend-resolved board-link context
   - auth switching: previous-account rendering, history, queued saves, and deferred updates are cleared; old local/guest/account-cache buckets are ignored
@@ -98,13 +98,7 @@ Open the dev/preview server at `localhost`, `127.0.0.1`, or `[::1]` to test note
 
 ### Testing from a phone on your private network
 
-In ignored `.env.local`, explicitly allow your PC's private IPv4 address:
-
-```dotenv
-PUBLIC_NOTES_DEVELOPMENT_HOSTS=192.168.1.50
-```
-
-Replace the example with your active Wi-Fi/Ethernet IP; multiple exact addresses can be comma-separated. Restart the dev server, or rebuild and preview:
+Every valid `192.168.x.x` IPv4 address automatically uses local development mode, alongside localhost. No environment setting or per-IP allowlist is required. Start dev, or build and preview:
 
 ```powershell
 npm.cmd run dev -- --host 0.0.0.0
@@ -112,9 +106,9 @@ npm.cmd run dev -- --host 0.0.0.0
 npm.cmd run bp -- -- --host 0.0.0.0
 ```
 
-Open `http://192.168.1.50:4321` on the phone and allow the server through Windows Firewall on the private network if needed. Development auth, notes, sharing and images use the same isolated local behavior as localhost. Each browser/origin has separate notes; this does not sync the PC's localhost notes to the phone.
+Open `http://<PC-192.168-IPv4>:4321` on the phone and allow the server through Windows Firewall on the private network if needed. If the PC's IP changes within this subnet, update only the phone's URL, not code/configuration. Development auth, notes, sharing and images use the same isolated local behavior as localhost. Each browser/origin has separate notes; this does not sync the PC's localhost notes to the phone.
 
-This setting is **build-time and local-only**: never add it to deployment variables. Only explicitly listed RFC 1918 private IPv4 addresses are accepted. Invalid entries log an error and disable the LAN allowlist; public domains/IPs, wildcards, URLs and ports cannot enable development. Unlisted LAN hosts and production hostnames still require real authentication. HTTP LAN access does not provide secure-context clipboard APIs; full clipboard/authenticated-iframe testing still needs trusted HTTPS.
+Only loopback and the `192.168.0.0/16` range enable development; other private ranges and production hostnames still require real authentication. Matching checks the URL hostname, not the server's resolved IP. HTTP LAN access does not provide secure-context clipboard APIs; full clipboard/authenticated-iframe testing still needs trusted HTTPS.
 
 ## Production rollout checklist (framework-site + framework-backend + notes)
 

@@ -72,7 +72,10 @@ for (const embedded of [false, true]) {
 		const navigationGrantRequests = environment.grantRequests.length;
 		const navigationImageRequests = environment.imageRequests.length;
 		const note = app.locator('[data-item-id="baseline-note-0-0"]');
-		const saveSamples: Array<{ blurToRequestMs: number; blurToResponseMs: number; bytes: number }> = [];
+		const saveSamples: Array<{
+			inputToRequestMs: number; inputToSavedMs: number;
+			blurToRequestMs: number; blurToResponseMs: number; blurToSavedMs: number; bytes: number;
+		}> = [];
 		for (let edit = 0; edit < 10; edit += 1) {
 			await note.dblclick();
 			const htmlContent = `${BASELINE_NOTE_TEXT.slice(0, 1_990)} edit ${edit}`;
@@ -86,16 +89,28 @@ for (const embedded of [false, true]) {
 				const requests = (await readBaselineProbe(app)).requests.filter((request) => request.method === "PUT");
 				return requests[attemptIndex]?.status;
 			}).toBe(200);
+			await expect(app.locator(".canvas-save-status-label")).toHaveText("Saved");
 			const probe = await readBaselineProbe(app);
 			const request = probe.requests.filter((request) => request.method === "PUT")[attemptIndex];
 			const blur = probe.blurs[probe.blurs.length - 1];
+			const input = probe.inputs[probe.inputs.length - 1];
+			const saved = probe.saveFeedback.find(sample => sample.label === "Saved" && sample.at >= blur);
 			if (request.end === undefined) throw new Error("Missing save response timing.");
+			if (!saved || request.parsed === undefined) throw new Error("Missing acknowledged Saved timing.");
 			expect(request.start).toBeGreaterThanOrEqual(blur);
-			saveSamples.push({ blurToRequestMs: request.start - blur, blurToResponseMs: request.end - blur, bytes: request.bytes });
+			expect(saved.at).toBeGreaterThanOrEqual(request.parsed);
+			saveSamples.push({
+				inputToRequestMs: request.start - input, inputToSavedMs: saved.at - input,
+				blurToRequestMs: request.start - blur, blurToResponseMs: request.end - blur,
+				blurToSavedMs: saved.at - blur, bytes: request.bytes,
+			});
 		}
 		const warm = navigation.filter((sample) => sample.kind === "revisited-board");
 		const probe = await readBaselineProbe(app);
 		expect(navigationGrantRequests).toBe(2);
+		expect(environment.attempts).toHaveLength(10);
+		expect(probe.broadcasts).toBe(10);
+		expect(probe.storage).toHaveLength(0);
 		await attachBaseline(testInfo, {
 			scenario: embedded ? "workspace-iframe" : "workspace-standalone",
 			browser: context.browser()?.version(), viewport: page.viewportSize(),
@@ -122,8 +137,11 @@ for (const embedded of [false, true]) {
 			},
 			saves: {
 				samples: saveSamples,
+				inputToRequestMs: distribution(saveSamples.map((sample) => sample.inputToRequestMs)),
+				inputToSavedMs: distribution(saveSamples.map((sample) => sample.inputToSavedMs)),
 				blurToRequestMs: distribution(saveSamples.map((sample) => sample.blurToRequestMs)),
 				blurToResponseMs: distribution(saveSamples.map((sample) => sample.blurToResponseMs)),
+				blurToSavedMs: distribution(saveSamples.map((sample) => sample.blurToSavedMs)),
 				payloadBytes: distribution(saveSamples.map((sample) => sample.bytes)),
 			},
 			tabSync: { broadcasts: probe.broadcasts, storageWrites: probe.storage.length, storageFailures: probe.storage.filter((sample) => sample.error).length },

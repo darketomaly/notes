@@ -1,0 +1,97 @@
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import {
+	createOwnDocument, HOST_ORIGIN, mockNotesEnvironment, NOTES_ORIGIN, OWN_HOME_ID, SHARED_QUERY,
+} from "./fixtures/notes-environment";
+
+const siteOrigin = process.env.NOTES_TEST_HOST_ORIGIN;
+test.skip(!siteOrigin, "Requires the separately built framework-site loopback server.");
+
+async function installRealHost(context: BrowserContext) {
+	if (!siteOrigin || new URL(siteOrigin).hostname !== "127.0.0.1") {
+		throw new Error("The framework-site test server must use a disposable loopback origin.");
+	}
+	await context.route(`${HOST_ORIGIN}/**`, async route => {
+		const url = new URL(route.request().url());
+		if (url.pathname === "/api/auth/me") {
+			await route.fulfill({ json: { authenticated: false } });
+			return;
+		}
+		const response = await route.fetch({ url: `${siteOrigin}${url.pathname}${url.search}` });
+		if (response.headers()["content-type"]?.includes("text/html")) {
+			const html = (await response.text()).replaceAll("https://notes.darketomaly.com", NOTES_ORIGIN);
+			await route.fulfill({ response, body: html });
+		} else {
+			await route.fulfill({ response });
+		}
+	});
+}
+
+async function appFrame(page: Page) {
+	await expect(page.locator("[data-tool-embed]")).toHaveClass(/is-loaded/);
+	const frame = page.frames().find(candidate => candidate.url().startsWith(NOTES_ORIGIN));
+	if (!frame) throw new Error("Missing real ToolEmbed Notes frame.");
+	return frame;
+}
+
+test("the real host preserves deep links, local navigation, saving and refresh", async ({ page, context }) => {
+	const document = createOwnDocument();
+	const environment = await mockNotesEnvironment(context, { ownDocument: document });
+	await installRealHost(context);
+	let documentRequests = 0;
+	page.on("request", request => {
+		if (request.url().startsWith(NOTES_ORIGIN) && request.resourceType() === "document") documentRequests++;
+	});
+	await page.goto(`${HOST_ORIGIN}/tools/note?board=own-child&title=Child&ownerUserId=42&workspaceId=other`);
+	const app = await appFrame(page);
+	await expect(app.locator("#board-breadcrumbs")).toHaveText("Home/Child");
+	const initialDocumentRequests = documentRequests;
+	const timeOrigin = await app.evaluate(() => performance.timeOrigin);
+	await expect.poll(() => new URL(page.url()).searchParams.has("ownerUserId")).toBe(false);
+	expect(new URL(page.url()).searchParams.has("workspaceId")).toBe(false);
+	await app.getByRole("button", { name: "Go to your Home", exact: true }).click();
+	await expect(app.locator("#board-breadcrumbs")).toHaveText("Home");
+	await expect.poll(() => new URL(page.url()).searchParams.get("board")).toBe(OWN_HOME_ID);
+	expect(environment.getCloudWrites()).toHaveLength(0);
+	await app.locator('[data-item-id="private-note"] .note-editor').dblclick();
+	await app.locator('[data-item-id="private-note"] .note-editor').fill("Saved through the real host");
+	await expect(app.locator(".canvas-save-status-label")).toHaveText("Saved");
+	expect(environment.getCloudWrites()).toHaveLength(1);
+	await page.evaluate(() => {
+		history.pushState({}, "", "?board=own-child&title=Child");
+		window.dispatchEvent(new PopStateEvent("popstate"));
+	});
+	await expect(app.locator("#board-breadcrumbs")).toHaveText("Home/Child");
+	expect(documentRequests).toBe(initialDocumentRequests);
+	expect(await app.evaluate(() => performance.timeOrigin)).toBe(timeOrigin);
+	await expect(page).toHaveTitle(await app.evaluate(() => window.document.title));
+	expect(environment.getCloudWrites()).toHaveLength(1);
+	await app.getByRole("button", { name: "Go to your Home", exact: true }).click();
+	await expect.poll(() => new URL(page.url()).searchParams.get("board")).toBe(OWN_HOME_ID);
+	await page.reload();
+	const refreshed = await appFrame(page);
+	await expect(refreshed.locator("#board-breadcrumbs")).toHaveText("Home");
+	await expect(refreshed.locator('[data-item-id="private-note"] .note-editor')).toHaveText("Saved through the real host");
+	expect(environment.getCloudWrites()).toHaveLength(1);
+});
+
+test("the real host does not replay a denied shared link after in-place Home", async ({ page, context }) => {
+	const document = createOwnDocument();
+	const environment = await mockNotesEnvironment(context, { ownDocument: document });
+	await installRealHost(context);
+	let documentRequests = 0;
+	page.on("request", request => {
+		if (request.url().startsWith(NOTES_ORIGIN) && request.resourceType() === "document") documentRequests++;
+	});
+	await page.goto(`${HOST_ORIGIN}/tools/note?${SHARED_QUERY}`);
+	const app = await appFrame(page);
+	await expect(app.locator("#canvas-no-access-title")).toHaveText('No access to "Company"');
+	const initialDocumentRequests = documentRequests;
+	const timeOrigin = await app.evaluate(() => performance.timeOrigin);
+	await app.getByRole("button", { name: "Go to your Home", exact: true }).click();
+	await expect(app.locator("#board-breadcrumbs")).toHaveText("Home");
+	await expect.poll(() => new URL(page.url()).searchParams.get("board")).toBe(OWN_HOME_ID);
+	await expect(app.locator("#canvas-no-access-state")).toBeHidden();
+	expect(documentRequests).toBe(initialDocumentRequests);
+	expect(await app.evaluate(() => performance.timeOrigin)).toBe(timeOrigin);
+	expect(environment.getCloudWrites()).toHaveLength(0);
+});

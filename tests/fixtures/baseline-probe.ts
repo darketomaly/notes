@@ -29,6 +29,7 @@ interface BaselineProbe {
 	quotaSeedCodeUnits: number;
 	inputs: number[];
 	blurs: number[];
+	saveFeedback: { label: string; at: number }[];
 	avatars: AvatarSample[];
 	itemRenders: { phase: string; count: number; at: number }[];
 	longTasks: number[];
@@ -54,7 +55,7 @@ export async function installBaselineProbe(
 		const probe: BaselineProbe = window.notesBaseline = {
 			phase: "startup",
 			requests: [], storage: [], broadcasts: 0, quotaSeedCodeUnits: 0,
-			inputs: [], blurs: [], avatars: [], itemRenders: [], longTasks: [],
+			inputs: [], blurs: [], saveFeedback: [], avatars: [], itemRenders: [], longTasks: [],
 			elementTimingSupported: PerformanceObserver.supportedEntryTypes.includes("element"),
 		};
 		const originalSetItem = Storage.prototype.setItem;
@@ -160,7 +161,14 @@ export async function installBaselineProbe(
 		const observeAvatars = () => {
 			const container = document.getElementById("share-collaborators");
 			const items = document.getElementById("canvas-items-layer");
-			if (!container || !items) throw new Error("Missing baseline probe containers.");
+			const saveLabel = document.querySelector(".canvas-save-status-label");
+			if (!container || !items || !saveLabel) throw new Error("Missing baseline probe containers.");
+			new MutationObserver(() => {
+				const label = saveLabel.textContent?.trim() ?? "";
+				if (probe.saveFeedback.at(-1)?.label !== label) {
+					probe.saveFeedback.push({ label, at: performance.now() });
+				}
+			}).observe(saveLabel, { childList: true, subtree: true, characterData: true });
 			new MutationObserver(() => {
 				probe.itemRenders.push({ phase: probe.phase, count: items.children.length, at: performance.now() });
 			}).observe(items, { childList: true });

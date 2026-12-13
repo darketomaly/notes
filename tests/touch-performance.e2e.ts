@@ -94,7 +94,7 @@ for (const profile of [
 					for (let sample = 0; sample < 10; sample++) {
 						const box = await note.boundingBox();
 						if (!box) throw new Error("Missing note bounds.");
-						await page.touchscreen.tap(box.x + 8, box.y + 8);
+						await page.touchscreen.tap(box.x + 8, box.y + box.height - 8);
 						await expect(note).toHaveClass(/is-selected/);
 						await page.touchscreen.tap(canvas.x + 3, canvas.y + canvas.height - 100);
 						await expect(note).not.toHaveClass(/is-selected/);

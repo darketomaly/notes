@@ -1,4 +1,5 @@
 import { type NoteItem } from "./model";
+import { positionCanvasOverlay } from "./overlay-position";
 
 interface CreateTextToolbarControllerOptions {
 	canvas: HTMLElement;
@@ -49,10 +50,13 @@ export function createTextToolbarController({
 	const positionToolbar = (editor: HTMLElement): void => {
 		const canvasRect = canvas.getBoundingClientRect();
 		const editorRect = editor.getBoundingClientRect();
-		const left = editorRect.left - canvasRect.left + editorRect.width / 2;
-		const top = editorRect.top - canvasRect.top - 18;
-		textToolbar.style.left = `${left}px`;
-		textToolbar.style.top = `${top}px`;
+		const hidden = textToolbar.hidden;
+		textToolbar.hidden = false;
+		positionCanvasOverlay(canvas, textToolbar, {
+			x: editorRect.left - canvasRect.left + editorRect.width / 2 - textToolbar.offsetWidth / 2,
+			y: editorRect.top - canvasRect.top - textToolbar.offsetHeight - 18,
+		});
+		textToolbar.hidden = hidden;
 	};
 
 	const refreshBoldButtonState = (): void => {
@@ -121,8 +125,8 @@ export function createTextToolbarController({
 	const showFor = (editor: HTMLElement, note: NoteItem): void => {
 		activeRichEditor = editor;
 		activeRichNote = note;
-		positionToolbar(editor);
 		textToolbar.hidden = false;
+		positionToolbar(editor);
 		refreshBoldButtonState();
 	};
 

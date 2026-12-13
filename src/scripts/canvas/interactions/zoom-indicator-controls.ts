@@ -1,4 +1,5 @@
 import type { CameraControls } from "./camera-controls";
+import { positionCanvasOverlay } from "../overlay-position";
 
 interface CreateZoomIndicatorControlsOptions {
 	canvas: HTMLElement;
@@ -37,30 +38,11 @@ export function createZoomIndicatorControls({
 		const menuHeight = zoomMenu.offsetHeight || 48;
 		zoomMenu.hidden = previousHidden;
 
-		const horizontalPadding = 8;
 		const verticalGap = 8;
-		const viewport = window.visualViewport;
-		const minimumLeft = Math.max(horizontalPadding,
-			(viewport?.offsetLeft ?? 0) - canvasRect.left + horizontalPadding);
-		const maximumLeft = Math.max(
-			minimumLeft,
-			Math.min(canvasRect.width, (viewport?.offsetLeft ?? 0) +
-				(viewport?.width ?? window.innerWidth) - canvasRect.left) - menuWidth - horizontalPadding,
-		);
-		const desiredLeft = indicatorRect.right - canvasRect.left - menuWidth;
-		const left = Math.min(Math.max(desiredLeft, minimumLeft), maximumLeft);
-
-		const minimumTop = Math.max(horizontalPadding,
-			(viewport?.offsetTop ?? 0) - canvasRect.top + horizontalPadding);
-		const maximumTop = Math.max(minimumTop,
-			Math.min(canvasRect.height, (viewport?.offsetTop ?? 0) +
-				(viewport?.height ?? window.innerHeight) - canvasRect.top) - menuHeight - horizontalPadding);
-		let top = indicatorRect.top - canvasRect.top - menuHeight - verticalGap;
-		if (top < minimumTop) top = indicatorRect.bottom - canvasRect.top + verticalGap;
-		top = Math.min(Math.max(top, minimumTop), maximumTop);
-
-		zoomMenu.style.left = `${left}px`;
-		zoomMenu.style.top = `${top}px`;
+		positionCanvasOverlay(canvas, zoomMenu, {
+			x: indicatorRect.right - canvasRect.left - menuWidth,
+			y: indicatorRect.top - canvasRect.top - menuHeight - verticalGap,
+		});
 	};
 
 	const openMenu = (): void => {

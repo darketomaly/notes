@@ -61,6 +61,8 @@ import {
 	refreshImageResizeHandleContrast,
 } from "./canvas/items/image";
 import { createCanvasContextMenu } from "./canvas/context-menu";
+import { createCanvasChromeControls } from "./canvas/chrome-controls";
+import { createCanvasChromeLayout } from "./canvas/chrome-layout";
 import { createCanvasItemRendering } from "./canvas/item-rendering";
 import { createCanvasRemoteContentController } from "./canvas/remote-content";
 import { updateCanvasItemPresentation } from "./canvas/items/presentation";
@@ -260,6 +262,7 @@ export function initCanvas(): void {
 	const noAccessHomeAction = document.getElementById("canvas-no-access-home-action");
 	const shareToolbar = document.getElementById("share-toolbar");
 	const shareCollaborators = document.getElementById("share-collaborators");
+	const shareRoster = document.getElementById("share-roster-popover");
 	const shareLinkButton = document.getElementById("share-link-button");
 	const shareInviteButton = document.getElementById("share-invite-button");
 	const shareInvitePopover = document.getElementById("share-invite-popover");
@@ -320,6 +323,7 @@ export function initCanvas(): void {
 		!(noAccessHomeAction instanceof HTMLButtonElement) ||
 		!(shareToolbar instanceof HTMLElement) ||
 		!(shareCollaborators instanceof HTMLElement) ||
+		!(shareRoster instanceof HTMLElement) ||
 		!(shareLinkButton instanceof HTMLButtonElement) ||
 		!(shareInviteButton instanceof HTMLButtonElement) ||
 		!(shareInvitePopover instanceof HTMLElement) ||
@@ -452,7 +456,8 @@ export function initCanvas(): void {
 	const itemElements = new Map<string, HTMLElement>();
 	let connectionDraft: ConnectionDraft | null = null;
 	let connectionPreviewMousePoint: Point | null = null;
-	const selectionControls = createSelectionControls({ canvas: dom.canvas });
+	let chromeControls: ReturnType<typeof createCanvasChromeControls> | null = null;
+	const selectionControls = createSelectionControls({ canvas: dom.canvas, onDidChange: () => chromeControls?.refresh() });
 	const selectedItemIds = selectionControls.selectedItemIds;
 	let lastPointerClientPoint: Point | null = null;
 	let suppressNextCanvasClick = false;
@@ -790,7 +795,14 @@ export function initCanvas(): void {
 	let sharingMutationFeedbackScope: ShareCollaboratorsScope | null = null;
 	const shareCollaboratorsController = createShareCollaboratorsController({
 		container: dom.shareCollaborators,
+		roster: shareRoster,
+		onRosterOpen: () => {
+			shareInviteControls.close();
+			shareCollaboratorPopoverControls?.close();
+			closeContextMenu();
+		},
 		onCollaboratorActivate: (collaborator) => {
+			shareCollaboratorsController.closeRoster();
 			shareInviteControls.close();
 			shareCollaboratorPopoverControls?.open(collaborator);
 		},
@@ -804,6 +816,7 @@ export function initCanvas(): void {
 			shareCollaboratorsController.setCollaborators(grants.map(mapEffectiveCollaborator));
 		},
 		onScopeChange: () => {
+			shareCollaboratorsController.closeRoster();
 			shareCollaboratorPopoverControls?.close();
 			if (sharingMutationFeedbackScope &&
 				!shareCollaboratorsDataController.isCurrentScope(sharingMutationFeedbackScope)) {
@@ -842,6 +855,7 @@ export function initCanvas(): void {
 		inviteCancelAction: dom.shareInviteCancelAction,
 		userSuggestionsClient,
 		onOpen: () => {
+			shareCollaboratorsController.closeRoster();
 			shareCollaboratorPopoverControls?.close();
 		},
 		onInviteSubmit: async (invitees) => {
@@ -1033,18 +1047,21 @@ export function initCanvas(): void {
 	function beginHistoryTransaction(): number {
 		const token = canvasState.beginHistoryTransaction();
 		activeHistoryTransactions.add(token);
+		chromeControls?.refresh();
 		return token;
 	}
 
 	function commitHistoryTransaction(transactionToken: number | null): void {
 		canvasState.commitHistoryTransaction(transactionToken);
 		if (transactionToken !== null) activeHistoryTransactions.delete(transactionToken);
+		chromeControls?.refresh();
 		scheduleDeferredRemoteFlushIfIdle();
 	}
 
 	function cancelHistoryTransaction(transactionToken: number | null): void {
 		canvasState.cancelHistoryTransaction(transactionToken);
 		if (transactionToken !== null) activeHistoryTransactions.delete(transactionToken);
+		chromeControls?.refresh();
 		scheduleDeferredRemoteFlushIfIdle();
 	}
 
@@ -1122,6 +1139,7 @@ export function initCanvas(): void {
 	}
 
 	function syncCanvasSaveUiAccess(): void {
+		chromeControls?.refresh();
 		saveStatusController.setAccess({
 			visible: hasCompletedInitialPersistenceHydration && !isHydratingPersistenceDocument &&
 				!returnToOwnHomeAfterHydration && permissionsController.canEditDocument() &&
@@ -1821,6 +1839,8 @@ export function initCanvas(): void {
 	function isCanvasChromeElement(element: Element): boolean {
 		return Boolean(
 			element.closest("#context-menu") ||
+				element.closest(".canvas-action-toolbar") ||
+				element.closest("#share-roster-popover") ||
 				element.closest("#text-toolbar") ||
 				element.closest(".toolbar") ||
 				element.closest("#zoom-indicator") ||
@@ -1905,6 +1925,37 @@ export function initCanvas(): void {
 		contextMenuController.close();
 	}
 
+	const chromeLayout = createCanvasChromeLayout(dom.canvas, textToolbarController.repositionActive);
+	chromeControls = createCanvasChromeControls({
+		canvas: dom.canvas,
+		getState: () => ({
+			readable: canReadBoardById(currentBoard().id) && !isHydratingPersistenceDocument && !isNavigatingToOwnHome && !returnToOwnHomeAfterHydration,
+			editable: canEditCurrentBoard() && activeHistoryTransactions.size === 0,
+			canUndo: canvasState.canUndoHistory(), canRedo: canvasState.canRedoHistory(),
+			hasSelection: selectedItemIds.size > 0,
+		}),
+		finishEditing: () => {
+			textToolbarController.blurActiveEditor();
+			if (document.activeElement instanceof HTMLElement && dom.itemsLayer.contains(document.activeElement)) document.activeElement.blur();
+			shareInviteControls.close();
+			shareCollaboratorPopoverControls?.close();
+			shareCollaboratorsController.closeRoster();
+			zoomIndicatorControls.closeMenu();
+			closeContextMenu();
+		},
+		add: () => {
+			const rect = dom.canvas.getBoundingClientRect();
+			contextMenuController.openCanvasAt(rect.left + rect.width / 2, rect.top + rect.height / 2);
+		},
+		actions: () => {
+			const item = itemElements.get([...selectedItemIds][0]);
+			if (!item) return;
+			const rect = item.getBoundingClientRect();
+			contextMenuController.openAt(item, rect.left + rect.width / 2, rect.top + rect.height / 2);
+		},
+		undo: undoHistory, redo: redoHistory,
+	});
+
 	function refreshConnectionHoverCursor(clientX: number, clientY: number): void {
 		const hoveredConnectionId = findConnectionAtClientPoint(clientX, clientY);
 		dom.canvas.classList.toggle("is-connection-hovering", Boolean(hoveredConnectionId));
@@ -1987,6 +2038,7 @@ export function initCanvas(): void {
 				const currentLabel = document.createElement("span");
 				currentLabel.className = "breadcrumbs-current";
 				currentLabel.textContent = board.title;
+				currentLabel.title = board.title;
 				dom.boardBreadcrumbs.appendChild(currentLabel);
 				continue;
 			}
@@ -1996,6 +2048,7 @@ export function initCanvas(): void {
 			link.className = "breadcrumbs-link";
 			link.dataset.boardId = board.id;
 			link.textContent = board.title;
+			link.title = board.title;
 			link.setAttribute("aria-label", `Go to ${board.title}`);
 			link.addEventListener("click", () => {
 				if (!canReadBoardById(board.id)) {
@@ -2007,6 +2060,7 @@ export function initCanvas(): void {
 			});
 			dom.boardBreadcrumbs.appendChild(link);
 		}
+		dom.boardBreadcrumbs.scrollLeft = dom.boardBreadcrumbs.scrollWidth;
 
 		const activeBoardTitle = (currentBoard().title || "Home").trim() || "Home";
 		document.title = `Notes | ${activeBoardTitle}`;
@@ -3544,6 +3598,7 @@ export function initCanvas(): void {
 		assetRendering?.beginRender(canReadCurrentBoard ? getReadableAssetScope() : null);
 		tabSyncStatusController.setReadable(canReadCurrentBoard && !returnToOwnHomeAfterHydration);
 		syncCanvasSaveUiAccess();
+		shareCollaboratorsController.closeRoster();
 		if (!canReadCurrentBoard) {
 			renderedScopeKey = null;
 			closeContextMenu();
@@ -3772,6 +3827,7 @@ export function initCanvas(): void {
 		dom.shareToolbar,
 		dom.shareInvitePopover,
 		dom.shareCollaboratorPopover,
+		shareRoster,
 	]) {
 		for (const eventName of [
 			"mousedown",
@@ -4299,6 +4355,9 @@ export function initCanvas(): void {
 		}
 		textToolbarController.handleBoldMouseDown(event);
 	});
+	dom.boldAction.addEventListener("pointerdown", event => {
+		if (canEditCurrentBoard()) textToolbarController.handleBoldMouseDown(event);
+	});
 
 	dom.boldAction.addEventListener("click", (event) => {
 		if (!canEditCurrentBoard()) {
@@ -4318,6 +4377,7 @@ export function initCanvas(): void {
 		zoomIndicatorControls.handleDocumentPointerDown(target);
 		shareInviteControls.handleDocumentPointerDown(target);
 		shareCollaboratorPopoverControls?.handleDocumentPointerDown(target);
+		shareCollaboratorsController.handleDocumentPointerDown(target);
 
 		if (
 			connectionDraft &&
@@ -4364,6 +4424,7 @@ export function initCanvas(): void {
 			zoomIndicatorControls.closeMenu();
 			shareInviteControls.close();
 			shareCollaboratorPopoverControls?.close();
+			shareCollaboratorsController.closeRoster();
 			clearConnectionPreview();
 			setSingleSelectedItem(null);
 			stopMarqueeSelection();
@@ -4442,6 +4503,9 @@ export function initCanvas(): void {
 		statusPillController.dispose();
 		saveStatusController.dispose();
 		assetUploadControls?.dispose();
+		chromeControls?.dispose();
+		chromeLayout.dispose();
+		shareCollaboratorsController.dispose();
 		assetRendering?.reset();
 		shareCollaboratorsDataController.reset();
 	});

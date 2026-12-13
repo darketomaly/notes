@@ -1,4 +1,5 @@
-import { CONTEXT_MENU_WIDTH, clampToCanvas, type Point } from "./model";
+import { CONTEXT_MENU_WIDTH, type Point } from "./model";
+import { positionCanvasOverlay } from "./overlay-position";
 
 export type ContextMenuState =
 	| { type: "canvas"; point: Point }
@@ -52,6 +53,7 @@ export interface CanvasContextMenuController {
 	getActionTargetIds: (selectedItemIds: Set<string>) => Set<string>;
 	handleContextMenuEvent: (event: MouseEvent) => void;
 	openAt: (target: EventTarget | null, clientX: number, clientY: number) => void;
+	openCanvasAt: (clientX: number, clientY: number) => void;
 }
 
 export function createCanvasContextMenu({
@@ -59,6 +61,7 @@ export function createCanvasContextMenu({
 	deps,
 }: CreateCanvasContextMenuOptions): CanvasContextMenuController {
 	let contextMenuState: ContextMenuState | null = null;
+	dom.contextMenu.style.width = `${CONTEXT_MENU_WIDTH}px`;
 
 	const close = (): void => {
 		dom.contextMenu.hidden = true;
@@ -102,13 +105,6 @@ export function createCanvasContextMenu({
 		dom.deleteSelectionAction.textContent = usingSelection
 			? "Delete selection"
 			: "Delete";
-	};
-
-	const getMenuHeight = (): number => {
-		const visibleActions = dom.contextMenu.querySelectorAll("button:not([hidden])").length;
-		const actionHeight = 38;
-		const verticalPadding = 12;
-		return Math.max(52, visibleActions * actionHeight + verticalPadding);
 	};
 
 	const showCanvasMenu = (point: Point): void => {
@@ -300,15 +296,7 @@ export function createCanvasContextMenu({
 			return;
 		}
 
-		const clampedMenu = clampToCanvas(
-			dom.canvas,
-			viewportPoint.x,
-			viewportPoint.y,
-			CONTEXT_MENU_WIDTH,
-			getMenuHeight(),
-		);
-		dom.contextMenu.style.left = `${clampedMenu.x}px`;
-		dom.contextMenu.style.top = `${clampedMenu.y}px`;
+		positionCanvasOverlay(dom.canvas, dom.contextMenu, viewportPoint);
 		dom.contextMenu.hidden = false;
 	};
 
@@ -337,5 +325,11 @@ export function createCanvasContextMenu({
 		getActionTargetIds,
 		handleContextMenuEvent,
 		openAt,
+		openCanvasAt: (clientX, clientY) => {
+			const point = deps.getViewportPoint(clientX, clientY);
+			showCanvasMenu(deps.viewportToWorldPoint(point));
+			positionCanvasOverlay(dom.canvas, dom.contextMenu, point);
+			dom.contextMenu.hidden = false;
+		},
 	};
 }

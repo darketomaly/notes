@@ -1,4 +1,7 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { mockBaselineEnvironment } from "./fixtures/baseline-environment";
+import { installBaselineProbe, readBaselineProbe } from "./fixtures/baseline-probe";
+import { assertChromeLayout, assertInside, createResponsiveDocument, readCanvasView } from "./fixtures/responsive-chrome";
 import {
 	createOwnDocument, HOST_ORIGIN, mockNotesEnvironment, NOTES_ORIGIN, OWN_HOME_ID, SHARED_QUERY,
 } from "./fixtures/notes-environment";
@@ -123,4 +126,50 @@ test("the real host does not replay a denied shared link after in-place Home", a
 	expect(documentRequests).toBe(initialDocumentRequests);
 	expect(await app.evaluate(() => performance.timeOrigin)).toBe(timeOrigin);
 	expect(environment.getCloudWrites()).toHaveLength(0);
+});
+
+test.describe("responsive actual host", () => {
+	test.use({ isMobile: true, hasTouch: true });
+	for (const viewport of [
+		{ width: 320, height: 480 }, { width: 360, height: 640 }, { width: 390, height: 844 },
+		{ width: 768, height: 1024 }, { width: 1024, height: 768 },
+	]) {
+		test(`real ToolEmbed retains chrome and identity at ${viewport.width} x ${viewport.height} and rotation`, async ({ page, context }) => {
+			await page.setViewportSize(viewport);
+			const environment = await mockBaselineEnvironment(context, createResponsiveDocument());
+			await installBaselineProbe(context);
+			await installRealHost(context);
+			await page.goto(`${HOST_ORIGIN}/tools/note`);
+			const app = await appFrame(page);
+			await expect(app.locator(".breadcrumbs-current")).toHaveText(/Long ancestor 6/);
+			await expect(app.locator(".share-collaborators-avatar")).toHaveCount(5);
+			await assertChromeLayout(app);
+			for (const control of await page.locator(".site-header a:visible, .site-header button:visible, .site-header summary:visible").all()) {
+				const box = await control.boundingBox();
+				if (!box) throw new Error("Missing host control.");
+				expect(box.width).toBeGreaterThanOrEqual(44);
+				expect(box.height).toBeGreaterThanOrEqual(44);
+				expect(box.x).toBeGreaterThanOrEqual(0);
+				expect(box.x + box.width).toBeLessThanOrEqual(viewport.width + 1);
+			}
+			const before = await readCanvasView(app);
+			let reloads = 0;
+			page.on("request", request => {
+				if (request.url().startsWith(NOTES_ORIGIN) && request.resourceType() === "document") reloads++;
+			});
+			await page.setViewportSize({ width: viewport.height, height: viewport.width });
+			await assertChromeLayout(app);
+			expect(await readCanvasView(app)).toEqual(before);
+			await app.locator("#share-invite-button").tap();
+			await assertInside(app, app.locator("#share-invite-popover"));
+			await app.locator("#share-invite-cancel-action").tap();
+			expect(await page.evaluate(() => ({
+				width: document.documentElement.scrollWidth <= innerWidth,
+				height: document.documentElement.scrollHeight <= innerHeight,
+			}))).toEqual({ width: true, height: true });
+			expect(reloads).toBe(0);
+			expect(environment.attempts).toHaveLength(0);
+			expect((await readBaselineProbe(app)).broadcasts).toBe(0);
+		});
+	}
 });

@@ -1,0 +1,155 @@
+.canvas {
+	--canvas-safe-top: env(safe-area-inset-top, 0px);
+	--canvas-safe-right: env(safe-area-inset-right, 0px);
+	--canvas-safe-bottom: env(safe-area-inset-bottom, 0px);
+	--canvas-safe-left: env(safe-area-inset-left, 0px);
+}
+
+.canvas-top-chrome {
+	position: absolute;
+	top: calc(1rem + var(--canvas-safe-top));
+	left: calc(1rem + var(--canvas-safe-left));
+	right: calc(1.6rem + var(--canvas-safe-right));
+	z-index: 10;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	gap: 0.5rem;
+	pointer-events: none;
+}
+
+.canvas-top-chrome > * { pointer-events: auto; }
+.canvas-top-chrome .toolbar { position: static; min-width: 0; max-width: 100%; flex: 0 1 auto; }
+.canvas-top-chrome .share-toolbar { position: static; flex-shrink: 0; margin-left: auto; }
+.breadcrumbs { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; }
+.breadcrumbs > * { flex-shrink: 0; }
+.breadcrumbs-link, .breadcrumbs-current { max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.canvas-chrome-footer {
+	position: absolute;
+	left: calc(1.2rem + var(--canvas-safe-left));
+	right: calc(1.2rem + var(--canvas-safe-right));
+	bottom: calc(1.2rem + var(--canvas-safe-bottom));
+	z-index: 6;
+	display: flex;
+	align-items: flex-end;
+	gap: 0.5rem;
+	pointer-events: none;
+}
+
+.canvas-chrome-footer > * { pointer-events: auto; }
+.canvas-feedback-stack { display: contents; }
+.canvas-feedback-stack .canvas-save-status { margin-left: auto; }
+.canvas-chrome-footer .canvas-bottom-toolbar { position: static; margin-left: auto; max-width: 100%; }
+.canvas-chrome-footer:has(.canvas-save-status:not([hidden])) .canvas-bottom-toolbar { margin-left: 0; }
+.canvas-chrome-footer .zoom-indicator { margin-left: auto; }
+.canvas-chrome-footer .canvas-tab-sync-status { bottom: 0; left: 0; }
+.canvas-chrome-footer .canvas-asset-upload { bottom: calc(100% + 8px); }
+.canvas-action-toolbar { display: none; }
+.canvas-action-toolbar[hidden], .share-roster-popover[hidden] { display: none; }
+.canvas-action-toolbar button, .share-roster-trigger, .share-roster-popover button {
+	border: 1px solid #3b3d42;
+	border-radius: 0.4rem;
+	background: #232323;
+	color: #f3f6ff;
+	font: inherit;
+	cursor: pointer;
+}
+.canvas-action-toolbar button:disabled { opacity: 0.45; cursor: default; }
+.canvas-action-toolbar button:focus-visible, .share-roster-trigger:focus-visible, .share-roster-popover button:focus-visible {
+	outline: 2px solid #7ea6ff;
+	outline-offset: -2px;
+}
+.share-roster-trigger { display: none; }
+.share-collaborators-overflow { cursor: pointer; }
+.share-roster-popover {
+	position: absolute;
+	z-index: 22;
+	width: 320px;
+	padding: 0.75rem;
+	border: 1px solid #3f3f3f;
+	border-radius: 0.62rem;
+	background: #232323;
+	box-shadow: 0 12px 26px #0006;
+	overflow: auto;
+	overscroll-behavior: contain;
+}
+.share-roster-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.share-roster-heading h2 { font-size: 1rem; margin: 0; }
+[data-roster-list] { list-style: none; padding: 0; margin: 0.5rem 0 0; }
+.share-roster-member {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	margin-top: 4px;
+	padding: 6px;
+	text-align: left;
+	overflow-wrap: anywhere;
+}
+.share-roster-member .share-collaborators-avatar { flex-shrink: 0; }
+.context-menu, .share-invite-popover, .share-collaborator-popover { overflow: auto; overscroll-behavior: contain; min-width: 0; }
+.context-menu { width: 160px; }
+.share-invite-popover, .share-collaborator-popover { overflow-wrap: anywhere; }
+.share-roster-popover, .context-menu, .share-invite-popover, .share-collaborator-popover { box-sizing: border-box; }
+.canvas-source-status { max-width: calc(100% - 2rem); overflow-wrap: anywhere; }
+
+@media (any-pointer: coarse), (max-width: 760px), (max-height: 500px) {
+	.text-toolbar:not([hidden]) { animation: none; }
+	.canvas-action-toolbar { display: flex; gap: 2px; }
+	.canvas-action-toolbar button { padding: 0 6px; font-size: 0.8rem; }
+	.canvas-chrome-footer .canvas-tab-sync-status { bottom: calc(100% + 4px); }
+	.canvas-top-chrome button, .canvas-chrome-footer button, .context-menu button, .text-toolbar button,
+	.share-invite-popover button, .share-collaborator-popover button, .share-roster-popover button,
+	.canvas-no-access-home-action {
+		min-width: 44px;
+		min-height: 44px;
+	}
+	.canvas-home-button, .share-link-button, .share-invite-button { width: 44px; height: 44px; }
+	.breadcrumbs-link, .breadcrumbs-current { display: flex; align-items: center; min-height: 44px; }
+	.share-collaborators-avatar-trigger { width: 44px; height: 44px; }
+	.share-collaborators-item + .share-collaborators-item { margin-left: 0; }
+	.share-invite-input { font-size: 16px; min-height: 44px; }
+	.share-invite-chip { max-width: 100%; }
+	.share-invite-chip-label { overflow-wrap: anywhere; min-width: 0; }
+}
+
+@media (max-width: 760px), (max-height: 500px) {
+	.canvas-top-chrome { gap: 4px; }
+	.canvas-top-chrome .toolbar { padding: 2px 0.55rem 2px 4px; }
+	.canvas-top-chrome .share-toolbar { padding: 2px 4px; max-width: 100%; }
+	.share-collaborators-list { display: none; }
+	.share-roster-trigger { display: block; padding: 0 8px; }
+	.canvas-action-toolbar { display: flex; gap: 2px; }
+	.canvas-action-toolbar button { padding: 0 6px; font-size: 0.8rem; }
+	.canvas-chrome-footer { flex-wrap: wrap; gap: 4px; align-items: center; }
+	.canvas-feedback-stack {
+		display: flex;
+		flex-direction: column;
+		flex: 1 1 100%;
+		order: -1;
+		gap: 4px;
+		max-height: min(35dvh, 200px);
+		overflow: auto;
+		overscroll-behavior: contain;
+	}
+	.canvas-feedback-stack:has(> :not([hidden])) { padding: 1px; }
+	.canvas-chrome-footer .canvas-bottom-toolbar { display: contents; }
+	.canvas-chrome-footer .canvas-save-status { flex-shrink: 0; margin-left: 0; padding: 4px 6px; }
+	.canvas-save-status-label { flex: 1; }
+	.canvas-chrome-footer .zoom-indicator { margin-left: auto; flex-shrink: 0; }
+	.canvas-chrome-footer .canvas-tab-sync-status { position: static; flex-shrink: 0; max-width: 100%; }
+	.canvas-chrome-footer .canvas-asset-upload {
+		position: static;
+		transform: none;
+		flex-shrink: 0;
+		flex-wrap: wrap;
+		width: 100%;
+		max-width: 100%;
+		padding: 6px;
+		gap: 4px;
+	}
+	.canvas-asset-upload [data-asset-upload-label] { flex: 1 1 100%; overflow-wrap: anywhere; }
+	.canvas-source-status { top: auto; bottom: 40%; right: 8px; }
+	.breadcrumbs-link, .breadcrumbs-current { max-width: 10rem; }
+}

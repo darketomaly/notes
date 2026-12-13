@@ -2,6 +2,7 @@ import { type Point } from "../model";
 
 interface CreateSelectionControlsOptions {
 	canvas: HTMLElement;
+	onDidChange?: () => void;
 }
 
 export interface SelectionControls {
@@ -27,6 +28,7 @@ export interface SelectionControls {
 
 export function createSelectionControls({
 	canvas,
+	onDidChange,
 }: CreateSelectionControlsOptions): SelectionControls {
 	const selectedItemIds = new Set<string>();
 	const marqueeBox = document.createElement("div");
@@ -51,6 +53,7 @@ export function createSelectionControls({
 		for (const [id, element] of itemElements.entries()) {
 			element.classList.toggle("is-selected", selectedItemIds.has(id));
 		}
+		onDidChange?.();
 	};
 
 	const setSingleSelectedItem = (

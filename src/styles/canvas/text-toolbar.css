@@ -1,7 +1,7 @@
 .text-toolbar {
 	position: absolute;
 	z-index: 25;
-	transform: translate(-50%, -100%);
+	transform-origin: center bottom;
 	display: flex;
 	gap: 0.25rem;
 	padding: 0.28rem;
@@ -52,14 +52,14 @@
 @keyframes toolbar-pop-fade {
 	0% {
 		opacity: 0;
-		transform: translate(-50%, -92%) scale(0.9);
+		transform: scale(0.9);
 	}
 	65% {
 		opacity: 1;
-		transform: translate(-50%, -103%) scale(1.03);
+		transform: scale(1.03);
 	}
 	100% {
 		opacity: 1;
-		transform: translate(-50%, -100%) scale(1);
+		transform: scale(1);
 	}
 }

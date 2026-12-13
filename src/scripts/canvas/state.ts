@@ -64,6 +64,8 @@ export interface CanvasStateController {
 	undoHistory: () => boolean;
 	redoHistory: () => boolean;
 	clearHistory: () => void;
+	canUndoHistory: () => boolean;
+	canRedoHistory: () => boolean;
 	createDocumentSnapshot: () => CanvasDocument;
 	applyDocumentSnapshot: (document: CanvasDocument, options?: CanvasDocumentApplyOptions) => void;
 	notifyDocumentMutation: () => void;
@@ -232,6 +234,8 @@ export function createCanvasStateController({
 		createDocumentSnapshot,
 		markDocumentMutation,
 		clearHistory: () => historyController.clear(),
+		canUndoHistory: historyController.canUndo,
+		canRedoHistory: historyController.canRedo,
 		applyDocumentSnapshot: (document, options) => {
 			const normalizedDocument = normalizeCanvasDocument(document);
 			const previousBoardId = currentBoard().id;

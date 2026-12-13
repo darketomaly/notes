@@ -15,6 +15,7 @@ interface NoteScrollbarDragState {
 
 export interface NoteVerticalScrollbarControls {
 	refresh: () => void;
+	dispose: () => void;
 }
 
 export function attachNoteVerticalScrollbar(
@@ -266,5 +267,10 @@ export function attachNoteVerticalScrollbar(
 
 	return {
 		refresh: scheduleRefresh,
+		dispose: () => {
+			refreshObserver.disconnect();
+			resizeObserver.disconnect();
+			if (refreshFrame !== null) cancelAnimationFrame(refreshFrame);
+		},
 	};
 }

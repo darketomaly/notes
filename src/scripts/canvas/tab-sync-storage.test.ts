@@ -107,6 +107,26 @@ describe("bounded committed-state storage fallback", () => {
 		expect(h.applied.mock.calls.map(([document]) => document.rootBoard.title)).toEqual(["1", "3"]);
 	});
 
+	it("observes one committed read while editing, then defers its application without rereading", async () => {
+		let editing = true;
+		const observed = vi.fn();
+		const h = harness({
+			shouldDeferCommittedDocumentRead: () => false,
+			shouldDeferRemoteDocumentApply: () => editing,
+			onRemoteDocumentObserved: observed,
+		});
+		h.receive(1);
+		await vi.waitFor(() => expect(observed).toHaveBeenCalledOnce());
+		expect(h.controller.hasDeferredRemoteDocument()).toBe(true);
+		expect(h.controller.flushDeferredRemoteDocument()).toBe(false);
+		expect(h.load).toHaveBeenCalledOnce();
+		expect(h.applied).not.toHaveBeenCalled();
+		editing = false;
+		expect(h.controller.flushDeferredRemoteDocument()).toBe(true);
+		expect(h.applied).toHaveBeenCalledOnce();
+		expect(h.load).toHaveBeenCalledOnce();
+	});
+
 	it("discards in-flight and deferred data when its scope changes", async () => {
 		const h = harness();
 		let release = (_document: ReturnType<typeof documentAt>) => {};

@@ -40,7 +40,10 @@ export function renderConnectionsLayer({
 	svgNs,
 	markerEnd,
 }: RenderConnectionsLayerOptions): Connection[] {
-	connectionsPermanent.replaceChildren();
+	const existingLines = new Map(Array.from(connectionsPermanent.querySelectorAll("line"), line => [
+		JSON.stringify([line.dataset.connectionId, line.classList.contains("connection-hit-area")]), line,
+	]));
+	const retained = new Set<SVGLineElement>();
 
 	const filteredConnections = connections.filter(
 		(connection) =>
@@ -59,26 +62,20 @@ export function renderConnectionsLayer({
 		const from = getClosestEdgeAnchor(fromElement, toCenter);
 		const to = getClosestEdgeAnchor(toElement, fromCenter);
 
-		const hitLine = document.createElementNS(svgNs, "line");
-		hitLine.setAttribute("x1", String(from.x));
-		hitLine.setAttribute("y1", String(from.y));
-		hitLine.setAttribute("x2", String(to.x));
-		hitLine.setAttribute("y2", String(to.y));
-		hitLine.classList.add("connection-hit-area");
-		hitLine.dataset.connectionId = connection.id;
-
-		const line = document.createElementNS(svgNs, "line");
-		line.setAttribute("x1", String(from.x));
-		line.setAttribute("y1", String(from.y));
-		line.setAttribute("x2", String(to.x));
-		line.setAttribute("y2", String(to.y));
-		line.classList.add("connection-line");
-		line.dataset.connectionId = connection.id;
-		line.setAttribute("marker-end", markerEnd);
-
-		connectionsPermanent.appendChild(hitLine);
-		connectionsPermanent.appendChild(line);
+		for (const hitArea of [true, false]) {
+			const line = existingLines.get(JSON.stringify([connection.id, hitArea])) ?? document.createElementNS(svgNs, "line");
+			const attributes = { x1: String(from.x), y1: String(from.y), x2: String(to.x), y2: String(to.y) };
+			for (const [name, value] of Object.entries(attributes)) {
+				if (line.getAttribute(name) !== value) line.setAttribute(name, value);
+			}
+			line.classList.add(hitArea ? "connection-hit-area" : "connection-line");
+			line.dataset.connectionId = connection.id;
+			if (!hitArea && line.getAttribute("marker-end") !== markerEnd) line.setAttribute("marker-end", markerEnd);
+			retained.add(line);
+			if (!line.isConnected) connectionsPermanent.appendChild(line);
+		}
 	}
+	for (const line of existingLines.values()) if (!retained.has(line)) line.remove();
 
 	return filteredConnections;
 }

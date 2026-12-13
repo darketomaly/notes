@@ -1,6 +1,7 @@
 import {
 	createDefaultCanvasDocumentMetadata,
 	createCanvasDocumentSnapshot,
+	cloneBoardTree,
 	normalizeCanvasDocument,
 	normalizeCanvasDocumentMetadata,
 	type CanvasDocumentCamera,
@@ -14,6 +15,7 @@ import {
 	type CanvasHistorySnapshot,
 } from "./history";
 import { createBoard, type Board } from "./model";
+import { reconcileBoardContent } from "./content-reconcile";
 
 export type CanvasStateChangeReason =
 	| "transaction-commit"
@@ -107,8 +109,10 @@ export function createCanvasStateController({
 	};
 
 	const applyHistorySnapshot = (snapshot: CanvasHistorySnapshot): void => {
+		const rootBoard = snapshot.rootBoard.id === boardStack[0].id
+			? reconcileBoardContent(boardStack[0], snapshot.rootBoard) : cloneBoardTree(snapshot.rootBoard);
 		const restoredBoardStack = resolveBoardPathByIds(
-			snapshot.rootBoard,
+			rootBoard,
 			snapshot.boardPathIds,
 		);
 		boardStack.splice(0, boardStack.length, ...restoredBoardStack);
@@ -142,7 +146,7 @@ export function createCanvasStateController({
 
 	const emitChange = (
 		reason: CanvasStateChangeReason,
-		options?: { touchUpdatedAt?: boolean },
+		options?: { touchUpdatedAt?: boolean; document?: CanvasDocument },
 	): void => {
 		if (options?.touchUpdatedAt) {
 			markDocumentMutation();
@@ -152,7 +156,7 @@ export function createCanvasStateController({
 		onDidChange?.({
 			reason,
 			revision,
-			document: createDocumentSnapshot(),
+			document: options?.document ?? createDocumentSnapshot(),
 		});
 	};
 
@@ -271,7 +275,12 @@ export function createCanvasStateController({
 				restoreCurrentBoardCamera(preserveView ? boardCameras.get(currentBoard().id) : normalizedDocument.camera);
 			}
 			documentMetadata = normalizedDocument.metadata;
-			emitChange("document-apply");
+			emitChange("document-apply", { document: {
+				...normalizedDocument,
+				boardPathIds: boardStack.map(board => board.id),
+				selectedItemIds: [...selectedItemIds].sort(),
+				camera: getCameraState?.() ?? normalizedDocument.camera,
+			} });
 		},
 		notifyDocumentMutation: () => {
 			emitChange("document-mutation", { touchUpdatedAt: true });

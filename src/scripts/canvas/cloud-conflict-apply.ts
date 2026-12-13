@@ -8,24 +8,22 @@ export interface CanvasCloudConflictApplyController {
 }
 
 export interface CreateCanvasCloudConflictApplyControllerOptions {
-	shouldDeferApply: () => boolean;
+	shouldDeferApply: (document?: CanvasDocument) => boolean;
+	onRemoteDocumentObserved?: (document: CanvasDocument) => void;
 	applyDocument: (document: CanvasDocument) => void;
 }
 
 export function createCanvasCloudConflictApplyController({
 	shouldDeferApply,
+	onRemoteDocumentObserved,
 	applyDocument,
 }: CreateCanvasCloudConflictApplyControllerOptions): CanvasCloudConflictApplyController {
 	let deferredRemoteDocument: CanvasDocument | null = null;
 
 	const applyOrDeferDocument = (document: CanvasDocument): void => {
-		if (shouldDeferApply()) {
-			if (
-				deferredRemoteDocument &&
-				compareDocumentsFreshness(document, deferredRemoteDocument) <= 0
-			) {
-				return;
-			}
+		if (deferredRemoteDocument && compareDocumentsFreshness(document, deferredRemoteDocument) <= 0) return;
+		onRemoteDocumentObserved?.(document);
+		if (shouldDeferApply(document)) {
 			deferredRemoteDocument = document;
 			return;
 		}
@@ -39,7 +37,7 @@ export function createCanvasCloudConflictApplyController({
 			applyOrDeferDocument(document);
 		},
 		flushDeferredRemoteDocumentIfIdle: () => {
-			if (!deferredRemoteDocument || shouldDeferApply()) {
+			if (!deferredRemoteDocument || shouldDeferApply(deferredRemoteDocument)) {
 				return false;
 			}
 

@@ -1,0 +1,56 @@
+import { describe, expect, it, vi } from "vitest";
+import { createCanvasItemRendering } from "./item-rendering";
+import type { Board, NoteItem } from "./model";
+
+function fixture() {
+	const note: NoteItem = { id: "note", type: "note", x: 10, y: 20, htmlContent: "Before", typingBold: false };
+	const child: Board = { id: "child", title: "Child", items: [], connections: [] };
+	const board: Board = {
+		id: "root", title: "Home", items: [
+			note, { id: "group", type: "group", title: "Child", x: 30, y: 40, board: child },
+		], connections: [],
+	};
+	const create = vi.fn(), update = vi.fn(), remove = vi.fn();
+	const rendering = createCanvasItemRendering({ create, update, remove });
+	rendering.sync(board);
+	create.mockClear();
+	return { board, note, child, create, update, remove, rendering };
+}
+
+describe("affected item rendering", () => {
+	it("updates only a changed presentation and ignores unrelated child-board content", () => {
+		const { rendering, board, note, child, create, update, remove } = fixture();
+		child.title = "Changed descendant metadata";
+		child.items.push({ id: "child-note", type: "note", x: 0, y: 0, htmlContent: "Child content", typingBold: false });
+		expect(rendering.sync(board)).toEqual({ added: [], updated: [], removed: [], connectionsChanged: false });
+		note.htmlContent = "After";
+		expect(rendering.sync(board)).toEqual({ added: [], updated: ["note"], removed: [], connectionsChanged: true });
+		expect(update).toHaveBeenCalledExactlyOnceWith(note);
+		expect(create).not.toHaveBeenCalled();
+		expect(remove).not.toHaveBeenCalled();
+	});
+
+	it("tracks additions, removals, connections and replacement item identities", () => {
+		const { rendering, board, note, create, update, remove } = fixture();
+		board.items[0] = { ...note };
+		board.items.splice(1, 1);
+		const changes = rendering.sync(board);
+		expect(changes.added).toEqual(["note"]);
+		expect(changes.removed).toEqual(["group"]);
+		expect(create).toHaveBeenCalledOnce();
+		expect(remove.mock.calls.map(([id]) => id)).toEqual(["group", "note"]);
+		expect(update).not.toHaveBeenCalled();
+		board.connections.push({ id: "edge", fromItemId: "note", toItemId: "note" });
+		expect(rendering.sync(board).connectionsChanged).toBe(true);
+		expect(rendering.sync(board).connectionsChanged).toBe(false);
+	});
+
+	it("captures imperative gesture geometry before applying restored history", () => {
+		const { rendering, board, note, update } = fixture();
+		note.width = 280;
+		rendering.captureLivePresentation();
+		note.width = undefined;
+		expect(rendering.sync(board).updated).toEqual(["note"]);
+		expect(update).toHaveBeenCalledExactlyOnceWith(note);
+	});
+});

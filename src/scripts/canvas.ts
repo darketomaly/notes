@@ -44,6 +44,7 @@ import {
 } from "./canvas/connections";
 import {
 	createNoteItemElement,
+	disposeNoteItemElement,
 	type NoteItemRenderDeps,
 } from "./canvas/items/note";
 import {
@@ -59,6 +60,9 @@ import {
 	refreshImageResizeHandleContrast,
 } from "./canvas/items/image";
 import { createCanvasContextMenu } from "./canvas/context-menu";
+import { createCanvasItemRendering } from "./canvas/item-rendering";
+import { createCanvasRemoteContentController } from "./canvas/remote-content";
+import { updateCanvasItemPresentation } from "./canvas/items/presentation";
 import { createCameraControls } from "./canvas/interactions/camera-controls";
 import {
 	createCanvasScrollbarsControls,
@@ -93,7 +97,6 @@ import {
 import { createDevelopmentCanvasDocumentPersistenceAdapter } from "./canvas/persistence";
 import {
 	createCanvasDocumentSnapshot,
-	serializeCanvasDocument,
 	type CanvasDocument,
 } from "./canvas/document";
 import { createItemActions } from "./canvas/item-actions";
@@ -487,6 +490,7 @@ export function initCanvas(): void {
 		},
 	});
 	let isApplyingRemoteDocument = false;
+	const activeHistoryTransactions = new Set<number>();
 	let autosaveController: ReturnType<typeof createCanvasAutosaveController> | null = null;
 	let assetUploadControls: ReturnType<typeof createCanvasAssetUploadControls> | null = null;
 	let assetRendering: ReturnType<typeof createCanvasAssetRendering> | null = null;
@@ -623,6 +627,7 @@ export function initCanvas(): void {
 				...options,
 				canReadBoard: (root, boardId) => permissionsController.canReadBoard(root, boardId),
 			});
+			remoteContentController.rememberBoardContent(sanitizedDocument.rootBoard);
 			autosaveController?.clearSavedStatus();
 			acceptCommittedDocumentVersion.get(document)?.();
 		} finally {
@@ -630,9 +635,29 @@ export function initCanvas(): void {
 		}
 		renderBoard();
 	};
+	const remoteContentController = createCanvasRemoteContentController({
+		state: canvasState,
+		selectedItemIds,
+		getActiveEditorItem: activeEditorItem,
+		canReadDocument: () => permissionsController.canReadDocument(),
+		shouldDeferContent: () => Boolean(autosaveController?.hasPendingChanges()) ||
+			activeHistoryTransactions.size > 0 || isHydratingPersistenceDocument || returnToOwnHomeAfterHydration,
+		hasActiveEditor: hasActiveInlineEditor,
+		finishEditing: () => {
+			textToolbarController.blurActiveEditor();
+			const active = document.activeElement;
+			if (active instanceof HTMLElement && dom.itemsLayer.contains(active)) active.blur();
+		},
+		onEditorRemoved: () => {
+			renderBoard();
+			statusPillController.show({
+				message: "The item you were editing was removed in another tab.", tone: "error", icon: "cross",
+			});
+		},
+	});
 	const cloudConflictApplyController = createCanvasCloudConflictApplyController({
-		shouldDeferApply: () => hasActiveInlineEditor() || Boolean(autosaveController?.hasPendingChanges()) ||
-			!permissionsController.canReadDocument(),
+		shouldDeferApply: remoteContentController.shouldDeferApply,
+		onRemoteDocumentObserved: remoteContentController.observeRemoval,
 		applyDocument: (document) => {
 			applyRemoteDocument(document);
 		},
@@ -665,6 +690,10 @@ export function initCanvas(): void {
 	autosaveController = createCanvasAutosaveController({
 		persistenceAdapter,
 		onSaveSuccess: () => {
+			const saveState = autosaveController?.getState();
+			if (saveState && saveState.revision === saveState.acknowledgedRevision) {
+				remoteContentController.rememberBoardContent(canvasState.getBoardStack()[0]);
+			}
 			assetRendering?.acknowledge(autosaveController?.getState().acknowledgedRevision ?? null);
 			tabSyncController?.notifyDocumentSaved();
 			scheduleDeferredRemoteFlushIfIdle();
@@ -677,9 +706,10 @@ export function initCanvas(): void {
 	tabSyncController = createCanvasTabSyncController({
 		getScopeKey: getTabSyncScopeKey,
 		getCurrentDocumentUpdatedAt: () => canvasState.getDocumentMetadata().updatedAt,
-		shouldDeferRemoteDocumentApply: () => !permissionsController.canReadDocument() || hasActiveInlineEditor() ||
-			Boolean(autosaveController?.hasPendingChanges()) || isHydratingPersistenceDocument ||
-			returnToOwnHomeAfterHydration,
+		shouldDeferRemoteDocumentApply: remoteContentController.shouldDeferApply,
+		shouldDeferCommittedDocumentRead: () => !permissionsController.canReadDocument() ||
+			Boolean(autosaveController?.hasPendingChanges()) || isHydratingPersistenceDocument || returnToOwnHomeAfterHydration,
+		onRemoteDocumentObserved: remoteContentController.observeRemoval,
 		loadCommittedDocument: () => loadCommittedDocumentForCurrentScope(),
 		onStatusChange: (status) => tabSyncStatusController.setStatus(status),
 		onRemoteDocument: (document) => {
@@ -991,21 +1021,28 @@ export function initCanvas(): void {
 	});
 
 	function beginHistoryTransaction(): number {
-		return canvasState.beginHistoryTransaction();
+		const token = canvasState.beginHistoryTransaction();
+		activeHistoryTransactions.add(token);
+		return token;
 	}
 
 	function commitHistoryTransaction(transactionToken: number | null): void {
 		canvasState.commitHistoryTransaction(transactionToken);
+		if (transactionToken !== null) activeHistoryTransactions.delete(transactionToken);
+		scheduleDeferredRemoteFlushIfIdle();
 	}
 
 	function cancelHistoryTransaction(transactionToken: number | null): void {
 		canvasState.cancelHistoryTransaction(transactionToken);
+		if (transactionToken !== null) activeHistoryTransactions.delete(transactionToken);
+		scheduleDeferredRemoteFlushIfIdle();
 	}
 
 	function undoHistory(): boolean {
 		if (!canEditCurrentBoard()) {
 			return false;
 		}
+		itemRendering.captureLivePresentation();
 		const undone = canvasState.undoHistory();
 		if (!undone) {
 			return false;
@@ -1019,6 +1056,7 @@ export function initCanvas(): void {
 		if (!canEditCurrentBoard()) {
 			return false;
 		}
+		itemRendering.captureLivePresentation();
 		const redone = canvasState.redoHistory();
 		if (!redone) {
 			return false;
@@ -1090,25 +1128,22 @@ export function initCanvas(): void {
 
 		const activeElement = document.activeElement;
 		if (activeElement instanceof HTMLElement && dom.canvas.contains(activeElement)) {
-			if (activeElement.isContentEditable) {
-				return true;
-			}
-			if (activeElement instanceof HTMLInputElement || activeElement instanceof HTMLTextAreaElement) {
-				if (!activeElement.disabled) {
-					return true;
-				}
-			}
+			if (activeElement.isContentEditable) return true;
+			if ((activeElement instanceof HTMLInputElement || activeElement instanceof HTMLTextAreaElement) &&
+				!activeElement.disabled) return true;
 		}
-
-		for (const inputElement of dom.canvas.querySelectorAll(
+		for (const input of dom.canvas.querySelectorAll(
 			".group-item.is-editing input, .organizer-item.is-editing .organizer-header input",
 		)) {
-			if (inputElement instanceof HTMLInputElement && !inputElement.disabled) {
-				return true;
-			}
+			if (input instanceof HTMLInputElement && !input.disabled) return true;
 		}
-
 		return false;
+	}
+
+	function activeEditorItem(): CanvasItem | undefined {
+		const element = dom.itemsLayer.querySelector(".item.is-editing");
+		return element instanceof HTMLElement
+			? currentBoard().items.find(item => item.id === element.dataset.itemId) : undefined;
 	}
 
 	async function loadCommittedDocumentForCurrentScope(restoreAccess = false): Promise<CanvasDocument | null> {
@@ -1138,7 +1173,9 @@ export function initCanvas(): void {
 				? createDevelopmentCanvasDocumentPersistenceAdapter()
 				: cloudReader,
 			onResolvedAccessState: (state) => {
-				if (scopeKey === getTabSyncScopeKey() && (restoreAccess || !state.canRead)) applyResolvedAccessState(state);
+				if (scopeKey === getTabSyncScopeKey() && (restoreAccess || !state.canRead || !state.canEdit)) {
+					applyResolvedAccessState(state);
+				}
 			},
 		});
 		const document = await reader.loadDocument(persistenceAdapter.getScopeSignal());
@@ -1283,7 +1320,7 @@ export function initCanvas(): void {
 	}
 
 	function canEditCurrentBoard(): boolean {
-		return !isNavigatingToOwnHome &&
+		return !remoteContentController.isRemovingEditor() && !isNavigatingToOwnHome &&
 			!returnToOwnHomeAfterHydration &&
 			canEditBoardById(currentBoard().id);
 	}
@@ -1430,6 +1467,8 @@ export function initCanvas(): void {
 				return;
 			}
 			canvasState.clearHistory();
+			activeHistoryTransactions.clear();
+			remoteContentController.reset();
 			autosaveController?.reset();
 			assetRendering?.reset();
 			activePersistenceContext = {
@@ -1700,8 +1739,15 @@ export function initCanvas(): void {
 		}
 		assetUploadControls?.sync();
 		assetRendering?.reset();
+		if (!state.canEdit) {
+			activeHistoryTransactions.clear();
+			textToolbarController.blurActiveEditor();
+			const active = document.activeElement;
+			if (active instanceof HTMLElement && dom.itemsLayer.contains(active)) active.blur();
+		}
 		if (!state.canRead) {
 			if (state.unavailableReason === "login-required" || state.unavailableReason === "loading") {
+				remoteContentController.reset();
 				autosaveController?.reset();
 				cloudConflictApplyController.reset();
 				canvasState.clearHistory();
@@ -3363,6 +3409,24 @@ export function initCanvas(): void {
 		flushDocumentInput,
 	};
 
+	const itemRendering = createCanvasItemRendering({
+		create: item => renderItem(item),
+		update: item => {
+			const element = itemElements.get(item.id);
+			if (element) updateCanvasItemPresentation(element, item);
+		},
+		remove: id => {
+			const element = itemElements.get(id);
+			if (!element) return;
+			interact(element).unset();
+			disposeNoteItemElement(element);
+			element.remove();
+			itemElements.delete(id);
+			noteElements.delete(id);
+		},
+	});
+	let renderedScopeKey: string | null = null;
+
 	function renderItem(item: CanvasItem, focusInput = false): void {
 		let element: HTMLElement;
 
@@ -3388,8 +3452,8 @@ export function initCanvas(): void {
 		}
 		dom.itemsLayer.appendChild(element);
 		itemElements.set(item.id, element);
-		if (item.type === "image" && item.assetId) assetRendering?.bind(item.assetId, element);
-		if (item.type === "group" && item.backgroundAssetId) assetRendering?.bind(item.backgroundAssetId, element);
+		itemRendering.remember(item);
+		bindItemAsset(item, element);
 		if (item.type === "note") {
 			noteElements.set(item.id, element);
 		}
@@ -3403,6 +3467,15 @@ export function initCanvas(): void {
 			}
 		}
 		scrollbarsControls.scheduleRefresh();
+	}
+
+	function bindItemAsset(item: CanvasItem, element: HTMLElement): void {
+		if (item.type === "image" && item.assetId) assetRendering?.bind(item.assetId, element);
+		else if (item.type === "group" && item.backgroundAssetId) assetRendering?.bind(item.backgroundAssetId, element);
+		else {
+			element.querySelector(".asset-read-feedback")?.remove();
+			delete element.dataset.assetState;
+		}
 	}
 
 	function ensureCurrentBoardReadable(): boolean {
@@ -3436,17 +3509,14 @@ export function initCanvas(): void {
 		tabSyncStatusController.setReadable(canReadCurrentBoard && !returnToOwnHomeAfterHydration);
 		syncCanvasSaveUiAccess();
 		if (!canReadCurrentBoard) {
+			renderedScopeKey = null;
 			closeContextMenu();
 			hideTextToolbar();
 			clearOrganizerInsertPreview();
 			setActiveDropTargetOrganizer(null);
 			setActiveDropTargetGroup(null);
 			setActiveDropTargetBreadcrumbBoard(null);
-			noteElements.clear();
-			itemElements.clear();
-			for (const element of dom.canvas.querySelectorAll(".item")) {
-				element.remove();
-			}
+			itemRendering.reset();
 			dom.connectionsPermanent.replaceChildren();
 			refreshConnectionPreview();
 			refreshSelectedItemUI();
@@ -3466,8 +3536,11 @@ export function initCanvas(): void {
 			assetRendering?.endRender();
 			return;
 		}
+		const scopeKey = JSON.stringify([getTabSyncScopeKey(), currentBoard().id, canEditCurrentBoard()]);
+		if (renderedScopeKey !== null && scopeKey !== renderedScopeKey) itemRendering.reset();
+		renderedScopeKey = scopeKey;
 		closeContextMenu();
-		hideTextToolbar();
+		if (!hasActiveInlineEditor()) hideTextToolbar();
 		shareInviteControls.close();
 		shareCollaboratorPopoverControls?.close();
 		syncShareUiAccessState();
@@ -3475,23 +3548,17 @@ export function initCanvas(): void {
 		setActiveDropTargetOrganizer(null);
 		setActiveDropTargetGroup(null);
 		setActiveDropTargetBreadcrumbBoard(null);
-		noteElements.clear();
-		itemElements.clear();
-		for (const element of dom.canvas.querySelectorAll(".item")) {
-			element.remove();
-		}
-		for (const item of currentBoard().items.filter((candidate) => candidate.type === "organizer")) {
-			renderItem(item);
-		}
-		for (const item of currentBoard().items.filter((candidate) => candidate.type !== "organizer")) {
-			renderItem(item);
+		const changes = itemRendering.sync(currentBoard());
+		for (const item of currentBoard().items) {
+			const element = itemElements.get(item.id);
+			if (element) bindItemAsset(item, element);
 		}
 		for (const organizer of currentBoard().items.filter(
 			(candidate): candidate is OrganizerItem => candidate.type === "organizer",
 		)) {
 			layoutOrganizerItems(organizer.id);
 		}
-		renderConnections();
+		if (changes.connectionsChanged) renderConnections();
 		refreshConnectionPreview();
 		refreshSelectedItemUI();
 		refreshBoardHeader();
@@ -4415,10 +4482,9 @@ export function initCanvas(): void {
 				scheduleBoardIdFromUrlApply();
 				return;
 			}
-			const currentDocument = canvasState.createDocumentSnapshot();
 			if (
-				serializeCanvasDocument(sanitizedPersistedDocument) !==
-				serializeCanvasDocument(currentDocument)
+				!hasCompletedInitialPersistenceHydration ||
+				JSON.stringify(sanitizedPersistedDocument) !== JSON.stringify(canvasState.createDocumentSnapshot())
 			) {
 				applyRemoteDocument(sanitizedPersistedDocument, {
 					preserveView: hasCompletedInitialPersistenceHydration && !returnToOwnHomeAfterHydration,

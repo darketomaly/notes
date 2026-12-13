@@ -3,6 +3,7 @@ import {
 	DEFAULT_CANVAS_DOCUMENT_UPDATED_AT,
 	CANVAS_DOCUMENT_VERSION,
 	type CanvasDocumentCamera,
+	type CanvasDocument,
 } from "./document";
 import { createBoard, type Board } from "./model";
 import { createCanvasStateController } from "./state";
@@ -58,6 +59,27 @@ function createCameraNavigationFixture() {
 }
 
 describe("createCanvasStateController", () => {
+	it("retains live item identities while keeping applied change snapshots independent", () => {
+		const root = createBoard("Home");
+		root.items.push({ id: "note", type: "note", x: 0, y: 0, htmlContent: "Before", typingBold: false });
+		let appliedDocument: CanvasDocument | undefined;
+		const state = createCanvasStateController({
+			initialRootBoard: root, selectedItemIds: new Set(),
+			onDidChange: change => { appliedDocument = change.document; },
+		});
+		const incoming = state.createDocumentSnapshot();
+		const note = incoming.rootBoard.items[0];
+		if (note.type !== "note") throw new Error("Missing note.");
+		note.htmlContent = "Applied";
+		const original = state.currentBoard().items[0];
+		state.applyDocumentSnapshot(incoming, { preserveView: true });
+		expect(state.currentBoard().items[0]).toBe(original);
+		if (original.type !== "note") throw new Error("Missing live note.");
+		original.htmlContent = "Later local input";
+		expect(appliedDocument?.rootBoard.items[0]).toMatchObject({ htmlContent: "Applied" });
+		expect(incoming.rootBoard.items[0]).toMatchObject({ htmlContent: "Applied" });
+	});
+
 	it("emits a document-mutation change for direct content edits", () => {
 		const selectedItemIds = new Set<string>();
 		const changes: Array<{

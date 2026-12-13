@@ -53,7 +53,9 @@ export interface CreateCanvasTabSyncControllerOptions {
 	storageEventTarget?: CanvasTabSyncStorageEventTarget | null;
 	createBroadcastChannel?: (channelName: string) => CanvasTabSyncBroadcastChannel | null;
 	tabId?: string;
-	shouldDeferRemoteDocumentApply?: () => boolean;
+	shouldDeferRemoteDocumentApply?: (document?: CanvasDocument) => boolean;
+	shouldDeferCommittedDocumentRead?: () => boolean;
+	onRemoteDocumentObserved?: (document: CanvasDocument) => void;
 	getCurrentDocumentUpdatedAt?: () => string;
 	loadCommittedDocument?: () => Promise<CanvasDocument | null>;
 	onStatusChange?: (status: CanvasTabSyncStatus) => void;
@@ -70,6 +72,8 @@ export function createCanvasTabSyncController({
 	createBroadcastChannel = createBrowserBroadcastChannel,
 	tabId = createCanvasTabId(),
 	shouldDeferRemoteDocumentApply,
+	shouldDeferCommittedDocumentRead = () => shouldDeferRemoteDocumentApply?.() ?? false,
+	onRemoteDocumentObserved,
 	getCurrentDocumentUpdatedAt,
 	loadCommittedDocument,
 	onStatusChange,
@@ -144,7 +148,8 @@ export function createCanvasTabSyncController({
 			return false;
 		}
 		lastAppliedMarker = envelopeMarker;
-		if (shouldDeferRemoteDocumentApply?.()) {
+		onRemoteDocumentObserved?.(envelope.document);
+		if (shouldDeferRemoteDocumentApply?.(envelope.document)) {
 			deferredRemoteEnvelope = envelope;
 			return false;
 		}
@@ -161,7 +166,7 @@ export function createCanvasTabSyncController({
 	};
 	const reloadCommittedDocument = async (): Promise<void> => {
 		resolveScopeKey();
-		if (isReloading || !pendingNotice || shouldDeferRemoteDocumentApply?.()) return;
+		if (isReloading || !pendingNotice || shouldDeferCommittedDocumentRead()) return;
 		const notice = pendingNotice;
 		pendingNotice = null;
 		const generation = localGeneration;
@@ -171,7 +176,7 @@ export function createCanvasTabSyncController({
 			if (!loadCommittedDocument) throw new Error("Committed tab sync reload is not configured.");
 			const document = await loadCommittedDocument();
 			if (notice.scopeKey !== resolveScopeKey()) return;
-			if (generation !== localGeneration || shouldDeferRemoteDocumentApply?.()) {
+			if (generation !== localGeneration) {
 				pendingNotice ??= notice;
 				return;
 			}
@@ -279,7 +284,7 @@ export function createCanvasTabSyncController({
 		},
 		flushDeferredRemoteDocument: () => {
 			resolveScopeKey();
-			if (shouldDeferRemoteDocumentApply?.()) return false;
+			if (shouldDeferRemoteDocumentApply?.(deferredRemoteEnvelope?.document)) return false;
 			if (deferredRemoteEnvelope) {
 				const envelope = deferredRemoteEnvelope;
 				deferredRemoteEnvelope = null;

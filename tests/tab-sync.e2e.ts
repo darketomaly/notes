@@ -69,7 +69,7 @@ test("without BroadcastChannel, bounded notices reload committed large documents
 	expect(environment.attempts[0].bytes).toBeGreaterThan(1_000_000);
 	expect((await readBaselineProbe(other)).requests.filter((request) =>
 		request.path === "/v1/notes/document" && request.method === "GET",
-	)).toHaveLength(1);
+	)).toHaveLength(2);
 	await other.locator(`${noteSelector} .note-editor`).blur();
 	await expect(other.locator(`${noteSelector} .note-editor`)).toHaveText("Synthetic saved-only update.");
 	expect(environment.attempts).toHaveLength(1);

@@ -1,7 +1,4 @@
-import {
-	createCanvasDocumentSnapshot,
-	serializeCanvasDocument,
-} from "./document";
+import { createCanvasDocumentSnapshot } from "./document";
 import { type Board, type CanvasItem } from "./model";
 
 export interface CanvasHistoryLiveState {
@@ -193,10 +190,5 @@ function areSnapshotsEqual(left: CanvasHistorySnapshot, right: CanvasHistorySnap
 }
 
 function serializeSnapshot(snapshot: CanvasHistorySnapshot): string {
-	return serializeCanvasDocument(
-		createCanvasDocumentSnapshot({
-			rootBoard: snapshot.rootBoard,
-			boardPathIds: [snapshot.rootBoard.id],
-		}),
-	);
+	return JSON.stringify(snapshot.rootBoard);
 }

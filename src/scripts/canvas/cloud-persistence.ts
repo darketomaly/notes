@@ -1,6 +1,6 @@
 import {
 	parseCanvasDocumentValue,
-	serializeCanvasDocument,
+	normalizeCanvasDocument,
 	type CanvasDocument,
 } from "./document";
 import {
@@ -328,7 +328,7 @@ export function createCanvasCloudDocumentPersistenceAdapter({
 						workspaceId: requestContext.workspaceId,
 						ownerUserId: parseOwnerUserIdAsNumber(requestContext.ownerUserId),
 						scopeRootBoardId: requestContext.boardId ?? undefined,
-						document: JSON.parse(serializeCanvasDocument(document)) as unknown,
+						document: normalizeCanvasDocument(document),
 					});
 					return {
 						document, saveId, baseVersion, retryNotBefore: 0,

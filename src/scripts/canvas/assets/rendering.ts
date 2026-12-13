@@ -23,6 +23,7 @@ export function createCanvasAssetRendering({
 	let generation = 0;
 	let activeReads = 0;
 	const entries = new Map<string, Entry>();
+	const bindings = new WeakMap<HTMLElement, { entry: Entry; binding: Binding }>();
 	const clearUrl = (entry: Entry) => {
 		if (entry.url) URL.revokeObjectURL(entry.url);
 		entry.url = null;
@@ -35,8 +36,9 @@ export function createCanvasAssetRendering({
 			const button = binding.feedback.querySelector("button");
 			if (button) button.hidden = entry.state !== "failed";
 			if (binding.image) {
-				if (entry.url) binding.image.src = entry.url;
-				else binding.image.removeAttribute("src");
+				if (entry.url) {
+					if (binding.image.getAttribute("src") !== entry.url) binding.image.src = entry.url;
+				} else binding.image.removeAttribute("src");
 			} else if (entry.url) {
 				binding.element.style.setProperty("--group-item-bg-image", `url("${entry.url}")`);
 			} else {
@@ -122,6 +124,13 @@ export function createCanvasAssetRendering({
 			pump();
 		},
 		bind: (id: string, element: HTMLElement) => {
+			const previous = bindings.get(element);
+			if (previous && previous.entry === entries.get(id)) {
+				previous.entry.bindings.add(previous.binding);
+				update(previous.entry);
+				return;
+			}
+			element.querySelector(".asset-read-feedback")?.remove();
 			if (!scope) {
 				const feedback = document.createElement("span");
 				feedback.className = "asset-read-feedback";
@@ -148,7 +157,9 @@ export function createCanvasAssetRendering({
 			}
 			feedback.appendChild(retry);
 			element.appendChild(feedback);
-			entry.bindings.add({ element, feedback, image: element.querySelector("img") });
+			const binding = { element, feedback, image: element.querySelector("img") };
+			entry.bindings.add(binding);
+			bindings.set(element, { entry, binding });
 			update(entry);
 			pump();
 		},

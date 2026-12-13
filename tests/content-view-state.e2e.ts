@@ -277,7 +277,8 @@ for (const broadcast of ["none", "unavailable"] as const) {
 		await page.locator(rootNote).dblclick();
 		await page.locator(`${rootNote} .note-editor`).fill("Remote content with sender-local view.");
 		await page.locator(`${rootNote} .note-editor`).blur();
-		await expect.poll(async () => (await readBaselineProbe(receiver)).itemRenders.length).toBeGreaterThan(renderCount);
+		await expect(page.locator(".canvas-save-status-label")).toHaveText("Saved");
+		expect((await readBaselineProbe(receiver)).itemRenders).toHaveLength(renderCount);
 
 		await expect(receiver.locator("#board-breadcrumbs")).toHaveText("Home/Board 1");
 		expect(new URL(receiver.url()).searchParams.get("board")).toBe("baseline-board-1");
@@ -323,7 +324,7 @@ test("navigation while content is pending saves that content once without dirtyi
 	} finally { gate.release(); }
 });
 
-test("deferred peer content preserves an active editor until blur and then retains its board", async ({ page, context }) => {
+test("unrelated peer content preserves an active editor and its board without recreating items", async ({ page, context }) => {
 	const environment = await mockBaselineEnvironment(context, createBaselineDocument("workspace"));
 	await installBaselineProbe(context);
 	await page.goto(NOTES_ORIGIN);
@@ -342,7 +343,7 @@ test("deferred peer content preserves an active editor until blur and then retai
 	await expect(receiver.locator(`${childNote} .note-editor`)).toHaveText(BASELINE_NOTE_TEXT);
 	expect((await readBaselineProbe(receiver)).itemRenders).toHaveLength(renderCount);
 	await receiver.locator(`${childNote} .note-editor`).blur();
-	await expect.poll(async () => (await readBaselineProbe(receiver)).itemRenders.length).toBeGreaterThan(renderCount);
+	expect((await readBaselineProbe(receiver)).itemRenders).toHaveLength(renderCount);
 	await expect(receiver.locator("#board-breadcrumbs")).toHaveText("Home/Board 1");
 	expect(new URL(receiver.url()).searchParams.get("board")).toBe("baseline-board-1");
 	await receiver.getByRole("button", { name: "Go to your Home", exact: true }).click();

@@ -78,7 +78,7 @@ export function createCanvasDocumentSnapshot({
 }: CreateCanvasDocumentSnapshotOptions): CanvasDocument {
 	return normalizeCanvasDocument({
 		version: CANVAS_DOCUMENT_VERSION,
-		rootBoard: cloneBoardTree(rootBoard),
+		rootBoard,
 		boardPathIds: Array.from(boardPathIds),
 		selectedItemIds: selectedItemIds ? Array.from(selectedItemIds) : [],
 		camera,
@@ -266,7 +266,7 @@ function normalizeSelectedItemIds({
 }
 
 function normalizeBoardTree(rootBoard: Board): Board {
-	return normalizeBoardRecursive(cloneBoardTree(rootBoard), new Set<string>());
+	return normalizeBoardRecursive(rootBoard, new Set<string>());
 }
 
 function normalizeBoardRecursive(board: Board, activeBoardIds: Set<string>): Board {

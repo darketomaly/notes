@@ -1,5 +1,5 @@
 import { NOTE_WIDTH, type NoteItem } from "../model";
-import { attachNoteVerticalScrollbar } from "./note-scrollbar";
+import { attachNoteVerticalScrollbar, type NoteVerticalScrollbarControls } from "./note-scrollbar";
 import { attachInlineInputListener } from "./inline-input";
 
 export interface NoteItemRenderDeps {
@@ -17,6 +17,13 @@ export interface NoteItemRenderDeps {
 	hideTextToolbar: () => void;
 	notifyDocumentInput: () => void;
 	flushDocumentInput: () => void;
+}
+
+const noteScrollbars = new WeakMap<HTMLElement, NoteVerticalScrollbarControls>();
+
+export function disposeNoteItemElement(element: HTMLElement): void {
+	noteScrollbars.get(element)?.dispose();
+	noteScrollbars.delete(element);
 }
 
 export function createNoteItemElement(
@@ -42,6 +49,7 @@ export function createNoteItemElement(
 	editor.contentEditable = "false";
 	editor.innerHTML = item.htmlContent;
 	const noteScrollbarControls = attachNoteVerticalScrollbar(note, editor);
+	noteScrollbars.set(note, noteScrollbarControls);
 	let lastInputTypingBold = item.typingBold;
 	const inputControls = attachInlineInputListener(editor, {
 		canEdit: () => deps.canEditCurrentBoard() && note.classList.contains("is-editing"),
@@ -71,6 +79,7 @@ export function createNoteItemElement(
 		event.preventDefault();
 		event.stopPropagation();
 		note.classList.add("is-editing");
+		lastInputTypingBold = item.typingBold;
 		editor.contentEditable = "true";
 		editor.focus();
 		deps.showTextToolbarFor(editor, item);

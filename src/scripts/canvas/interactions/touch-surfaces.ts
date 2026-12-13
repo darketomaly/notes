@@ -24,7 +24,6 @@ export function getCanvasTouchSurface(
 	const element = item ?? connection ?? canvas;
 	if (!identities.has(element)) identities.set(element, nextIdentity++);
 	const resize = Boolean(target.closest(".item-resize-handle"));
-	const nativeBody = Boolean(target.closest(".note-editor"));
 	const header = item?.querySelector(".organizer-header")?.getBoundingClientRect();
 	const region = header && client.y <= header.bottom ? "header" : "body";
 	return {
@@ -33,8 +32,8 @@ export function getCanvasTouchSurface(
 		itemId: item?.dataset.itemId ?? null,
 		region,
 		kind: resize ? "resize" : item ? "item" : connection ? "connection" : "background",
-		cameraEligible: !nativeBody,
-		draggable: Boolean(item && canEdit && !nativeBody),
+		cameraEligible: true,
+		draggable: Boolean(item && canEdit),
 		doubleTap: !resize && !connection,
 	};
 }

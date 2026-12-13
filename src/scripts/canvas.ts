@@ -3869,6 +3869,7 @@ export function initCanvas(): void {
 
 	window.addEventListener("resize", () => {
 		scrollbarsControls.scheduleRefresh();
+		zoomIndicatorControls.refresh();
 	});
 
 	dom.canvas.addEventListener(

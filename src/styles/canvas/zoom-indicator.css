@@ -17,12 +17,21 @@
 	text-align: center;
 	cursor: pointer;
 	user-select: none;
+	touch-action: manipulation;
 }
 
 .zoom-indicator:hover,
 .zoom-indicator:focus-visible {
 	border-color: #3c3f45;
 	background: rgba(14, 16, 21, 0.74);
+}
+
+@media (any-pointer: coarse) {
+	.zoom-indicator,
+	#zoom-menu button {
+		min-width: 44px;
+		min-height: 44px;
+	}
 }
 
 .zoom-indicator:focus-visible {

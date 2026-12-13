@@ -96,10 +96,12 @@
 }
 
 .subtle-resize-handle {
-	right: 2px;
-	bottom: 2px;
-	width: 12px;
-	height: 12px;
+	--subtle-resize-size: 12px;
+	--subtle-resize-inset: 2px;
+	right: var(--subtle-resize-inset);
+	bottom: var(--subtle-resize-inset);
+	width: var(--subtle-resize-size);
+	height: var(--subtle-resize-size);
 	border-top-left-radius: 0;
 	background: transparent;
 	box-shadow: none;

@@ -60,13 +60,13 @@
 
 .note.is-height-locked .note-editor {
 	height: 100%;
-	overflow: auto;
+	overflow: hidden;
 	scrollbar-width: none;
 	-ms-overflow-style: none;
 }
 
-.note.is-height-locked .note-editor[contenteditable="false"] {
-	cursor: default;
+.note.is-height-locked.is-editing .note-editor {
+	overflow: auto;
 }
 
 .note.is-height-locked .note-editor::-webkit-scrollbar {

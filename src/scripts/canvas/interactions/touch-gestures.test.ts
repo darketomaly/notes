@@ -99,6 +99,31 @@ describe("touch recognition and camera ownership", () => {
 		expect(callbacks.release).toHaveBeenCalledOnce();
 	});
 
+	it("owns native defaults throughout an item drag but leaves native contacts alone", () => {
+		const { gestures } = setup();
+		const point = { x: 100, y: 100 };
+		gestures.pointerDown(1, point, item);
+		expect(gestures.ownsTouchDefaults()).toBe(true);
+		gestures.pointerMove(1, { x: 120, y: 110 });
+		expect(gestures.ownsTouchDefaults()).toBe(true);
+		gestures.pointerUp(1, { x: 120, y: 110 });
+		expect(gestures.ownsTouchDefaults()).toBe(false);
+
+		gestures.pointerDown(2, point, { ...body, pinchEligible: true });
+		expect(gestures.ownsTouchDefaults()).toBe(false);
+		gestures.pointerDown(3, { x: 200, y: 100 }, background);
+		expect(gestures.ownsTouchDefaults()).toBe(true);
+		gestures.pointerUp(3, { x: 200, y: 100 });
+		expect(gestures.ownsTouchDefaults()).toBe(true);
+		gestures.reset();
+		expect(gestures.ownsTouchDefaults()).toBe(false);
+
+		gestures.pointerDown(4, point, null);
+		gestures.pointerDown(5, { x: 200, y: 100 }, background);
+		expect(gestures.ownsTouchDefaults()).toBe(false);
+		gestures.reset();
+	});
+
 	it("applies final pointer coordinates even when move events were coalesced", () => {
 		const { gestures, camera, callbacks } = setup();
 		gestures.pointerDown(1, { x: 100, y: 100 }, background);
@@ -201,7 +226,29 @@ describe("touch recognition and camera ownership", () => {
 		expect(callbacks.onTap).not.toHaveBeenCalled();
 	});
 
-	it("does not steal native controls or overflowing text for a camera gesture", () => {
+	it("keeps one-finger text scrolling native but captures an opted-in pinch and its remaining finger", () => {
+		const { gestures, camera, callbacks } = setup();
+		const scrollBody = { ...body, pinchEligible: true };
+		const initial = camera.getState();
+		expect(gestures.pointerDown(1, { x: 100, y: 100 }, scrollBody)).toBe(false);
+		expect(gestures.pointerMove(1, { x: 100, y: 106 })).toBe(false);
+		expect(camera.getState()).toEqual(initial);
+		expect(callbacks.capture).not.toHaveBeenCalled();
+		expect(gestures.pointerDown(2, { x: 200, y: 106 }, scrollBody)).toBe(true);
+		expect(callbacks.capture).toHaveBeenCalledTimes(2);
+		expect(gestures.pointerMove(2, { x: 250, y: 106 })).toBe(true);
+		expect(camera.getState().zoom).toBe(1.5);
+		expect(gestures.pointerUp(1, { x: 100, y: 106 })).toBe(true);
+		const held = camera.getState();
+		expect(gestures.pointerMove(2, { x: 260, y: 116 })).toBe(true);
+		expect(camera.getState()).toEqual({ ...held, x: held.x + 10, y: held.y + 10 });
+		expect(gestures.pointerUp(2, { x: 260, y: 116 })).toBe(true);
+		expect(callbacks.release).toHaveBeenCalledTimes(2);
+		expect(callbacks.onTap).not.toHaveBeenCalled();
+		expect(callbacks.onLongPress).not.toHaveBeenCalled();
+	});
+
+	it("does not steal native controls or surfaces without pinch permission", () => {
 		const { gestures, camera, callbacks } = setup();
 		const initial = camera.getState();
 		gestures.pointerDown(1, { x: 100, y: 100 }, body);

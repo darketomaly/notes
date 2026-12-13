@@ -19,7 +19,11 @@ export function createCanvasTouchControls({
 	canvas, camera, getScope, canEdit, isChrome, onTap, onDoubleTap, onLongPress, cancelStructural,
 }: TouchControlsOptions) {
 	const events = new AbortController();
-	const compatibility: { id: number; point: Point; expires: number }[] = [];
+	const compatibility: { id: number; point: Point; expires: number; owned: boolean }[] = [];
+	const recordCompatibility = (id: number, point: Point, owned: boolean): void => {
+		compatibility.push({ id, point, owned, expires: performance.now() + 800 });
+		if (compatibility.length > 32) compatibility.shift();
+	};
 	const gestures = createTouchGestures({
 		camera, getScope,
 		isCurrent: (surface: CanvasTouchSurface) => surface.element.isConnected &&
@@ -29,11 +33,7 @@ export function createCanvasTouchControls({
 		release: (id, surface) => {
 			if (surface.element.hasPointerCapture(id)) surface.element.releasePointerCapture(id);
 		},
-		consume: (id, _surface, point) => {
-			compatibility.push({ id, point,
-				expires: performance.now() + 800 });
-			if (compatibility.length > 32) compatibility.shift();
-		},
+		consume: (id, _surface, point) => recordCompatibility(id, point, true),
 	});
 	const clientPoint = (event: PointerEvent): Point => camera.getViewportPoint(event.clientX, event.clientY);
 	const suppressCompatibility = (event: MouseEvent): void => {
@@ -44,7 +44,11 @@ export function createCanvasTouchControls({
 		const point = camera.getViewportPoint(event.clientX, event.clientY);
 		const now = performance.now();
 		const pointerId = event instanceof PointerEvent ? event.pointerId : null;
-		const match = compatibility.some(record => record.expires >= now &&
+		if (target instanceof Element && (native || isChrome(target)) &&
+			compatibility.some(record => !record.owned && record.expires >= now &&
+				(pointerId === null || pointerId === record.id) &&
+				Math.hypot(point.x - record.point.x, point.y - record.point.y) <= TOUCH_GESTURE_DEFAULTS.tapDistance)) return;
+		const match = compatibility.some(record => record.owned && record.expires >= now &&
 			(pointerId === record.id || (!native && target instanceof Node && canvas.contains(target) &&
 				Math.hypot(point.x - record.point.x, point.y - record.point.y) <= TOUCH_GESTURE_DEFAULTS.tapDistance)));
 		if (!match) return;
@@ -59,9 +63,22 @@ export function createCanvasTouchControls({
 		}
 		const surface = getCanvasTouchSurface(canvas, event.target,
 			{ x: event.clientX, y: event.clientY }, canEdit(), isChrome);
-		if (!surface) compatibility.length = 0;
-		if (gestures.pointerDown(event.pointerId, clientPoint(event), surface)) event.preventDefault();
+		if (surface?.cameraEligible && !gestures.hasContacts()) {
+			const active = document.activeElement;
+			if (active instanceof HTMLInputElement && canvas.contains(active) &&
+				active.closest(".group-item.is-editing, .organizer-item.is-editing") && getScope() !== null) {
+				active.blur();
+			}
+		}
+		const point = clientPoint(event);
+		if (!surface) recordCompatibility(event.pointerId, point, false);
+		if (gestures.pointerDown(event.pointerId, point, surface)) event.preventDefault();
 	}, { capture: true, signal: events.signal });
+	for (const name of ["touchstart", "touchmove"] as const) {
+		document.addEventListener(name, event => {
+			if (event.cancelable && gestures.ownsTouchDefaults()) event.preventDefault();
+		}, { capture: true, passive: false, signal: events.signal });
+	}
 	document.addEventListener("pointermove", event => {
 		if (event.pointerType === "touch" && gestures.pointerMove(event.pointerId, clientPoint(event))) event.preventDefault();
 	}, { capture: true, signal: events.signal });

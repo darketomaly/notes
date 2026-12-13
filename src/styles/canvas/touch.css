@@ -7,6 +7,10 @@
 	-webkit-touch-callout: none;
 }
 
+.canvas {
+	--canvas-touch-resize-target-size: 44px;
+}
+
 .canvas-items-layer {
 	pointer-events: none;
 }
@@ -42,4 +46,35 @@
 
 .item.is-editing > .item-touch-chrome {
 	pointer-events: none;
+}
+
+.note-editor[contenteditable="false"] {
+	touch-action: none;
+}
+
+@media (any-pointer: coarse) {
+	.note.is-selected:not(.is-editing),
+	.image-item.is-selected {
+		overflow: visible;
+	}
+
+	.image-item.is-selected > img {
+		border-radius: calc(var(--item-radius) - 1px);
+	}
+
+	/* Grow only the invisible hit area outward; keep the existing corner icon in place. */
+	.item > .subtle-resize-handle {
+		--touch-resize-size: max(var(--subtle-resize-size), calc(var(--canvas-touch-resize-target-size) / var(--canvas-grid-scale, 1)));
+		width: var(--touch-resize-size);
+		height: var(--touch-resize-size);
+		right: calc(var(--subtle-resize-size) + var(--subtle-resize-inset) - var(--touch-resize-size));
+		bottom: calc(var(--subtle-resize-size) + var(--subtle-resize-inset) - var(--touch-resize-size));
+	}
+
+	.item > .subtle-resize-handle::before,
+	.item > .subtle-resize-handle::after {
+		inset: 0 auto auto 0;
+		width: var(--subtle-resize-size);
+		height: var(--subtle-resize-size);
+	}
 }

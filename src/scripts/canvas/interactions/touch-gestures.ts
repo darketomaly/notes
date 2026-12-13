@@ -12,6 +12,7 @@ export interface TouchSurface {
 	key: string;
 	kind: "background" | "connection" | "item" | "resize";
 	cameraEligible: boolean;
+	pinchEligible?: boolean;
 	draggable: boolean;
 	doubleTap: boolean;
 }
@@ -131,7 +132,7 @@ export function createTouchGestures<Surface extends TouchSurface>({
 			} else mode = "blocked";
 		}
 		if (mode === "pan") camera.panBy(point.x - previous.x, point.y - previous.y, false);
-		return contact.surface.cameraEligible;
+		return mode === "pan" || contact.surface.cameraEligible;
 	};
 
 	return {
@@ -140,6 +141,10 @@ export function createTouchGestures<Surface extends TouchSurface>({
 		longPress,
 		ownsContextMenu: () => mode !== "blocked" && [...contacts.values()].some(contact => contact.surface),
 		isCameraActive: () => mode === "pan" || mode === "pinch",
+		ownsTouchDefaults: () => mode === "pan" || mode === "pinch" ||
+			(mode !== "blocked" && contacts.size === 1 &&
+				Boolean(contacts.values().next().value?.surface?.cameraEligible)),
+		hasContacts: () => contacts.size > 0,
 		getStructuralSurface: (id: number): Surface | null =>
 			mode === "structural" && contacts.size === 1 ? contacts.get(id)?.surface ?? null : null,
 		pointerDown: (id: number, point: Point, surface: Surface | null): boolean => {
@@ -160,9 +165,13 @@ export function createTouchGestures<Surface extends TouchSurface>({
 				clearTimer();
 				lastTap = null;
 				cancelStructural();
-				if ([...contacts.values()].every(contact => contact.surface?.cameraEligible)) {
+				if ([...contacts.values()].every(contact =>
+					contact.surface?.cameraEligible || contact.surface?.pinchEligible)) {
 					camera.stopAllPan();
 					mode = "pinch";
+					for (const [id, contact] of contacts) {
+						if (contact.surface && !contact.surface.cameraEligible) capture(id, contact.surface);
+					}
 					rebasePinch();
 				} else mode = "blocked";
 			} else {
@@ -170,14 +179,18 @@ export function createTouchGestures<Surface extends TouchSurface>({
 				if (usable.cameraEligible) camera.stopAllPan();
 				if (usable.kind !== "resize") timer = setTimeout(longPress, config.longPressMs);
 			}
-			return usable.cameraEligible;
+			return mode === "pinch" || usable.cameraEligible;
 		},
 		pointerMove,
 		pointerUp: (id: number, point: Point, cancelled = false): boolean => {
 			if (!syncScope()) return false;
 			const contact = contacts.get(id);
 			if (!contact) return false;
-			if (cancelled) { reset(); return Boolean(contact.surface?.cameraEligible); }
+			if (cancelled) {
+				const owned = mode === "pan" || mode === "pinch" || Boolean(contact.surface?.cameraEligible);
+				reset();
+				return owned;
+			}
 			pointerMove(id, point);
 			clearTimer();
 			contact.point = point;
@@ -190,7 +203,7 @@ export function createTouchGestures<Surface extends TouchSurface>({
 			if (contacts.size) {
 				if (gesture === "pinch" && contacts.size >= 2) rebasePinch();
 				else if (gesture === "pinch") { mode = "pan"; pinch = null; }
-				return Boolean(contact.surface?.cameraEligible);
+				return gesture === "pinch" || gesture === "pan" || Boolean(contact.surface?.cameraEligible);
 			}
 			const tapScope = scope;
 			scope = null;
@@ -210,7 +223,7 @@ export function createTouchGestures<Surface extends TouchSurface>({
 					onTap(contact.surface, point);
 				}
 			}
-			return Boolean(contact.surface?.cameraEligible);
+			return gesture === "pinch" || gesture === "pan" || Boolean(contact.surface?.cameraEligible);
 		},
 	};
 }

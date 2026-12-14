@@ -115,6 +115,8 @@ import { createCanvasTabSyncStatusController } from "./canvas/tab-sync-status";
 import { createCanvasSaveStatusController } from "./canvas/save-status";
 import { createCanvasRecoveryDocument, downloadCanvasRecoveryDocument } from "./canvas/recovery";
 import { createTextToolbarController } from "./canvas/text-toolbar";
+import { createEditingControls } from "./canvas/editing-controls";
+import { createNoteEditHistoryController } from "./canvas/note-edit-history";
 import { createShareInviteControls } from "./canvas/share-invite-controls";
 import { createShareLinkControls } from "./canvas/share-link-controls";
 import { createCanvasStatusPillController } from "./canvas/status-pill";
@@ -216,6 +218,7 @@ interface DomRefs {
 	connectionPreview: SVGLineElement;
 	textToolbar: HTMLElement;
 	boldAction: HTMLButtonElement;
+	editingDoneAction: HTMLButtonElement;
 }
 
 const GROUP_FEED_ANIMATION_MS = 230;
@@ -285,6 +288,7 @@ export function initCanvas(): void {
 	const connectionPreview = document.getElementById("connection-preview");
 	const textToolbar = document.getElementById("text-toolbar");
 	const boldAction = document.getElementById("bold-action");
+	const editingDoneAction = document.getElementById("editing-done-action");
 
 	if (
 		!(canvas instanceof HTMLElement) ||
@@ -345,7 +349,8 @@ export function initCanvas(): void {
 		!(connectionsPermanent instanceof SVGGElement) ||
 		!(connectionPreview instanceof SVGLineElement) ||
 		!(textToolbar instanceof HTMLElement) ||
-		!(boldAction instanceof HTMLButtonElement)
+		!(boldAction instanceof HTMLButtonElement) ||
+		!(editingDoneAction instanceof HTMLButtonElement)
 	) {
 		return;
 	}
@@ -414,6 +419,7 @@ export function initCanvas(): void {
 		connectionPreview,
 		textToolbar,
 		boldAction,
+		editingDoneAction,
 	};
 
 	const noteElements = new Map<string, HTMLElement>();
@@ -478,6 +484,8 @@ export function initCanvas(): void {
 	let scrollbarsControlsRef: CanvasScrollbarsControls | null = null;
 	let zoomIndicatorControlsRef: ReturnType<typeof createZoomIndicatorControls> | null = null;
 	let touchControls: ReturnType<typeof createCanvasTouchControls> | null = null;
+	let editingControls: ReturnType<typeof createEditingControls> | null = null;
+	let noteEditHistory: ReturnType<typeof createNoteEditHistoryController> | null = null;
 	const textToolbarController = createTextToolbarController({
 		canvas: dom.canvas,
 		textToolbar: dom.textToolbar,
@@ -487,12 +495,16 @@ export function initCanvas(): void {
 		canvas: dom.canvas,
 		itemsLayer: dom.itemsLayer,
 		connectionsCameraLayer: dom.connectionsCameraLayer,
-		onChange: (camera) => cameraSession.rememberCamera(camera),
+		onChange: (camera) => {
+			editingControls?.suspendReveal();
+			cameraSession.rememberCamera(camera);
+		},
 		onTransform: () => {
 			textToolbarController.repositionActive();
 			scrollbarsControlsRef?.scheduleRefresh();
 			zoomIndicatorControlsRef?.refresh();
 			refreshOrganizerInsertGuide();
+			editingControls?.refreshViewport();
 		},
 	});
 	let isApplyingRemoteDocument = false;
@@ -584,13 +596,25 @@ export function initCanvas(): void {
 	});
 	const canvasState = createCanvasStateController({
 		selectedItemIds,
+		onWillNavigate: () => {
+			if (noteEditHistory?.hasActive()) {
+				if (editingControls?.isComposing()) noteEditHistory.checkpoint();
+				else textToolbarController.blurActiveEditor();
+			}
+		},
+		onDidApplyHistory: () => {
+			clearConnectionPreview();
+			renderBoard();
+		},
 		getCameraState: () => cameraControls.getState(),
 		setCameraState: (camera) => {
+			editingControls?.reset();
 			touchControls?.reset();
 			const remembered = cameraSession.getCamera();
 			cameraControls.setState(remembered ? { ...camera, ...remembered } : camera);
 		},
 		onDidNavigate: () => {
+			editingControls?.reset();
 			touchControls?.reset();
 			assetUploadControls?.sync();
 			assetRendering?.reset();
@@ -1045,6 +1069,10 @@ export function initCanvas(): void {
 	});
 
 	function beginHistoryTransaction(): number {
+		if (noteEditHistory?.hasActive()) {
+			if (editingControls?.isComposing()) noteEditHistory.checkpoint();
+			else textToolbarController.blurActiveEditor();
+		}
 		const token = canvasState.beginHistoryTransaction();
 		activeHistoryTransactions.add(token);
 		chromeControls?.refresh();
@@ -1069,28 +1097,18 @@ export function initCanvas(): void {
 		if (!canEditCurrentBoard()) {
 			return false;
 		}
+		if (noteEditHistory?.hasActive()) textToolbarController.blurActiveEditor();
 		itemRendering.captureLivePresentation();
-		const undone = canvasState.undoHistory();
-		if (!undone) {
-			return false;
-		}
-		clearConnectionPreview();
-		renderBoard();
-		return true;
+		return canvasState.undoHistory();
 	}
 
 	function redoHistory(): boolean {
 		if (!canEditCurrentBoard()) {
 			return false;
 		}
+		if (noteEditHistory?.hasActive()) textToolbarController.blurActiveEditor();
 		itemRendering.captureLivePresentation();
-		const redone = canvasState.redoHistory();
-		if (!redone) {
-			return false;
-		}
-		clearConnectionPreview();
-		renderBoard();
-		return true;
+		return canvasState.redoHistory();
 	}
 
 	function reportCanvasSaveError(error: unknown): void {
@@ -1925,13 +1943,29 @@ export function initCanvas(): void {
 		contextMenuController.close();
 	}
 
-	const chromeLayout = createCanvasChromeLayout(dom.canvas, textToolbarController.repositionActive);
+	const chromeLayout = createCanvasChromeLayout(dom.canvas, () => {
+		textToolbarController.repositionActive();
+		editingControls?.refreshViewport();
+	});
+	noteEditHistory = createNoteEditHistoryController({
+		state: canvasState, getScope: () => canEditCurrentBoard() ? getTabSyncScopeKey() : null,
+		onChange: () => chromeControls?.refresh(),
+	});
+	editingControls = createEditingControls({
+		canvas: dom.canvas, toolbar: dom.textToolbar, boldAction: dom.boldAction,
+		doneAction: dom.editingDoneAction, camera: cameraControls,
+		getScope: () => canEditCurrentBoard()
+			? JSON.stringify([getTabSyncScopeKey(), canvasState.getBoardStack()[0].id, currentBoard().id])
+			: null,
+		onCompositionChange: () => chromeControls?.refresh(),
+	});
 	chromeControls = createCanvasChromeControls({
 		canvas: dom.canvas,
 		getState: () => ({
 			readable: canReadBoardById(currentBoard().id) && !isHydratingPersistenceDocument && !isNavigatingToOwnHome && !returnToOwnHomeAfterHydration,
-			editable: canEditCurrentBoard() && activeHistoryTransactions.size === 0,
-			canUndo: canvasState.canUndoHistory(), canRedo: canvasState.canRedoHistory(),
+			editable: canEditCurrentBoard() && activeHistoryTransactions.size === 0 && !editingControls?.isComposing(),
+			canUndo: canvasState.canUndoHistory() || Boolean(noteEditHistory?.hasChanges()),
+			canRedo: canvasState.canRedoHistory() && !noteEditHistory?.hasChanges(),
 			hasSelection: selectedItemIds.size > 0,
 		}),
 		finishEditing: () => {
@@ -3455,6 +3489,9 @@ export function initCanvas(): void {
 		hideTextToolbar,
 		notifyDocumentInput,
 		flushDocumentInput,
+		beginDocumentEdit: item => noteEditHistory?.begin(item),
+		updateDocumentEdit: item => noteEditHistory?.update(item),
+		finishDocumentEdit: item => noteEditHistory?.finish(item),
 	};
 
 	const groupItemRenderDeps: GroupItemRenderDeps = {
@@ -3592,7 +3629,9 @@ export function initCanvas(): void {
 	}
 
 	function renderBoard(): void {
+		noteEditHistory?.sync();
 		touchControls?.syncScope();
+		editingControls?.sync();
 		const canReadCurrentBoard = ensureCurrentBoardReadable();
 		assetUploadControls?.sync();
 		assetRendering?.beginRender(canReadCurrentBoard ? getReadableAssetScope() : null);
@@ -3661,6 +3700,7 @@ export function initCanvas(): void {
 		}
 		applyCameraTransform();
 		assetRendering?.endRender();
+		editingControls?.sync();
 	}
 
 	function createNoteAt(positionX: number, positionY: number): void {
@@ -3720,6 +3760,7 @@ export function initCanvas(): void {
 			? JSON.stringify([getTabSyncScopeKey(), canvasState.getBoardStack()[0].id, currentBoard().id, canEditCurrentBoard()])
 			: null,
 		canEdit: canEditCurrentBoard,
+		onBeforeCanvasGesture: () => editingControls?.suspendReveal(),
 		isChrome: isCanvasChromeElement,
 		onTap: surface => handleCanvasItemClick(surface.element),
 		onDoubleTap: (surface, point) => {
@@ -3878,6 +3919,7 @@ export function initCanvas(): void {
 
 		event.preventDefault();
 		stopWheelPanAnimation();
+		editingControls?.suspendReveal();
 		cameraControls.beginMiddlePan(event.pointerId, event.clientX, event.clientY);
 		closeContextMenu();
 		hideSnapGuides();
@@ -3950,6 +3992,7 @@ export function initCanvas(): void {
 			}
 
 			const wheelDeltas = getWheelPixelDeltas(event);
+			editingControls?.suspendReveal();
 			const { y: deltaY } = wheelDeltas;
 			if (event.ctrlKey || event.metaKey) {
 				if (deltaY === 0) {
@@ -4360,7 +4403,7 @@ export function initCanvas(): void {
 	});
 
 	dom.boldAction.addEventListener("click", (event) => {
-		if (!canEditCurrentBoard()) {
+		if (!canEditCurrentBoard() || editingControls?.isComposing()) {
 			return;
 		}
 		textToolbarController.handleBoldClick(event);
@@ -4505,6 +4548,8 @@ export function initCanvas(): void {
 		assetUploadControls?.dispose();
 		chromeControls?.dispose();
 		chromeLayout.dispose();
+		editingControls?.dispose();
+		noteEditHistory?.reset();
 		shareCollaboratorsController.dispose();
 		assetRendering?.reset();
 		shareCollaboratorsDataController.reset();

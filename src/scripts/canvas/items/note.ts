@@ -17,6 +17,9 @@ export interface NoteItemRenderDeps {
 	hideTextToolbar: () => void;
 	notifyDocumentInput: () => void;
 	flushDocumentInput: () => void;
+	beginDocumentEdit: (item: NoteItem) => void;
+	updateDocumentEdit: (item: NoteItem) => void;
+	finishDocumentEdit: (item: NoteItem) => void;
 }
 
 const noteScrollbars = new WeakMap<HTMLElement, NoteVerticalScrollbarControls>();
@@ -65,7 +68,10 @@ export function createNoteItemElement(
 			item.htmlContent = editor.innerHTML;
 			lastInputTypingBold = item.typingBold;
 			deps.reflowContainingOrganizer(item);
-			if (changed) deps.notifyDocumentInput();
+			if (changed) {
+				deps.updateDocumentEdit(item);
+				deps.notifyDocumentInput();
+			}
 			deps.renderConnections();
 			deps.refreshConnectionPreview();
 			deps.positionTextToolbar(editor);
@@ -86,6 +92,7 @@ export function createNoteItemElement(
 		lastInputTypingBold = item.typingBold;
 		editor.contentEditable = "true";
 		editor.focus();
+		deps.beginDocumentEdit(item);
 		deps.showTextToolbarFor(editor, item);
 		deps.placeCaretNearPoint(editor, clientX, clientY);
 		deps.syncEditorTypingBold(item.typingBold);
@@ -106,9 +113,11 @@ export function createNoteItemElement(
 			(item.htmlContent !== editor.innerHTML || lastInputTypingBold !== item.typingBold)) {
 			item.htmlContent = editor.innerHTML;
 			lastInputTypingBold = item.typingBold;
+			deps.updateDocumentEdit(item);
 			deps.notifyDocumentInput();
 		}
 		deps.reflowContainingOrganizer(item);
+		deps.finishDocumentEdit(item);
 		deps.clearBrowserSelection();
 		deps.hideTextToolbar();
 		deps.renderConnections();
@@ -166,6 +175,7 @@ export function createNoteItemElement(
 			note.classList.add("is-editing");
 			editor.contentEditable = "true";
 			editor.focus();
+			deps.beginDocumentEdit(item);
 			deps.showTextToolbarFor(editor, item);
 			deps.syncEditorTypingBold(item.typingBold);
 			noteScrollbarControls.refresh();

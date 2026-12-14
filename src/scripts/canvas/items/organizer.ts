@@ -24,6 +24,7 @@ export function createOrganizerItemElement(
 
 	const titleInput = document.createElement("input");
 	titleInput.type = "text";
+	titleInput.enterKeyHint = "done";
 	titleInput.value = item.title;
 	titleInput.disabled = true;
 	titleInput.setAttribute("aria-label", `Organizer title ${item.title}`);

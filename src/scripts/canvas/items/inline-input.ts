@@ -3,23 +3,29 @@ interface InlineInputOptions {
 	onInput: () => void;
 }
 
+const composingEditors = new WeakSet<HTMLElement>();
+
+export function isInlineInputComposing(editor: HTMLElement | null): boolean {
+	return editor !== null && composingEditors.has(editor);
+}
+
 export function attachInlineInputListener(
 	editor: HTMLElement,
 	{ canEdit, onInput }: InlineInputOptions,
 ): { isComposing: () => boolean } {
-	let composing = false;
-	editor.addEventListener("compositionstart", () => { composing = true; });
+	const isComposing = (): boolean => composingEditors.has(editor);
+	editor.addEventListener("compositionstart", () => { composingEditors.add(editor); });
 	editor.addEventListener("input", (event) => {
-		if (composing || (event instanceof InputEvent && event.isComposing) || !canEdit()) return;
+		if (isComposing() || (event instanceof InputEvent && event.isComposing) || !canEdit()) return;
 		onInput();
 	});
 	editor.addEventListener("compositionend", () => {
-		composing = false;
+		composingEditors.delete(editor);
 		if (canEdit()) onInput();
 	});
 	editor.addEventListener("keydown", (event) => {
-		if (composing || event.isComposing) event.stopPropagation();
+		if (isComposing() || event.isComposing) event.stopPropagation();
 	});
-	editor.addEventListener("blur", () => { composing = false; });
-	return { isComposing: () => composing };
+	editor.addEventListener("blur", () => { composingEditors.delete(editor); });
+	return { isComposing };
 }

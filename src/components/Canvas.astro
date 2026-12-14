@@ -221,10 +221,11 @@ import "../styles/canvas.css";
 	<div class="context-menu" id="zoom-menu" hidden>
 		<button type="button" id="zoom-reset-action">Reset to 100%</button>
 	</div>
-	<div class="text-toolbar" id="text-toolbar" hidden>
+	<div class="text-toolbar" id="text-toolbar" role="toolbar" aria-label="Text editing controls" hidden>
 		<button type="button" id="bold-action" aria-label="Bold text" title="Bold">
 			<strong>B</strong>
 		</button>
+		<button type="button" id="editing-done-action" aria-label="Done editing" hidden>Done</button>
 	</div>
 	<div class="context-menu" id="context-menu" hidden>
 		<button type="button" id="create-note-action">Create note</button>

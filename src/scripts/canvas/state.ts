@@ -13,6 +13,7 @@ import {
 	resolveBoardPathById,
 	resolveBoardPathByIds,
 	type CanvasHistorySnapshot,
+	type CanvasNoteHistoryContent,
 } from "./history";
 import { createBoard, type Board } from "./model";
 import { reconcileBoardContent } from "./content-reconcile";
@@ -43,6 +44,8 @@ interface CreateCanvasStateControllerOptions {
 	setCameraState?: (camera: CanvasDocumentCamera) => void;
 	onDidChange?: (change: CanvasStateChange) => void;
 	onDidNavigate?: () => void;
+	onWillNavigate?: () => void;
+	onDidApplyHistory?: () => void;
 }
 
 interface CanvasDocumentApplyOptions {
@@ -61,6 +64,7 @@ export interface CanvasStateController {
 	beginHistoryTransaction: () => number;
 	commitHistoryTransaction: (token: number | null) => boolean;
 	cancelHistoryTransaction: (token: number | null) => void;
+	recordNoteEditHistory: (boardId: string, noteId: string, before: CanvasNoteHistoryContent) => boolean;
 	undoHistory: () => boolean;
 	redoHistory: () => boolean;
 	clearHistory: () => void;
@@ -80,6 +84,8 @@ export function createCanvasStateController({
 	setCameraState,
 	onDidChange,
 	onDidNavigate,
+	onWillNavigate,
+	onDidApplyHistory,
 }: CreateCanvasStateControllerOptions): CanvasStateController {
 	const boardStack: Board[] = [initialRootBoard];
 	const boardCameras = new Map<string, CanvasDocumentCamera>();
@@ -180,6 +186,7 @@ export function createCanvasStateController({
 			if (index === boardStack.length - 1) {
 				return false;
 			}
+			onWillNavigate?.();
 			rememberCurrentBoardCamera();
 			boardStack.splice(index + 1);
 			restoreCurrentBoardCamera();
@@ -187,6 +194,7 @@ export function createCanvasStateController({
 			return true;
 		},
 		openChildBoard: (board) => {
+			onWillNavigate?.();
 			rememberCurrentBoardCamera();
 			boardStack.push(board);
 			restoreCurrentBoardCamera();
@@ -209,6 +217,7 @@ export function createCanvasStateController({
 			}
 			historyController.abortTransaction(token);
 		},
+		recordNoteEditHistory: historyController.recordNoteEdit,
 		undoHistory: () => {
 			const snapshot = historyController.undo();
 			if (!snapshot) {
@@ -217,6 +226,7 @@ export function createCanvasStateController({
 			rememberCurrentBoardCamera();
 			applyHistorySnapshot(snapshot);
 			restoreCurrentBoardCamera();
+			onDidApplyHistory?.();
 			emitChange("history-undo", { touchUpdatedAt: true });
 			return true;
 		},
@@ -228,6 +238,7 @@ export function createCanvasStateController({
 			rememberCurrentBoardCamera();
 			applyHistorySnapshot(snapshot);
 			restoreCurrentBoardCamera();
+			onDidApplyHistory?.();
 			emitChange("history-redo", { touchUpdatedAt: true });
 			return true;
 		},

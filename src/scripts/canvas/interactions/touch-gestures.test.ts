@@ -48,6 +48,28 @@ describe("touch recognition and camera ownership", () => {
 		vi.unstubAllGlobals();
 	});
 
+	it("reveals an editor without changing the canonical camera or publishing a camera change", () => {
+		const { camera, onChange } = setup(0.5);
+		camera.setViewportOffset({ x: -20, y: -140 });
+		expect(camera.getState()).toEqual({ x: 30, y: 40, zoom: 0.5 });
+		expect(camera.worldToViewportPoint({ x: 100, y: 200 })).toEqual({ x: 60, y: 0 });
+		expect(camera.viewportToWorldPoint({ x: 60, y: 0 })).toEqual({ x: 100, y: 200 });
+		expect(onChange).not.toHaveBeenCalled();
+		camera.setState({ x: 30, y: 40, zoom: 0.5 });
+		expect(camera.getViewportOffset()).toEqual({ x: 0, y: 0 });
+		expect(camera.worldToViewportPoint({ x: 100, y: 200 })).toEqual({ x: 80, y: 140 });
+	});
+
+	it("keeps anchored zoom correct while a display-only editor offset is present", () => {
+		const { camera } = setup();
+		camera.setViewportOffset({ x: 15, y: -100 });
+		const anchor = camera.viewportToWorldPoint({ x: 100, y: 120 });
+		camera.setZoomAtViewportPoint({ x: 100, y: 120 }, 2);
+		expect(camera.worldToViewportPoint(anchor)).toEqual({ x: 100, y: 120 });
+		camera.setViewportOffset({ x: 0, y: 0 });
+		expect(camera.worldToViewportPoint(anchor)).toEqual({ x: 85, y: 220 });
+	});
+
 	it.each([299, 300, 301])("recognizes double tap at the %i ms boundary", delay => {
 		const { tap, callbacks } = setup();
 		tap();

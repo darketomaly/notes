@@ -33,6 +33,7 @@ export function createGroupItemElement(
 
 	const input = document.createElement("input");
 	input.type = "text";
+	input.enterKeyHint = "done";
 	input.value = item.title;
 	input.disabled = true;
 	input.setAttribute("aria-label", `Group title ${item.title}`);

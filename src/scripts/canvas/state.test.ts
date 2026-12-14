@@ -7,6 +7,7 @@ import {
 } from "./document";
 import { createBoard, type Board } from "./model";
 import { createCanvasStateController } from "./state";
+import { createNoteEditHistoryController } from "./note-edit-history";
 
 function createCameraNavigationFixture() {
 	const root = createBoard("Home");
@@ -59,6 +60,130 @@ function createCameraNavigationFixture() {
 }
 
 describe("createCanvasStateController", () => {
+	it("checkpoints modeled input before an intervening structural action without closing editing", () => {
+		const root = createBoard("Home");
+		root.items.push({ id: "note", type: "note", x: 0, y: 0, htmlContent: "Original", typingBold: false });
+		const state = createCanvasStateController({ initialRootBoard: root, selectedItemIds: new Set() });
+		const edits = createNoteEditHistoryController({ state, getScope: () => "own", onChange: vi.fn() });
+		const note = root.items[0];
+		if (note.type !== "note") throw new Error("Missing note.");
+		edits.begin(note);
+		note.htmlContent = "Committed before operation";
+		edits.update(note);
+		edits.checkpoint();
+		expect(edits.hasActive()).toBe(true);
+		expect(edits.hasChanges()).toBe(false);
+		const token = state.beginHistoryTransaction();
+		root.items.push({ id: "created", type: "note", x: 100, y: 0, htmlContent: "", typingBold: false });
+		state.commitHistoryTransaction(token);
+		note.htmlContent = "Committed after operation";
+		edits.update(note);
+		edits.finish(note);
+		state.undoHistory();
+		expect(root.items).toMatchObject([{ htmlContent: "Committed before operation" }, { id: "created" }]);
+		state.undoHistory();
+		expect(root.items).toMatchObject([{ htmlContent: "Committed before operation" }]);
+		state.undoHistory();
+		expect(root.items).toMatchObject([{ htmlContent: "Original" }]);
+		state.redoHistory();
+		state.redoHistory();
+		state.redoHistory();
+		expect(root.items).toMatchObject([{ htmlContent: "Committed after operation" }, { id: "created" }]);
+	});
+
+	it("tracks focused editing without snapshots or mutation, and cancels outgoing scope/removal history", () => {
+		const root = createBoard("Home");
+		root.items.push({ id: "note", type: "note", x: 0, y: 0, htmlContent: "Before", typingBold: false });
+		const onDidChange = vi.fn();
+		const state = createCanvasStateController({ initialRootBoard: root, selectedItemIds: new Set(), onDidChange });
+		const snapshot = vi.spyOn(state, "createDocumentSnapshot");
+		let scope: string | null = "own";
+		const edits = createNoteEditHistoryController({ state, getScope: () => scope, onChange: vi.fn() });
+		const note = root.items[0];
+		if (note.type !== "note") throw new Error("Missing note.");
+		edits.begin(note);
+		note.htmlContent = "Typed";
+		edits.update(note);
+		expect(edits.hasChanges()).toBe(true);
+		expect(state.canUndoHistory()).toBe(false);
+		expect(snapshot).not.toHaveBeenCalled();
+		expect(state.getRevision()).toBe(0);
+		expect(onDidChange).not.toHaveBeenCalled();
+		scope = null;
+		edits.sync();
+		edits.finish(note);
+		expect(edits.hasChanges()).toBe(false);
+		expect(state.canUndoHistory()).toBe(false);
+		scope = "own";
+		edits.begin(note);
+		note.htmlContent = "Removed edit";
+		edits.update(note);
+		root.items.length = 0;
+		edits.finish(note);
+		expect(state.canUndoHistory()).toBe(false);
+		expect(root.items).toHaveLength(0);
+	});
+
+	it("records one note edit without another mutation or save and preserves its full redo content", () => {
+		const root = createBoard("Home");
+		root.items.push({ id: "note", type: "note", x: 0, y: 0, htmlContent: "", typingBold: false });
+		const onDidChange = vi.fn();
+		const state = createCanvasStateController({ initialRootBoard: root, selectedItemIds: new Set(), onDidChange });
+		const note = root.items[0];
+		if (note.type !== "note") throw new Error("Missing note.");
+		note.htmlContent = "<b>Pasted</b><div>Second line</div>";
+		note.typingBold = true;
+		state.markDocumentMutation();
+		const revision = state.getRevision();
+		const metadata = state.getDocumentMetadata();
+		expect(state.recordNoteEditHistory(root.id, note.id, { htmlContent: "", typingBold: false })).toBe(true);
+		expect(state.getRevision()).toBe(revision);
+		expect(state.getDocumentMetadata()).toEqual(metadata);
+		expect(onDidChange).not.toHaveBeenCalled();
+		expect(state.undoHistory()).toBe(true);
+		expect(state.currentBoard().items[0]).toMatchObject({ htmlContent: "", typingBold: false });
+		expect(state.redoHistory()).toBe(true);
+		expect(state.currentBoard().items[0]).toMatchObject({ htmlContent: "<b>Pasted</b><div>Second line</div>", typingBold: true });
+	});
+
+	it("builds note-edit history from current content without reverting unrelated applied changes", () => {
+		const root = createBoard("Home");
+		root.items.push({ id: "note", type: "note", x: 0, y: 0, htmlContent: "Before", typingBold: false },
+			{ id: "peer", type: "note", x: 100, y: 0, htmlContent: "Peer before", typingBold: false });
+		const state = createCanvasStateController({ initialRootBoard: root, selectedItemIds: new Set() });
+		const incoming = state.createDocumentSnapshot();
+		const peer = incoming.rootBoard.items[1];
+		if (peer.type !== "note") throw new Error("Missing peer note.");
+		peer.htmlContent = "Applied peer edit";
+		state.applyDocumentSnapshot(incoming, { preserveView: true });
+		const note = state.currentBoard().items[0];
+		if (note.type !== "note") throw new Error("Missing edited note.");
+		note.htmlContent = "After";
+		state.recordNoteEditHistory(root.id, note.id, { htmlContent: "Before", typingBold: false });
+		state.undoHistory();
+		expect(state.currentBoard().items).toMatchObject([{ htmlContent: "Before" }, { htmlContent: "Applied peer edit" }]);
+		state.redoHistory();
+		expect(state.currentBoard().items).toMatchObject([{ htmlContent: "After" }, { htmlContent: "Applied peer edit" }]);
+	});
+
+	it("does not record unchanged or removed notes and invalidates redo only for a completed new edit", () => {
+		const root = createBoard("Home");
+		root.items.push({ id: "note", type: "note", x: 0, y: 0, htmlContent: "Before", typingBold: false });
+		const state = createCanvasStateController({ initialRootBoard: root, selectedItemIds: new Set() });
+		expect(state.recordNoteEditHistory(root.id, "note", { htmlContent: "Before", typingBold: false })).toBe(false);
+		const note = root.items[0];
+		if (note.type !== "note") throw new Error("Missing note.");
+		note.htmlContent = "After";
+		state.recordNoteEditHistory(root.id, note.id, { htmlContent: "Before", typingBold: false });
+		state.undoHistory();
+		expect(state.canRedoHistory()).toBe(true);
+		note.htmlContent = "New branch";
+		state.recordNoteEditHistory(root.id, note.id, { htmlContent: "Before", typingBold: false });
+		expect(state.canRedoHistory()).toBe(false);
+		root.items.length = 0;
+		expect(state.recordNoteEditHistory(root.id, note.id, { htmlContent: "New branch", typingBold: false })).toBe(false);
+	});
+
 	it("retains live item identities while keeping applied change snapshots independent", () => {
 		const root = createBoard("Home");
 		root.items.push({ id: "note", type: "note", x: 0, y: 0, htmlContent: "Before", typingBold: false });

@@ -36,6 +36,21 @@
 		box-shadow 140ms ease;
 }
 
+.text-toolbar button[hidden] { display: none; }
+.text-toolbar button:disabled { opacity: 0.45; cursor: default; }
+.text-toolbar.is-docked { position: static; flex-shrink: 0; animation: none; }
+.canvas-editing-short .canvas-action-toolbar, .canvas-editing-condensed .canvas-action-toolbar { display: none; }
+.canvas-editing-keyboard .share-toolbar, .canvas-editing-short .canvas-top-chrome { display: none; }
+.canvas-editing-docked .canvas-feedback-stack {
+	max-height: min(96px, max(54px, calc(var(--canvas-editing-visible-height, 100dvh) * 0.25)));
+}
+
+@media (any-pointer: coarse), (max-width: 760px), (max-height: 500px) {
+	.note-editor[contenteditable="true"], .group-item input:enabled, .organizer-header input:enabled {
+		font-size: max(1rem, 16px);
+	}
+}
+
 .text-toolbar button:hover {
 	background: #333;
 	box-shadow: inset 0 0 0 1px var(--glow-soft), 0 0 14px var(--glow-strong);

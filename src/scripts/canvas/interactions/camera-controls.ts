@@ -31,6 +31,8 @@ export interface CameraControls {
 	worldToViewportPoint: (point: Point) => Point;
 	getWorldPoint: (clientX: number, clientY: number) => Point;
 	getState: () => CameraState;
+	getViewportOffset: () => Point;
+	setViewportOffset: (offset: Point) => void;
 	setState: (state: CameraState) => void;
 	getWheelPixelDeltas: (event: WheelEvent) => Point;
 	setZoomAtViewportPoint: (viewportPoint: Point, zoom: number, worldAnchor?: Point) => boolean;
@@ -57,6 +59,7 @@ export function createCameraControls({
 	onChange,
 }: CreateCameraControlsOptions): CameraControls {
 	const camera = { x: 0, y: 0, zoom: 1 };
+	let viewportOffset: Point = { x: 0, y: 0 };
 	let middlePanPointerId: number | null = null;
 	let middlePanLastPoint: Point | null = null;
 	let wheelPanTarget: Point | null = null;
@@ -66,14 +69,16 @@ export function createCameraControls({
 	const applyTransform = (): void => {
 		if (transformFrame !== null) cancelAnimationFrame(transformFrame);
 		transformFrame = null;
-		const translateScale = `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})`;
+		const x = camera.x + viewportOffset.x;
+		const y = camera.y + viewportOffset.y;
+		const translateScale = `translate(${x}px, ${y}px) scale(${camera.zoom})`;
 		itemsLayer.style.transform = translateScale;
 		connectionsCameraLayer.setAttribute(
 			"transform",
-			`translate(${camera.x} ${camera.y}) scale(${camera.zoom})`,
+			`translate(${x} ${y}) scale(${camera.zoom})`,
 		);
-		canvas.style.setProperty("--canvas-grid-offset-x", `${camera.x}px`);
-		canvas.style.setProperty("--canvas-grid-offset-y", `${camera.y}px`);
+		canvas.style.setProperty("--canvas-grid-offset-x", `${x}px`);
+		canvas.style.setProperty("--canvas-grid-offset-y", `${y}px`);
 		canvas.style.setProperty("--canvas-grid-scale", `${camera.zoom}`);
 		onTransform?.();
 	};
@@ -82,13 +87,13 @@ export function createCameraControls({
 		getRelativePoint(canvas, clientX, clientY);
 
 	const viewportToWorldPoint = (point: Point): Point => ({
-		x: (point.x - camera.x) / camera.zoom,
-		y: (point.y - camera.y) / camera.zoom,
+		x: (point.x - camera.x - viewportOffset.x) / camera.zoom,
+		y: (point.y - camera.y - viewportOffset.y) / camera.zoom,
 	});
 
 	const worldToViewportPoint = (point: Point): Point => ({
-		x: point.x * camera.zoom + camera.x,
-		y: point.y * camera.zoom + camera.y,
+		x: point.x * camera.zoom + camera.x + viewportOffset.x,
+		y: point.y * camera.zoom + camera.y + viewportOffset.y,
 	});
 
 	const getWorldPoint = (clientX: number, clientY: number): Point =>
@@ -118,8 +123,8 @@ export function createCameraControls({
 		}
 
 		const anchor = worldAnchor ?? viewportToWorldPoint(viewportPoint);
-		const nextCameraX = viewportPoint.x - anchor.x * nextZoom;
-		const nextCameraY = viewportPoint.y - anchor.y * nextZoom;
+		const nextCameraX = viewportPoint.x - anchor.x * nextZoom - viewportOffset.x;
+		const nextCameraY = viewportPoint.y - anchor.y * nextZoom - viewportOffset.y;
 		if (nextZoom === camera.zoom && nextCameraX === camera.x && nextCameraY === camera.y) return false;
 		camera.zoom = nextZoom;
 		setCameraPosition(nextCameraX, nextCameraY, nextZoom === 1, true, worldAnchor !== undefined);
@@ -289,8 +294,16 @@ export function createCameraControls({
 		worldToViewportPoint,
 		getWorldPoint,
 		getState: () => ({ ...camera }),
+		getViewportOffset: () => ({ ...viewportOffset }),
+		setViewportOffset: (offset) => {
+			if (offset.x === viewportOffset.x && offset.y === viewportOffset.y) return;
+			// Keyboard reveal changes rendering/projection, never the saved camera or its change callback.
+			viewportOffset = { ...offset };
+			applyTransform();
+		},
 		setState: (state) => {
 			stopAllPan();
+			viewportOffset = { x: 0, y: 0 };
 			camera.zoom = normalizeZoom(clampZoom(state.zoom));
 			setCameraPosition(state.x, state.y, camera.zoom === 1, false);
 		},

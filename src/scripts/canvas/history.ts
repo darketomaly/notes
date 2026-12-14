@@ -1,5 +1,7 @@
 import { createCanvasDocumentSnapshot } from "./document";
-import { type Board, type CanvasItem } from "./model";
+import { type Board, type CanvasItem, type NoteItem } from "./model";
+
+export type CanvasNoteHistoryContent = Pick<NoteItem, "htmlContent" | "typingBold">;
 
 export interface CanvasHistoryLiveState {
 	rootBoard: Board;
@@ -27,6 +29,7 @@ export interface CanvasHistoryController {
 	beginTransaction: () => number;
 	commitTransaction: (token: number) => boolean;
 	abortTransaction: (token: number) => void;
+	recordNoteEdit: (boardId: string, noteId: string, before: CanvasNoteHistoryContent) => boolean;
 	undo: () => CanvasHistorySnapshot | null;
 	redo: () => CanvasHistorySnapshot | null;
 	canUndo: () => boolean;
@@ -80,6 +83,11 @@ export function createCanvasHistoryController({
 	const redoStack: CanvasHistoryEntry[] = [];
 	const pendingTransactions = new Map<number, CanvasHistorySnapshot>();
 	let nextToken = 1;
+	const pushEntry = (before: CanvasHistorySnapshot, after: CanvasHistorySnapshot): void => {
+		undoStack.push({ before, after });
+		trimToMaxEntries(undoStack, maxEntries);
+		redoStack.length = 0;
+	};
 
 	const beginTransaction = (): number => {
 		const token = nextToken;
@@ -100,9 +108,21 @@ export function createCanvasHistoryController({
 			return false;
 		}
 
-		undoStack.push({ before, after });
-		trimToMaxEntries(undoStack, maxEntries);
-		redoStack.length = 0;
+		pushEntry(before, after);
+		return true;
+	};
+
+	const recordNoteEdit = (boardId: string, noteId: string, content: CanvasNoteHistoryContent): boolean => {
+		const live = getLiveState();
+		const note = findNote(live.rootBoard, boardId, noteId);
+		if (!note || (note.htmlContent === content.htmlContent && note.typingBold === content.typingBold)) return false;
+		const after = snapshotFromLiveState(live);
+		const before = cloneSnapshot(after);
+		const previousNote = findNote(before.rootBoard, boardId, noteId);
+		if (!previousNote) throw new Error("The edited note is missing from its normalized history snapshot.");
+		previousNote.htmlContent = content.htmlContent;
+		previousNote.typingBold = content.typingBold;
+		pushEntry(before, after);
 		return true;
 	};
 
@@ -134,6 +154,7 @@ export function createCanvasHistoryController({
 		beginTransaction,
 		commitTransaction,
 		abortTransaction,
+		recordNoteEdit,
 		undo,
 		redo,
 		canUndo: () => undoStack.length > 0,
@@ -144,6 +165,12 @@ export function createCanvasHistoryController({
 			pendingTransactions.clear();
 		},
 	};
+}
+
+function findNote(rootBoard: Board, boardId: string, noteId: string): NoteItem | undefined {
+	const path = resolveBoardPathById(rootBoard, boardId);
+	const board = path && path[path.length - 1];
+	return board?.items.find((item): item is NoteItem => item.id === noteId && item.type === "note");
 }
 
 function trimToMaxEntries(entries: CanvasHistoryEntry[], maxEntries: number): void {

@@ -1,6 +1,8 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { mockBaselineEnvironment } from "./fixtures/baseline-environment";
 import { installBaselineProbe, readBaselineProbe } from "./fixtures/baseline-probe";
+import { createBaselineDocument } from "./fixtures/baseline-document";
+import { simulateKeyboard } from "./fixtures/keyboard-viewport";
 import { assertChromeLayout, assertInside, createResponsiveDocument, readCanvasView } from "./fixtures/responsive-chrome";
 import {
 	createOwnDocument, HOST_ORIGIN, mockNotesEnvironment, NOTES_ORIGIN, OWN_HOME_ID, SHARED_QUERY,
@@ -130,6 +132,62 @@ test("the real host does not replay a denied shared link after in-place Home", a
 
 test.describe("responsive actual host", () => {
 	test.use({ isMobile: true, hasTouch: true });
+	for (const route of ["note", "notes"]) {
+		test(`real ${route} ToolEmbed keeps inline editing above the simulated host keyboard without reload`, async ({ page, context }) => {
+			await page.setViewportSize({ width: 390, height: 844 });
+			const document = createBaselineDocument();
+			document.rootBoard.items[0] = {
+				id: "host-keyboard-note", type: "note", x: 50, y: 300, width: 220, height: 90,
+				htmlContent: "Host native editing.", typingBold: false,
+			};
+			const environment = await mockBaselineEnvironment(context, document);
+			await installBaselineProbe(context);
+			await installRealHost(context);
+			await page.clock.install();
+			await page.goto(`${HOST_ORIGIN}/tools/${route}`);
+			const app = await appFrame(page);
+			await expect(app.locator(".note")).toBeVisible();
+			await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1_000)));
+			const before = await app.evaluate(() => ({ origin: performance.timeOrigin, url: location.href }));
+			let reloads = 0;
+			page.on("request", request => {
+				if (request.url().startsWith(NOTES_ORIGIN) && request.resourceType() === "document") reloads++;
+			});
+			await app.locator(".note").tap();
+			await page.clock.runFor(100);
+			await app.locator(".note").tap();
+			await expect(app.locator(".note-editor")).toBeFocused();
+			await simulateKeyboard(page, 260);
+			await page.clock.runFor(100);
+			const frame = await page.locator("[data-tool-frame]").boundingBox();
+			if (!frame) throw new Error("Missing Notes iframe.");
+			expect(frame.y + frame.height).toBeLessThanOrEqual(261);
+			for (const action of ["#editing-done-action", "#bold-action"]) {
+				const box = await app.locator(action).boundingBox();
+				if (!box) throw new Error("Missing keyboard editing action.");
+				expect(box.y).toBeGreaterThanOrEqual(0);
+				expect(box.y + box.height).toBeLessThanOrEqual(261);
+				expect(box.width).toBeGreaterThanOrEqual(44);
+				expect(box.height).toBeGreaterThanOrEqual(44);
+			}
+			const note = await app.locator(".note-editor").boundingBox();
+			if (!note) throw new Error("Missing inline editor.");
+			expect(note.y).toBeGreaterThanOrEqual(frame.y);
+			expect(note.y + note.height).toBeLessThanOrEqual(260);
+			expect(environment.attempts).toHaveLength(0);
+			expect((await readBaselineProbe(app)).broadcasts).toBe(0);
+			await app.locator(".note-editor").fill("Saved through host Done.");
+			await app.locator("#editing-done-action").tap();
+			await expect.poll(() => environment.attempts.map(attempt => attempt.outcome)).toEqual(["committed"]);
+			await simulateKeyboard(page, 844);
+			await page.clock.runFor(1_000);
+			await expect(page.locator(".site-header")).toBeVisible();
+			expect(environment.attempts).toHaveLength(1);
+			expect(environment.getDocument().camera).toEqual({ x: 0, y: 0, zoom: 1 });
+			expect(await app.evaluate(() => ({ origin: performance.timeOrigin, url: location.href }))).toEqual(before);
+			expect(reloads).toBe(0);
+		});
+	}
 	for (const viewport of [
 		{ width: 320, height: 480 }, { width: 360, height: 640 }, { width: 390, height: 844 },
 		{ width: 768, height: 1024 }, { width: 1024, height: 768 },

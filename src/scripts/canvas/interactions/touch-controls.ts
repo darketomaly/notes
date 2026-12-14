@@ -13,10 +13,11 @@ interface TouchControlsOptions {
 	onDoubleTap: (surface: CanvasTouchSurface, point: Point) => void;
 	onLongPress: (surface: CanvasTouchSurface, point: Point) => void;
 	cancelStructural: () => void;
+	onBeforeCanvasGesture?: () => void;
 }
 
 export function createCanvasTouchControls({
-	canvas, camera, getScope, canEdit, isChrome, onTap, onDoubleTap, onLongPress, cancelStructural,
+	canvas, camera, getScope, canEdit, isChrome, onTap, onDoubleTap, onLongPress, cancelStructural, onBeforeCanvasGesture,
 }: TouchControlsOptions) {
 	const events = new AbortController();
 	const compatibility: { id: number; point: Point; expires: number; owned: boolean }[] = [];
@@ -64,6 +65,7 @@ export function createCanvasTouchControls({
 		const surface = getCanvasTouchSurface(canvas, event.target,
 			{ x: event.clientX, y: event.clientY }, canEdit(), isChrome);
 		if (surface?.cameraEligible && !gestures.hasContacts()) {
+			onBeforeCanvasGesture?.();
 			const active = document.activeElement;
 			if (active instanceof HTMLInputElement && canvas.contains(active) &&
 				active.closest(".group-item.is-editing, .organizer-item.is-editing") && getScope() !== null) {

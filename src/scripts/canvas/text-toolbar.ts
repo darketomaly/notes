@@ -48,6 +48,7 @@ export function createTextToolbarController({
 	};
 
 	const positionToolbar = (editor: HTMLElement): void => {
+		if (textToolbar.classList.contains("is-docked")) return;
 		const canvasRect = canvas.getBoundingClientRect();
 		const editorRect = editor.getBoundingClientRect();
 		const hidden = textToolbar.hidden;

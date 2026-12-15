@@ -1,0 +1,43 @@
+.item-command-panel {
+	position: absolute;
+	z-index: 24;
+	width: 310px;
+	padding: 12px;
+	border: 1px solid #494b52;
+	border-radius: 8px;
+	background: #232323;
+	color: #f3f6ff;
+	box-shadow: 0 12px 26px #0006;
+	box-sizing: border-box;
+	overflow: auto;
+	overscroll-behavior: contain;
+}
+.item-command-panel[hidden], .canvas-mode-status[hidden] { display: none; }
+.item-command-panel header, .canvas-mode-status { display: flex; align-items: center; gap: 8px; }
+.item-command-panel h2 { margin: 0; flex: 1; font-size: 1rem; }
+.item-command-panel button, .canvas-mode-status button {
+	min-height: 44px;
+	min-width: 44px;
+	border: 1px solid #494b52;
+	border-radius: 5px;
+	padding: 6px 8px;
+	background: #303238;
+	color: inherit;
+}
+.item-command-panel button { cursor: pointer; }
+.item-command-panel button:disabled { opacity: 0.45; cursor: default; }
+.item-command-panel [data-command-body] > button { display: block; width: 100%; margin-top: 6px; text-align: left; }
+.item-command-panel [data-command-error] { color: #ffb6b6; }
+.canvas-mode-status { max-width: 100%; box-sizing: border-box; padding: 4px 8px; border: 1px solid #494b52; border-radius: 6px; background: #232323; }
+.canvas-mode-status span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.canvas-feedback-stack:has(.canvas-mode-status:not([hidden])) { display: flex; flex-direction: column; gap: 4px; }
+.canvas-feedback-stack:has(.canvas-mode-status:not([hidden])) .canvas-save-status { margin-left: 0; }
+.canvas-action-toolbar button[aria-pressed="true"] { border-color: #8eb3ff; background: #344667; }
+.canvas.is-selecting .item:not(.is-editing), .canvas.is-selecting .note-editor:not([contenteditable="true"]) { cursor: crosshair; }
+@media (any-pointer: coarse), (max-width: 760px), (max-height: 500px) {
+	.canvas-action-toolbar { flex-wrap: wrap; }
+}
+@media (min-width: 761px) and (min-height: 501px) {
+	.canvas-feedback-stack:has(.canvas-mode-status:not([hidden])) { flex: 1 1 0; min-width: 0; align-items: center; }
+	.canvas-chrome-footer:has(.canvas-mode-status:not([hidden])) .canvas-bottom-toolbar { margin-left: 0; }
+}

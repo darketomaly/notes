@@ -25,6 +25,7 @@ function setup(zoom = 1) {
 	const callbacks = {
 		onTap: vi.fn(), onDoubleTap: vi.fn(), onLongPress: vi.fn(), cancelStructural: vi.fn(),
 		capture: vi.fn(), release: vi.fn(), consume: vi.fn(),
+		onMarqueeStart: vi.fn(), onMarqueeMove: vi.fn(), onMarqueeEnd: vi.fn(),
 	};
 	const gestures = createTouchGestures({
 		camera, getScope: () => scope, isCurrent: () => current, ...callbacks, now: () => Date.now(),
@@ -46,6 +47,50 @@ describe("touch recognition and camera ownership", () => {
 	afterEach(() => {
 		vi.useRealTimers();
 		vi.unstubAllGlobals();
+	});
+
+	it("uses Select blank dragging for marquee without moving the camera or starting a structural drag", () => {
+		const { gestures, callbacks, camera } = setup();
+		const start = { x: 20, y: 30 };
+		const end = { x: 170, y: 180 };
+		gestures.pointerDown(1, start, { ...background, selection: true, doubleTap: false });
+		gestures.pointerMove(1, end);
+		expect(callbacks.onMarqueeStart).toHaveBeenCalledExactlyOnceWith(start);
+		expect(callbacks.onMarqueeMove).toHaveBeenCalledWith(end);
+		expect(gestures.getStructuralSurface(1)).toBeNull();
+		expect(camera.getState()).toEqual({ x: 30, y: 40, zoom: 1 });
+		gestures.pointerUp(1, end);
+		expect(callbacks.onMarqueeEnd).toHaveBeenCalledTimes(1);
+		expect(callbacks.onTap).not.toHaveBeenCalled();
+	});
+
+	it("upgrades an active marquee to camera only after cancellation, never commits it", () => {
+		const { gestures, callbacks } = setup();
+		const surface = { ...background, selection: true, doubleTap: false };
+		gestures.pointerDown(1, { x: 20, y: 30 }, surface);
+		gestures.pointerMove(1, { x: 120, y: 130 });
+		callbacks.cancelStructural.mockClear();
+		gestures.pointerDown(2, { x: 200, y: 130 }, surface);
+		expect(callbacks.cancelStructural).toHaveBeenCalledTimes(1);
+		expect(gestures.isCameraActive()).toBe(true);
+		gestures.pointerUp(2, { x: 200, y: 130 });
+		gestures.pointerUp(1, { x: 120, y: 130 });
+		expect(callbacks.onMarqueeEnd).not.toHaveBeenCalled();
+		expect(callbacks.onTap).not.toHaveBeenCalled();
+	});
+
+	it("Select taps remain toggles while item movement and double tap activation are disabled", () => {
+		const { gestures, callbacks, tap } = setup();
+		const selected = { ...item, selection: true, draggable: false, doubleTap: false };
+		tap(selected);
+		tap(selected);
+		expect(callbacks.onTap).toHaveBeenCalledTimes(2);
+		expect(callbacks.onDoubleTap).not.toHaveBeenCalled();
+		gestures.pointerDown(1, { x: 10, y: 10 }, selected);
+		gestures.pointerMove(1, { x: 100, y: 100 });
+		expect(gestures.getStructuralSurface(1)).toBeNull();
+		gestures.pointerUp(1, { x: 100, y: 100 });
+		expect(callbacks.onTap).toHaveBeenCalledTimes(2);
 	});
 
 	it("reveals an editor without changing the canonical camera or publishing a camera change", () => {

@@ -30,6 +30,7 @@ interface CanvasContextMenuDomRefs {
 }
 
 interface CanvasContextMenuDeps {
+	onOpen?: (state: ContextMenuState) => void;
 	getViewportPoint: (clientX: number, clientY: number) => Point;
 	viewportToWorldPoint: (point: Point) => Point;
 	canOpenCanvasMenu: (eventTarget: EventTarget | null) => boolean;
@@ -296,6 +297,7 @@ export function createCanvasContextMenu({
 			return;
 		}
 
+		if (contextMenuState) deps.onOpen?.(contextMenuState);
 		positionCanvasOverlay(dom.canvas, dom.contextMenu, viewportPoint);
 		dom.contextMenu.hidden = false;
 	};
@@ -328,6 +330,7 @@ export function createCanvasContextMenu({
 		openCanvasAt: (clientX, clientY) => {
 			const point = deps.getViewportPoint(clientX, clientY);
 			showCanvasMenu(deps.viewportToWorldPoint(point));
+			if (contextMenuState) deps.onOpen?.(contextMenuState);
 			positionCanvasOverlay(dom.canvas, dom.contextMenu, point);
 			dom.contextMenu.hidden = false;
 		},

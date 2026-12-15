@@ -30,6 +30,7 @@ export function createCanvasItemRendering({
 	return {
 		captureLivePresentation: (): void => {
 			for (const entry of rendered.values()) entry.presentation = itemPresentation(entry.item);
+			if (board) connections = JSON.stringify(board.connections);
 		},
 		remember: (item: CanvasItem): void => {
 			rendered.set(item.id, { item, presentation: itemPresentation(item) });

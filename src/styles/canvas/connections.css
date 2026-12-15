@@ -43,3 +43,10 @@
 .canvas.is-connection-hovering {
 	cursor: pointer;
 }
+
+@media (any-pointer: coarse) {
+	.connection-hit-area {
+		vector-effect: non-scaling-stroke;
+		stroke-width: 44px;
+	}
+}

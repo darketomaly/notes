@@ -188,8 +188,17 @@ import "../styles/canvas.css";
 			<button type="button" data-canvas-action="undo" aria-label="Undo" disabled>Undo</button>
 			<button type="button" data-canvas-action="redo" aria-label="Redo" disabled>Redo</button>
 			<button type="button" data-canvas-action="actions" aria-haspopup="menu" aria-controls="context-menu" disabled>Actions</button>
+			<button type="button" data-canvas-action="select" aria-pressed="false">Select</button>
 		</div>
 		<div class="canvas-feedback-stack">
+			<div class="canvas-mode-status" data-selection-status hidden>
+				<span data-selection-count role="status" aria-live="polite">0 selected</span>
+				<button type="button">Exit Select</button>
+			</div>
+			<div class="canvas-mode-status" data-connection-status hidden>
+				<span role="status">Tap a note or image to connect</span>
+				<button type="button" data-cancel-connection>Cancel</button>
+			</div>
 			<section class="canvas-asset-upload" id="canvas-asset-upload" role="status" aria-live="polite" hidden>
 				<span data-asset-upload-label></span>
 				<progress aria-label="Image upload progress"></progress>
@@ -243,7 +252,13 @@ import "../styles/canvas.css";
 		<button type="button" id="delete-note-action" hidden>Delete note</button>
 		<button type="button" id="duplicate-selection-action" hidden>Duplicate selection</button>
 		<button type="button" id="delete-selection-action" hidden>Delete selection</button>
+		<div data-item-commands></div>
 	</div>
+	<section class="item-command-panel" id="item-command-panel" role="dialog" aria-modal="false" aria-labelledby="item-command-title" hidden>
+		<header><h2 id="item-command-title"></h2><button type="button" data-command-close aria-label="Close item actions">Close</button></header>
+		<div data-command-body></div>
+		<p data-command-error role="alert" hidden></p>
+	</section>
 </main>
 
 <script type="module">

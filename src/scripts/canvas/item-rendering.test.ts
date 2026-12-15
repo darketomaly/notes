@@ -53,4 +53,21 @@ describe("affected item rendering", () => {
 		expect(rendering.sync(board).updated).toEqual(["note"]);
 		expect(update).toHaveBeenCalledExactlyOnceWith(note);
 	});
+
+	it("captures imperatively rendered edges before connection undo/redo", () => {
+		const { rendering, board, create, update, remove } = fixture();
+		board.connections.push({ id: "edge", fromItemId: "note", toItemId: "note" });
+		rendering.captureLivePresentation();
+		board.connections = [];
+		expect(rendering.sync(board).connectionsChanged).toBe(true);
+		board.connections.push({ id: "edge", fromItemId: "note", toItemId: "note" });
+		expect(rendering.sync(board).connectionsChanged).toBe(true);
+		board.connections = [];
+		rendering.captureLivePresentation();
+		board.connections.push({ id: "edge", fromItemId: "note", toItemId: "note" });
+		expect(rendering.sync(board).connectionsChanged).toBe(true);
+		expect(create).not.toHaveBeenCalled();
+		expect(update).not.toHaveBeenCalled();
+		expect(remove).not.toHaveBeenCalled();
+	});
 });

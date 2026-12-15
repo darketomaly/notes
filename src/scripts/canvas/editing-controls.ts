@@ -102,7 +102,9 @@ export function createEditingControls({
 		viewport.resume();
 	}, { signal: events.signal });
 	canvas.addEventListener("input", () => viewport.resume(), { signal: events.signal });
-	document.addEventListener("selectionchange", () => viewport.resume(), { signal: events.signal });
+	canvas.addEventListener("keyup", () => viewport.resume(), { signal: events.signal });
+	canvas.addEventListener("select", () => viewport.resume(), { capture: true, signal: events.signal });
+	document.addEventListener("selectionchange", () => viewport.resume(), { capture: true, signal: events.signal });
 	toolbar.addEventListener("pointerdown", event => {
 		if (event.target instanceof Element && event.target.closest("button")) event.preventDefault();
 	}, { signal: events.signal });

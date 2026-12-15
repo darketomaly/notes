@@ -169,9 +169,13 @@ test("Add, Undo, Redo and selected Actions reuse content/history boundaries with
 	await page.locator(".note-editor").blur();
 	await expect(page.locator(".canvas-save-status-label")).toHaveText("Saved");
 	await page.getByRole("button", { name: "Undo", exact: true }).tap();
+	await expect(page.locator(".note-editor")).toHaveText("");
+	await page.getByRole("button", { name: "Undo", exact: true }).tap();
 	await expect(page.locator(".note")).toHaveCount(0);
 	await page.getByRole("button", { name: "Redo", exact: true }).tap();
 	await expect(page.locator(".note")).toHaveCount(1);
+	await page.getByRole("button", { name: "Redo", exact: true }).tap();
+	await expect(page.locator(".note-editor")).toHaveText("Created from Add");
 	await page.locator(".note").tap();
 	await expect(page.locator(".note")).toHaveClass(/is-selected/);
 	await page.getByRole("button", { name: "Actions", exact: true }).tap();

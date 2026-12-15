@@ -58,10 +58,11 @@ import {
 } from "./canvas/items/organizer";
 import {
 	createImageItemElement,
-	refreshImageResizeHandleContrast,
 } from "./canvas/items/image";
 import { createCanvasContextMenu } from "./canvas/context-menu";
 import { createCanvasChromeControls } from "./canvas/chrome-controls";
+import { createItemCommandControls } from "./canvas/item-command-controls";
+import { resizeCanvasItem } from "./canvas/items/resize";
 import { createCanvasChromeLayout } from "./canvas/chrome-layout";
 import { createCanvasItemRendering } from "./canvas/item-rendering";
 import { createCanvasRemoteContentController } from "./canvas/remote-content";
@@ -72,10 +73,11 @@ import {
 	type CanvasScrollbarsControls,
 } from "./canvas/interactions/scrollbar-controls";
 import { createSelectionControls } from "./canvas/interactions/selection-controls";
+import { createCanvasSelectionMode } from "./canvas/interactions/selection-mode";
 import { createZoomIndicatorControls } from "./canvas/interactions/zoom-indicator-controls";
 import { createCanvasCameraSession } from "./canvas/interactions/camera-session";
 import { createCanvasTouchControls } from "./canvas/interactions/touch-controls";
-import { attachCanvasTouchChrome } from "./canvas/interactions/touch-surfaces";
+import { attachCanvasTouchChrome, type CanvasTouchSurface } from "./canvas/interactions/touch-surfaces";
 import { attachTouchStructuralActions, createTouchStructuralGestures } from "./canvas/interactions/touch-structural";
 import {
 	setupKeyboardShortcuts,
@@ -148,6 +150,7 @@ import {
 
 interface ConnectionDraft {
 	fixedItemId: string;
+	scope: string;
 }
 
 interface DragPointerLikeEvent {
@@ -463,7 +466,12 @@ export function initCanvas(): void {
 	let connectionDraft: ConnectionDraft | null = null;
 	let connectionPreviewMousePoint: Point | null = null;
 	let chromeControls: ReturnType<typeof createCanvasChromeControls> | null = null;
-	const selectionControls = createSelectionControls({ canvas: dom.canvas, onDidChange: () => chromeControls?.refresh() });
+	let selectionMode: ReturnType<typeof createCanvasSelectionMode> | null = null;
+	let itemCommandControls: ReturnType<typeof createItemCommandControls> | null = null;
+	const selectionControls = createSelectionControls({ canvas: dom.canvas, onDidChange: () => {
+		chromeControls?.refresh();
+		selectionMode?.refresh();
+	} });
 	const selectedItemIds = selectionControls.selectedItemIds;
 	let lastPointerClientPoint: Point | null = null;
 	let suppressNextCanvasClick = false;
@@ -614,6 +622,9 @@ export function initCanvas(): void {
 			cameraControls.setState(remembered ? { ...camera, ...remembered } : camera);
 		},
 		onDidNavigate: () => {
+			selectionMode?.exit();
+			itemCommandControls?.close();
+			clearConnectionPreview();
 			editingControls?.reset();
 			touchControls?.reset();
 			assetUploadControls?.sync();
@@ -1371,6 +1382,13 @@ export function initCanvas(): void {
 			canEditBoardById(currentBoard().id);
 	}
 
+	function getInteractionScope(): string | null {
+		return hasCompletedInitialPersistenceHydration && !isHydratingPersistenceDocument &&
+			!isNavigatingToOwnHome && !returnToOwnHomeAfterHydration && canReadBoardById(currentBoard().id)
+			? JSON.stringify([getTabSyncScopeKey(), canvasState.getBoardStack()[0].id, currentBoard().id, canEditCurrentBoard()])
+			: null;
+	}
+
 	function resolveCloudScopeRootBoardId(): string | null {
 		if (!hasExternalOwnerContext()) {
 			return null;
@@ -1857,6 +1875,8 @@ export function initCanvas(): void {
 	function isCanvasChromeElement(element: Element): boolean {
 		return Boolean(
 			element.closest("#context-menu") ||
+				element.closest("#item-command-panel") ||
+				element.closest(".canvas-mode-status") ||
 				element.closest(".canvas-action-toolbar") ||
 				element.closest("#share-roster-popover") ||
 				element.closest("#text-toolbar") ||
@@ -1924,6 +1944,7 @@ export function initCanvas(): void {
 			deleteSelectionAction: dom.deleteSelectionAction,
 		},
 		deps: {
+			onOpen: state => itemCommandControls?.refreshMenu(state),
 			getViewportPoint,
 			viewportToWorldPoint,
 			canOpenCanvasMenu,
@@ -1959,6 +1980,11 @@ export function initCanvas(): void {
 			: null,
 		onCompositionChange: () => chromeControls?.refresh(),
 	});
+	selectionMode = createCanvasSelectionMode({
+		canvas: dom.canvas, selection: selectionControls, itemElements,
+		getScope: getInteractionScope, viewportToWorldPoint,
+		onChange: () => chromeControls?.refresh(),
+	});
 	chromeControls = createCanvasChromeControls({
 		canvas: dom.canvas,
 		getState: () => ({
@@ -1967,6 +1993,8 @@ export function initCanvas(): void {
 			canUndo: canvasState.canUndoHistory() || Boolean(noteEditHistory?.hasChanges()),
 			canRedo: canvasState.canRedoHistory() && !noteEditHistory?.hasChanges(),
 			hasSelection: selectedItemIds.size > 0,
+			selecting: Boolean(selectionMode?.isActive()),
+			canSelect: activeHistoryTransactions.size === 0 && !editingControls?.isComposing(),
 		}),
 		finishEditing: () => {
 			textToolbarController.blurActiveEditor();
@@ -1976,8 +2004,11 @@ export function initCanvas(): void {
 			shareCollaboratorsController.closeRoster();
 			zoomIndicatorControls.closeMenu();
 			closeContextMenu();
+			itemCommandControls?.close();
 		},
 		add: () => {
+			selectionMode?.exit();
+			clearConnectionPreview();
 			const rect = dom.canvas.getBoundingClientRect();
 			contextMenuController.openCanvasAt(rect.left + rect.width / 2, rect.top + rect.height / 2);
 		},
@@ -1988,7 +2019,18 @@ export function initCanvas(): void {
 			contextMenuController.openAt(item, rect.left + rect.width / 2, rect.top + rect.height / 2);
 		},
 		undo: undoHistory, redo: redoHistory,
+		select: () => {
+			touchControls?.reset();
+			clearConnectionPreview();
+			selectionMode?.toggle();
+		},
 	});
+	for (const surface of dom.canvas.querySelectorAll<HTMLElement>(".canvas-mode-status")) {
+		for (const name of ["pointerdown", "mousedown", "click", "dblclick", "contextmenu", "wheel"]) {
+			surface.addEventListener(name, event => event.stopPropagation());
+		}
+	}
+	dom.canvas.querySelector("[data-cancel-connection]")?.addEventListener("click", clearConnectionPreview);
 
 	function refreshConnectionHoverCursor(clientX: number, clientY: number): void {
 		const hoveredConnectionId = findConnectionAtClientPoint(clientX, clientY);
@@ -2241,10 +2283,15 @@ export function initCanvas(): void {
 	}
 
 	function beginConnectionFromItem(itemId: string): void {
-		if (!canEditCurrentBoard()) {
+		const scope = getInteractionScope();
+		const item = currentBoard().items.find(candidate => candidate.id === itemId);
+		if (!scope || !canEditCurrentBoard() || !item || !canConnectItem(item)) {
 			return;
 		}
-		connectionDraft = { fixedItemId: itemId };
+		selectionMode?.exit();
+		connectionDraft = { fixedItemId: itemId, scope };
+		const status = dom.canvas.querySelector<HTMLElement>("[data-connection-status]");
+		if (status) status.hidden = false;
 		const sourceElement = itemElements.get(itemId);
 		connectionPreviewMousePoint = sourceElement ? getElementCenter(sourceElement) : null;
 		closeContextMenu();
@@ -2389,6 +2436,8 @@ export function initCanvas(): void {
 		connectionPreviewMousePoint = null;
 		dom.connectionPreview.style.display = "none";
 		dom.connectionPreview.setAttribute("visibility", "hidden");
+		const status = dom.canvas.querySelector<HTMLElement>("[data-connection-status]");
+		if (status) status.hidden = true;
 	}
 
 	function refreshSelectedItemUI(): void {
@@ -2645,6 +2694,48 @@ export function initCanvas(): void {
 		},
 		layoutOrganizerItems,
 	});
+	let clipboardSource: { scope: string; boardId: string } | null = null;
+	function syncItemClipboard(): boolean {
+		if (clipboardSource && (clipboardSource.scope !== JSON.stringify([getTabSyncScopeKey(), canvasState.getBoardStack()[0].id]) ||
+			!canReadBoardById(clipboardSource.boardId))) {
+			itemActions.clearClipboard();
+			clipboardSource = null;
+		}
+		return itemActions.hasCopiedItems();
+	}
+	function pasteCopiedItemsAt(point: Point): void {
+		if (!canEditCurrentBoard() || !syncItemClipboard()) return;
+		const token = beginHistoryTransaction();
+		if (!itemActions.pasteCopiedItemsAt(point.x, point.y)) { cancelHistoryTransaction(token); return; }
+		renderBoard();
+		commitHistoryTransaction(token);
+	}
+	itemCommandControls = createItemCommandControls({
+		canvas: dom.canvas, getBoard: currentBoard, getBoardStack: () => canvasState.getBoardStack(),
+		canReadBoard: canReadBoardById, canEditBoard: canEditBoardById,
+		layoutOrganizer: layoutOrganizerItems,
+		setSelection: ids => selectionControls.setSelectedItems(itemElements, ids),
+		getScope: () => canEditCurrentBoard() && !editingControls?.isComposing() ? getInteractionScope() : null,
+		getTargets: () => contextMenuController.getActionTargetIds(selectedItemIds), closeMenu: closeContextMenu,
+		copy: copyItemsByIds, canPaste: syncItemClipboard, paste: pasteCopiedItemsAt,
+		mutate: action => {
+			const token = beginHistoryTransaction();
+			action();
+			renderBoard();
+			commitHistoryTransaction(token);
+		},
+		edit: item => {
+			selectionMode?.exit();
+			if (item.type === "group") groupItemRenderDeps.openBoard(item);
+			else {
+				const element = itemElements.get(item.id);
+				if (element) {
+					const rect = element.getBoundingClientRect();
+					editNoteItemElement(element, rect.left + rect.width / 2, rect.top + rect.height / 2);
+				}
+			}
+		},
+	});
 
 	function removeNoteById(noteId: string): boolean {
 		if (!canEditCurrentBoard()) {
@@ -2745,11 +2836,14 @@ export function initCanvas(): void {
 	}
 
 	function copyItemsByIds(itemIds: Set<string>): boolean {
-		return itemActions.copyItemsByIds(itemIds);
+		if (!getInteractionScope()) return false;
+		const copied = itemActions.copyItemsByIds(itemIds);
+		if (copied) clipboardSource = { scope: JSON.stringify([getTabSyncScopeKey(), canvasState.getBoardStack()[0].id]), boardId: currentBoard().id };
+		return copied;
 	}
 
 	function pasteCopiedItemsNearPointer(): boolean {
-		if (!canEditCurrentBoard()) {
+		if (!canEditCurrentBoard() || !syncItemClipboard()) {
 			return false;
 		}
 		const worldPoint = getPreferredPasteWorldPoint();
@@ -2817,6 +2911,7 @@ export function initCanvas(): void {
 	}
 
 	function startGroupEditingById(groupId: string): void {
+		selectionMode?.exit();
 		if (!canEditCurrentBoard()) {
 			return;
 		}
@@ -2842,6 +2937,7 @@ export function initCanvas(): void {
 	}
 
 	function startOrganizerEditingById(organizerId: string): void {
+		selectionMode?.exit();
 		if (!canEditCurrentBoard()) {
 			return;
 		}
@@ -2888,8 +2984,9 @@ export function initCanvas(): void {
 				"input, textarea, [contenteditable='true'], .item-resize-handle",
 			listeners: {
 				start(event) {
-					dragAllowed = canEditCurrentBoard();
+					dragAllowed = canEditCurrentBoard() && !selectionMode?.isActive() && !connectionDraft;
 					if (!dragAllowed) {
+						event.interaction.stop();
 						return;
 					}
 					dragHistoryToken = beginHistoryTransaction();
@@ -3395,39 +3492,15 @@ export function initCanvas(): void {
 			edges: { right: ".item-resize-handle", bottom: ".item-resize-handle" },
 			listeners: {
 				start(event) {
+					if (!canEditCurrentBoard() || selectionMode?.isActive() || connectionDraft) { event.interaction.stop(); return; }
 					resizeHistoryToken = beginHistoryTransaction();
 					structuralGestures.begin(resizeHistoryToken, event.interaction);
 					closeContextMenu();
 				},
 				move(event) {
+					if (resizeHistoryToken === null) return;
 					const zoom = cameraControls.getState().zoom;
-					const width = Math.max(170, event.rect.width / zoom);
-					const height = Math.max(46, event.rect.height / zoom);
-					const editor = element.querySelector(".note-editor");
-					const noteStyles = window.getComputedStyle(element);
-					const verticalPadding =
-						parseFloat(noteStyles.paddingTop) + parseFloat(noteStyles.paddingBottom);
-					const contentHeight =
-						editor instanceof HTMLElement ? editor.scrollHeight : NOTE_HEIGHT;
-					const naturalHeight = Math.max(46, Math.ceil(contentHeight + verticalPadding));
-					item.width = width;
-					if (height < naturalHeight) {
-						item.height = height;
-						item.minHeight = 46;
-					} else {
-						item.height = null;
-						item.minHeight = height;
-					}
-					element.style.width = `${item.width}px`;
-					if (item.height === null) {
-						element.style.removeProperty("height");
-						element.style.minHeight = `${Math.max(46, item.minHeight ?? NOTE_HEIGHT)}px`;
-						element.classList.remove("is-height-locked");
-					} else {
-						element.style.height = `${item.height}px`;
-						element.style.minHeight = "46px";
-						element.classList.add("is-height-locked");
-					}
+					resizeCanvasItem(element, item, event.rect.width / zoom, event.rect.height / zoom);
 					reflowContainingOrganizer(item);
 					renderConnections();
 					refreshConnectionPreview();
@@ -3448,19 +3521,15 @@ export function initCanvas(): void {
 			edges: { right: ".item-resize-handle", bottom: ".item-resize-handle" },
 			listeners: {
 				start(event) {
+					if (!canEditCurrentBoard() || selectionMode?.isActive() || connectionDraft) { event.interaction.stop(); return; }
 					resizeHistoryToken = beginHistoryTransaction();
 					structuralGestures.begin(resizeHistoryToken, event.interaction);
 					closeContextMenu();
 				},
 				move(event) {
+					if (resizeHistoryToken === null) return;
 					const zoom = cameraControls.getState().zoom;
-					const width = Math.max(100, event.rect.width / zoom);
-					const height = Math.max(80, event.rect.height / zoom);
-					item.width = width;
-					item.height = height;
-					element.style.width = `${item.width}px`;
-					element.style.height = `${item.height}px`;
-					refreshImageResizeHandleContrast(element);
+					resizeCanvasItem(element, item, event.rect.width / zoom, event.rect.height / zoom);
 					reflowContainingOrganizer(item);
 					renderConnections();
 					refreshConnectionPreview();
@@ -3629,6 +3698,11 @@ export function initCanvas(): void {
 	}
 
 	function renderBoard(): void {
+		selectionMode?.sync();
+		itemCommandControls?.sync();
+		syncItemClipboard();
+		if (connectionDraft && (connectionDraft.scope !== getInteractionScope() ||
+			!currentBoard().items.some(item => item.id === connectionDraft?.fixedItemId && canConnectItem(item)))) clearConnectionPreview();
 		noteEditHistory?.sync();
 		touchControls?.syncScope();
 		editingControls?.sync();
@@ -3708,6 +3782,7 @@ export function initCanvas(): void {
 			return;
 		}
 		const historyToken = beginHistoryTransaction();
+		selectionMode?.exit();
 		const note = itemActions.createNoteAt(positionX, positionY);
 		renderItem(note, true);
 		commitHistoryTransaction(historyToken);
@@ -3718,6 +3793,7 @@ export function initCanvas(): void {
 			return;
 		}
 		const historyToken = beginHistoryTransaction();
+		selectionMode?.exit();
 		const group = itemActions.createGroupAt(positionX, positionY);
 		renderItem(group, true);
 		commitHistoryTransaction(historyToken);
@@ -3728,6 +3804,7 @@ export function initCanvas(): void {
 			return;
 		}
 		const historyToken = beginHistoryTransaction();
+		selectionMode?.exit();
 		const organizer = itemActions.createOrganizerAt(positionX, positionY);
 		renderItem(organizer, true);
 		commitHistoryTransaction(historyToken);
@@ -3752,18 +3829,33 @@ export function initCanvas(): void {
 		});
 	}
 
+	function openTouchContextMenu(surface: CanvasTouchSurface, point: Point): void {
+		if (!canEditCurrentBoard()) return;
+		zoomIndicatorControls.closeMenu();
+		shareInviteControls.close();
+		shareCollaboratorPopoverControls?.close();
+		const bounds = dom.canvas.getBoundingClientRect();
+		contextMenuController.openAt(surface.element, point.x + bounds.left, point.y + bounds.top);
+	}
+
 	touchControls = createCanvasTouchControls({
 		canvas: dom.canvas,
 		camera: cameraControls,
-		getScope: () => hasCompletedInitialPersistenceHydration && !isHydratingPersistenceDocument &&
-			!isNavigatingToOwnHome && !returnToOwnHomeAfterHydration && canReadBoardById(currentBoard().id)
-			? JSON.stringify([getTabSyncScopeKey(), canvasState.getBoardStack()[0].id, currentBoard().id, canEditCurrentBoard()])
-			: null,
+		getScope: getInteractionScope,
+		isSelecting: () => Boolean(selectionMode?.isActive()),
+		isConnecting: () => Boolean(connectionDraft),
+		onMarqueeStart: point => selectionMode?.startMarquee(point),
+		onMarqueeMove: point => selectionMode?.updateMarquee(point),
+		onMarqueeEnd: () => selectionMode?.finishMarquee(),
 		canEdit: canEditCurrentBoard,
 		onBeforeCanvasGesture: () => editingControls?.suspendReveal(),
 		isChrome: isCanvasChromeElement,
-		onTap: surface => handleCanvasItemClick(surface.element),
+		onTap: (surface, point) => {
+			if (surface.kind === "connection" && !connectionDraft) openTouchContextMenu(surface, point);
+			else handleCanvasItemClick(surface.element);
+		},
 		onDoubleTap: (surface, point) => {
+			if (selectionMode?.isActive() || connectionDraft) return;
 			closeContextMenu();
 			if (surface.kind === "background") {
 				const world = viewportToWorldPoint(point);
@@ -3780,19 +3872,19 @@ export function initCanvas(): void {
 				editNoteItemElement(surface.element, point.x + bounds.left, point.y + bounds.top);
 			}
 		},
-		onLongPress: (surface, point) => {
-			if (!canEditCurrentBoard()) return;
-			zoomIndicatorControls.closeMenu();
-			shareInviteControls.close();
-			shareCollaboratorPopoverControls?.close();
-			const bounds = dom.canvas.getBoundingClientRect();
-			contextMenuController.openAt(surface.element, point.x + bounds.left, point.y + bounds.top);
-		},
+		onLongPress: openTouchContextMenu,
 		cancelStructural: () => {
 			structuralGestures.cancel();
+			selectionMode?.finishMarquee(true);
 			stopMarqueeSelection();
 		},
 	});
+	dom.canvas.addEventListener("dblclick", event => {
+		if ((selectionMode?.isActive() || connectionDraft) && !isCanvasChromeTarget(event.target) && !isActiveEditableTarget(event.target)) {
+			event.preventDefault();
+			event.stopImmediatePropagation();
+		}
+	}, true);
 
 	dom.canvas.addEventListener("dblclick", (event) => {
 		const target = event.target instanceof HTMLElement ? event.target : null;
@@ -4032,6 +4124,9 @@ export function initCanvas(): void {
 			suppressNextCanvasClick = false;
 			return;
 		}
+		if (isCanvasChromeTarget(eventTarget)) return;
+		if (isActiveEditableTarget(eventTarget)) return;
+		if (selectionMode?.isActive()) { selectionMode.tap(eventTarget); return; }
 
 		if (!connectionDraft) {
 			const target = eventTarget instanceof HTMLElement ? eventTarget : null;
@@ -4169,6 +4264,7 @@ export function initCanvas(): void {
 	});
 
 	document.addEventListener("pointermove", (event) => {
+		if (event.pointerType === "touch") return;
 		if (!selectionControls.hasActiveMarqueeSelection()) {
 			return;
 		}
@@ -4180,7 +4276,8 @@ export function initCanvas(): void {
 		);
 	});
 
-	document.addEventListener("pointerup", () => {
+	document.addEventListener("pointerup", event => {
+		if (event.pointerType === "touch") return;
 		const hadMarqueeSelection = selectionControls.stopMarqueeSelection();
 		if (hadMarqueeSelection) {
 			suppressNextCanvasClick = true;
@@ -4424,6 +4521,7 @@ export function initCanvas(): void {
 
 		if (
 			connectionDraft &&
+			!(event.pointerType === "touch" && target instanceof Element && dom.canvas.contains(target) && !isCanvasChromeTarget(target)) &&
 			!(
 				target instanceof HTMLElement &&
 				(target.closest(".note") || target.closest(".image-item"))
@@ -4463,6 +4561,8 @@ export function initCanvas(): void {
 		blurActiveEditor: () => textToolbarController.blurActiveEditor(),
 		isActiveEditableTarget,
 		clearTransientUI: () => {
+			selectionMode?.exit();
+			itemCommandControls?.close();
 			closeContextMenu();
 			zoomIndicatorControls.closeMenu();
 			shareInviteControls.close();
@@ -4547,6 +4647,8 @@ export function initCanvas(): void {
 		saveStatusController.dispose();
 		assetUploadControls?.dispose();
 		chromeControls?.dispose();
+		selectionMode?.dispose();
+		itemCommandControls?.dispose();
 		chromeLayout.dispose();
 		editingControls?.dispose();
 		noteEditHistory?.reset();

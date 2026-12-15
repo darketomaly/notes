@@ -15,6 +15,7 @@ export interface TouchSurface {
 	pinchEligible?: boolean;
 	draggable: boolean;
 	doubleTap: boolean;
+	selection?: boolean;
 }
 
 interface TouchGestureOptions<Surface extends TouchSurface> {
@@ -29,6 +30,9 @@ interface TouchGestureOptions<Surface extends TouchSurface> {
 	capture: (id: number, surface: Surface) => void;
 	release: (id: number, surface: Surface) => void;
 	consume: (id: number, surface: Surface, point: Point) => void;
+	onMarqueeStart?: (point: Point) => void;
+	onMarqueeMove?: (point: Point) => void;
+	onMarqueeEnd?: () => void;
 	now?: () => number;
 	thresholds?: Partial<typeof TOUCH_GESTURE_DEFAULTS>;
 }
@@ -45,12 +49,12 @@ const midpoint = (a: Point, b: Point): Point => ({ x: (a.x + b.x) / 2, y: (a.y +
 
 export function createTouchGestures<Surface extends TouchSurface>({
 	camera, getScope, isCurrent, onTap, onDoubleTap, onLongPress, cancelStructural,
-	capture, release, consume, now = () => performance.now(), thresholds,
+	capture, release, consume, onMarqueeStart, onMarqueeMove, onMarqueeEnd, now = () => performance.now(), thresholds,
 }: TouchGestureOptions<Surface>) {
 	const config = { ...TOUCH_GESTURE_DEFAULTS, ...thresholds };
 	const contacts = new Map<number, Contact<Surface>>();
 	let scope: string | null = null;
-	let mode: "pending" | "pan" | "pinch" | "structural" | "long-press" | "blocked" = "pending";
+	let mode: "pending" | "pan" | "pinch" | "structural" | "marquee" | "selection" | "long-press" | "blocked" = "pending";
 	let timer: ReturnType<typeof setTimeout> | null = null;
 	let lastTap: { key: string; scope: string; point: Point; at: number } | null = null;
 	let pinch: { distance: number; zoom: number; anchor: Point } | null = null;
@@ -123,7 +127,12 @@ export function createTouchGestures<Surface extends TouchSurface>({
 			if (distance(contact.start, point) <= config.movementSlop) return contact.surface.cameraEligible;
 			clearTimer();
 			lastTap = null;
-			if (contact.surface.draggable) mode = "structural";
+			if (contact.surface.selection) {
+				if (contact.surface.kind === "background" || contact.surface.kind === "connection") {
+					mode = "marquee";
+					onMarqueeStart?.(contact.start);
+				} else mode = "selection";
+			} else if (contact.surface.draggable) mode = "structural";
 			else if (contact.surface.kind === "background" || contact.surface.kind === "connection") {
 				mode = "pan";
 				camera.stopAllPan();
@@ -132,6 +141,7 @@ export function createTouchGestures<Surface extends TouchSurface>({
 			} else mode = "blocked";
 		}
 		if (mode === "pan") camera.panBy(point.x - previous.x, point.y - previous.y, false);
+		if (mode === "marquee") onMarqueeMove?.(point);
 		return mode === "pan" || contact.surface.cameraEligible;
 	};
 
@@ -195,6 +205,7 @@ export function createTouchGestures<Surface extends TouchSurface>({
 			clearTimer();
 			contact.point = point;
 			const gesture = mode;
+			if (gesture === "marquee") onMarqueeEnd?.();
 			contacts.delete(id);
 			if (contact.surface) {
 				consume(id, contact.surface, point);

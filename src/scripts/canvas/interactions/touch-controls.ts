@@ -14,10 +14,16 @@ interface TouchControlsOptions {
 	onLongPress: (surface: CanvasTouchSurface, point: Point) => void;
 	cancelStructural: () => void;
 	onBeforeCanvasGesture?: () => void;
+	isSelecting?: () => boolean;
+	isConnecting?: () => boolean;
+	onMarqueeStart?: (point: Point) => void;
+	onMarqueeMove?: (point: Point) => void;
+	onMarqueeEnd?: () => void;
 }
 
 export function createCanvasTouchControls({
 	canvas, camera, getScope, canEdit, isChrome, onTap, onDoubleTap, onLongPress, cancelStructural, onBeforeCanvasGesture,
+	isSelecting, isConnecting, onMarqueeStart, onMarqueeMove, onMarqueeEnd,
 }: TouchControlsOptions) {
 	const events = new AbortController();
 	const compatibility: { id: number; point: Point; expires: number; owned: boolean }[] = [];
@@ -30,6 +36,7 @@ export function createCanvasTouchControls({
 		isCurrent: (surface: CanvasTouchSurface) => surface.element.isConnected &&
 			!surface.element.closest(".item.is-editing"),
 		onTap, onDoubleTap, onLongPress, cancelStructural,
+		onMarqueeStart, onMarqueeMove, onMarqueeEnd,
 		capture: (id, surface) => { surface.element.setPointerCapture(id); },
 		release: (id, surface) => {
 			if (surface.element.hasPointerCapture(id)) surface.element.releasePointerCapture(id);
@@ -62,8 +69,10 @@ export function createCanvasTouchControls({
 			compatibility.length = 0;
 			return;
 		}
-		const surface = getCanvasTouchSurface(canvas, event.target,
+		let surface = getCanvasTouchSurface(canvas, event.target,
 			{ x: event.clientX, y: event.clientY }, canEdit(), isChrome);
+		if (surface && isSelecting?.()) surface = { ...surface, selection: true, draggable: false, doubleTap: false };
+		else if (surface && isConnecting?.()) surface = { ...surface, draggable: false, doubleTap: false };
 		if (surface?.cameraEligible && !gestures.hasContacts()) {
 			onBeforeCanvasGesture?.();
 			const active = document.activeElement;

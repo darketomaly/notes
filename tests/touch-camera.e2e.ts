@@ -1,4 +1,5 @@
-import { expect, test, type BrowserContext, type CDPSession, type Frame, type Page } from "@playwright/test";
+import { expect, test, type Frame, type Page } from "@playwright/test";
+import { contact, touchSession } from "./fixtures/touch-input";
 import { mockBaselineEnvironment } from "./fixtures/baseline-environment";
 import { installBaselineProbe, readBaselineProbe } from "./fixtures/baseline-probe";
 import {
@@ -34,31 +35,6 @@ async function bounds(app: Page | Frame) {
 	const box = await app.locator("#canvas").boundingBox();
 	if (!box) throw new Error("Missing canvas bounds.");
 	return box;
-}
-
-const touchTargets = new WeakMap<CDPSession, Page | Frame>();
-
-async function touchSession(context: BrowserContext, page: Page, app: Page | Frame = page) {
-	const cdp = await context.newCDPSession(page);
-	touchTargets.set(cdp, app);
-	return cdp;
-}
-
-async function contact(cdp: CDPSession, type: "touchStart" | "touchMove" | "touchEnd" | "touchCancel",
-	points: { x: number; y: number; id: number; radiusX?: number; radiusY?: number }[] = []) {
-	const app = touchTargets.get(cdp);
-	if (!app) throw new Error("Missing native touch target.");
-	// CDP acknowledges queued input before Chromium delivers its native DOM event.
-	await app.evaluate(type => {
-		Reflect.set(window, "__notesTouchDelivery", new Promise<void>(resolve => {
-			document.addEventListener(type.toLowerCase(), () => resolve(), { once: true, passive: true });
-		}));
-	}, type);
-	await cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points });
-	await app.evaluate(async () => {
-		await Reflect.get(window, "__notesTouchDelivery");
-		Reflect.deleteProperty(window, "__notesTouchDelivery");
-	});
 }
 
 async function doubleTap(page: Page, x: number, y: number) {
@@ -153,6 +129,8 @@ test("double tap creates one focused note and ordinary touch buttons never creat
 	await page.locator("#share-invite-cancel-action").tap();
 	await expect(note).toHaveCount(1);
 	expect(environment.attempts).toHaveLength(1);
+	await page.locator("#canvas-home-action").press("Control+z");
+	await expect(note.locator(".note-editor")).toHaveText("");
 	await page.locator("#canvas-home-action").press("Control+z");
 	await expect(note).toHaveCount(0);
 });

@@ -12,7 +12,7 @@ export function createCanvasChromeLayout(canvas: HTMLElement, repositionText: ()
 	const verticalScrollbar = canvas.querySelector<HTMLElement>(".canvas-vertical-scrollbar");
 	const horizontalScrollbar = canvas.querySelector<HTMLElement>(".canvas-horizontal-scrollbar");
 	const overlays = Array.from(canvas.querySelectorAll<HTMLElement>(
-		"#context-menu, #zoom-menu, #share-invite-popover, #share-collaborator-popover, #share-roster-popover",
+		"#context-menu, #zoom-menu, #item-command-panel, #share-invite-popover, #share-collaborator-popover, #share-roster-popover",
 	));
 	let frame: number | null = null;
 	const balanceNavigation = (): void => {

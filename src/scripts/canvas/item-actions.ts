@@ -36,6 +36,8 @@ export interface ItemActionsController {
 	duplicateItemsByIds: (itemIds: Set<string>) => boolean;
 	copyItemsByIds: (itemIds: Set<string>) => boolean;
 	pasteCopiedItemsAt: (positionX: number, positionY: number) => boolean;
+	hasCopiedItems: () => boolean;
+	clearClipboard: () => void;
 }
 
 interface CopiedItemsPayload {
@@ -546,6 +548,8 @@ export function createItemActions({
 
 	return {
 		createNoteAt,
+		hasCopiedItems: () => Boolean(copiedItemsPayload?.items.length),
+		clearClipboard: () => { copiedItemsPayload = null; },
 		createGroupAt,
 		createOrganizerAt,
 		removeNoteById,

@@ -60,7 +60,9 @@ for (const profile of [
 							const layer = document.getElementById("canvas-items-layer");
 							if (!layer) throw new Error("Missing item layer.");
 							new MutationObserver(records => {
-								if (!records.some(record => record.target instanceof Element && record.target.classList.contains("is-selected"))) return;
+								if (!records.some(record => record.target instanceof Element &&
+									(record.target.classList.contains("is-selected") ||
+										(record.target.classList.contains("item") && layer.closest(".canvas.is-selecting"))))) return;
 								const tap = probe.taps.at(-1);
 								if (tap && tap.selectionMs === undefined) tap.selectionMs = performance.now() - tap.up;
 							}).observe(layer, { subtree: true, attributes: true, attributeFilter: ["class"] });
@@ -101,6 +103,21 @@ for (const profile of [
 					}
 					await expect.poll(() => app.evaluate(() => window.notesTouchPerformance.taps.filter(tap => tap.frameMs !== undefined).length)).toBe(20);
 					const taps = await app.evaluate(() => window.notesTouchPerformance.taps);
+					await app.locator('[data-canvas-action="select"]').tap();
+					const startSelection = await app.evaluate(() => window.notesTouchPerformance.taps.length);
+					for (let sample = 0; sample < 10; sample++) {
+						const box = await note.boundingBox();
+						if (!box) throw new Error("Missing selection-mode note bounds.");
+						await page.touchscreen.tap(box.x + 8, box.y + box.height - 8);
+						if (sample % 2 === 0) await expect(note).toHaveClass(/is-selected/);
+						else await expect(note).not.toHaveClass(/is-selected/);
+					}
+					await expect.poll(() => app.evaluate(start => window.notesTouchPerformance.taps.slice(start).filter(tap => tap.frameMs !== undefined).length, startSelection)).toBe(10);
+					const modeTaps = await app.evaluate(start => window.notesTouchPerformance.taps.slice(start), startSelection);
+					const selectMode = distribution(modeTaps.flatMap(tap => tap.selectionMs === undefined ? [] : [tap.selectionMs]));
+					const selectModeFrames = distribution(modeTaps.flatMap(tap => tap.frameMs === undefined ? [] : [tap.frameMs]));
+					expect(selectMode.count).toBe(10);
+					await app.locator('[data-canvas-action="select"]').tap();
 					const layer = app.locator("#canvas-items-layer");
 					const initial = await layer.evaluate(element => {
 						const matrix = new DOMMatrixReadOnly(getComputedStyle(element).transform);
@@ -140,10 +157,13 @@ for (const profile of [
 						documentBytes: Buffer.byteLength(JSON.stringify(initialDocument)), latency, httpCacheDisabledByRouting: true,
 						itemDomReadyMs: startup.itemRenders.find(render => render.count === count)?.at,
 						longTasksMs: startup.longTasks, selectionMs: selection, tapFrameMs: tapFrames, cameraFrameMs: frames,
+						selectModeMs: selectMode, selectModeFrameMs: selectModeFrames,
 						contentPuts: environment.attempts.length, broadcasts: final.broadcasts, tabSyncStorageWrites: final.storage.length,
 					});
 					expect(selection.p95).toBeLessThanOrEqual(50);
 					expect(frames.p95).toBeLessThanOrEqual(50);
+					expect(selectMode.p95).toBeLessThanOrEqual(50);
+					expect(selectModeFrames.p95).toBeLessThanOrEqual(50);
 				});
 			}
 		}

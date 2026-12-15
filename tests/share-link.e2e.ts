@@ -109,6 +109,8 @@ for (const embedded of [false, true]) {
 			return [styles.backgroundColor, styles.color, styles.borderColor, styles.borderRadius, styles.fontSize, styles.boxShadow];
 		});
 		await link.hover();
+		expect(await link.locator("svg").boundingBox()).toMatchObject({ width: 16, height: 16 });
+		expect(await link.boundingBox()).toMatchObject({ width: 32, height: 32 });
 		await expect(tooltip).toHaveText("Copy board link");
 		expect(await link.getAttribute("title")).toBeNull();
 		await expectTooltipInside(tooltip);
@@ -154,6 +156,8 @@ test("focused copy tooltip follows resized frames, safe areas and the visual vie
 	await page.keyboard.press("Tab");
 	await expect(tooltip).toHaveText("Copy board link");
 	await page.setViewportSize({ width: 320, height: 560 });
+	expect(await link.locator("svg").boundingBox()).toMatchObject({ width: 16, height: 16 });
+	expect(await link.boundingBox()).toMatchObject({ width: 44, height: 44 });
 	await expectTooltipInside(tooltip);
 	await page.evaluate(() => {
 		const canvas = document.querySelector("#canvas");

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createCanvasItemRendering } from "./item-rendering";
-import type { Board, NoteItem } from "./model";
+import type { Board, CanvasItem, NoteItem } from "./model";
 
 function fixture() {
 	const note: NoteItem = { id: "note", type: "note", x: 10, y: 20, htmlContent: "Before", typingBold: false };
@@ -43,6 +43,30 @@ describe("affected item rendering", () => {
 		board.connections.push({ id: "edge", fromItemId: "note", toItemId: "note" });
 		expect(rendering.sync(board).connectionsChanged).toBe(true);
 		expect(rendering.sync(board).connectionsChanged).toBe(false);
+	});
+
+	it.each([true, false])("retains created geometry with creator registration: %s", register => {
+		const { rendering, board, note, create, update, remove } = fixture();
+		const added: NoteItem = { ...note, id: "added-note", width: 170 };
+		create.mockImplementation((item: CanvasItem) => {
+			item.width = 280;
+			if (register) rendering.remember(item);
+		});
+		board.items.push(added);
+		expect(rendering.sync(board).added).toEqual([added.id]);
+		expect(rendering.sync(board)).toEqual({ added: [], updated: [], removed: [], connectionsChanged: false });
+
+		const replacement: NoteItem = { ...added, width: 170 };
+		board.items[board.items.indexOf(added)] = replacement;
+		expect(rendering.sync(board).added).toEqual([replacement.id]);
+		expect(rendering.sync(board)).toEqual({ added: [], updated: [], removed: [], connectionsChanged: false });
+		expect(create).toHaveBeenCalledTimes(2);
+		expect(remove).toHaveBeenCalledExactlyOnceWith(added.id);
+		expect(update).not.toHaveBeenCalled();
+
+		replacement.width = 320;
+		expect(rendering.sync(board).updated).toEqual([replacement.id]);
+		expect(update).toHaveBeenCalledExactlyOnceWith(replacement);
 	});
 
 	it("captures imperative gesture geometry before applying restored history", () => {

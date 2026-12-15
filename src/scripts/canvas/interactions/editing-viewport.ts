@@ -16,7 +16,7 @@ interface EditingViewportOptions {
 export function createEditingViewport({ canvas, footer, toolbar, camera, getEditor, onDock }: EditingViewportOptions) {
 	let frame: number | null = null;
 	let suspended = false;
-	let initialSize = { width: canvas.clientWidth, height: canvas.clientHeight };
+	let initialSize: { width: number; height: number } | null = null;
 	let reconsiderLayout = true;
 	const update = (): void => {
 		frame = null;
@@ -26,7 +26,7 @@ export function createEditingViewport({ canvas, footer, toolbar, camera, getEdit
 		const viewport = window.visualViewport;
 		if (viewport && Math.abs(viewport.scale - 1) > 0.01) return;
 		const visible = getCanvasVisibleBounds(canvas);
-		if (rect.width !== initialSize.width) initialSize = { width: rect.width, height: rect.height };
+		if (!initialSize || rect.width !== initialSize.width) initialSize = { width: rect.width, height: rect.height };
 		const occlusion = Math.max(0, rect.height - ((viewport?.offsetTop ?? 0) + (viewport?.height ?? innerHeight) - rect.top));
 		const visibleHeight = visible.bottom - visible.top;
 		const docked = occlusion > 0 || visibleHeight + 16 < initialSize.height - 1 || visibleHeight < EDITING_VIEWPORT.shortHeight;
@@ -67,6 +67,10 @@ export function createEditingViewport({ canvas, footer, toolbar, camera, getEdit
 	};
 	return {
 		schedule,
+		observeSize: (size: { width: number; height: number }) => {
+			// Chrome supplies its existing measurement; active editing keeps the pre-keyboard baseline.
+			if (!getEditor()) initialSize = { width: size.width, height: size.height };
+		},
 		start: () => {
 			initialSize = { width: canvas.clientWidth, height: canvas.clientHeight };
 			reconsiderLayout = true;

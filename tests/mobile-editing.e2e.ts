@@ -374,6 +374,34 @@ test.describe("native mobile editing", () => {
 	});
 });
 
+test.describe("desktop editing layout transitions", () => {
+	test.use({ viewport: { width: 1200, height: 900 }, isMobile: false, hasTouch: false });
+	test("a focused desktop editor retains its baseline across height-only compact transitions", async ({ context, page }) => {
+		const environment = await openEditors(context, page);
+		const before = await view(page);
+		const editor = page.locator(".note-editor");
+		await editor.dblclick();
+		await expect(editor).toBeFocused();
+		await expect(page.locator("#editing-done-action")).toBeHidden();
+		for (let transition = 0; transition < 2; transition++) {
+			await page.setViewportSize({ width: 1200, height: 480 });
+			await page.clock.runFor(100);
+			await expect(page.locator("#canvas")).toHaveClass(/canvas-editing-docked/);
+			await expect(page.locator("#canvas")).toHaveClass(/canvas-editing-keyboard/);
+			await expect(page.locator("#editing-done-action")).toBeVisible();
+			await expect(editor).toBeFocused();
+			await page.setViewportSize({ width: 1200, height: 900 });
+			await page.clock.runFor(100);
+			await expect(page.locator("#canvas")).not.toHaveClass(/canvas-editing-docked|canvas-editing-keyboard/);
+			await expect(page.locator("#editing-done-action")).toBeHidden();
+			await expect(editor).toBeFocused();
+		}
+		expect(await view(page)).toEqual(before);
+		expect(environment.attempts).toHaveLength(0);
+		expect((await readBaselineProbe(page)).broadcasts).toBe(0);
+	});
+});
+
 for (const profile of [
 	{ name: "PC compact", viewport: { width: 720, height: 900 }, isMobile: false, hasTouch: false },
 	{ name: "mobile", viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },

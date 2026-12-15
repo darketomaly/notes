@@ -56,12 +56,17 @@ export function createCanvasItemRendering({
 			];
 			for (const item of orderedItems) {
 				const previous = rendered.get(item.id);
-				const presentation = itemPresentation(item);
 				if (!previous || previous.item !== item) {
 					if (previous) remove(item.id);
 					create(item);
+					if (rendered.get(item.id)?.item !== item) {
+						rendered.set(item.id, { item, presentation: itemPresentation(item) });
+					}
 					changes.added.push(item.id);
-				} else if (presentation.some((value, index) => value !== previous.presentation[index])) {
+					continue;
+				}
+				const presentation = itemPresentation(item);
+				if (presentation.some((value, index) => value !== previous.presentation[index])) {
 					update(item);
 					changes.updated.push(item.id);
 				}

@@ -127,6 +127,44 @@ for (const profile of [
 	});
 }
 
+test.describe("navigation initialization", () => {
+	test.use({ viewport: { width: 1280, height: 720 }, isMobile: false, hasTouch: false });
+	test("grapheme setup waits for a clipped Unicode title and is reused across layouts", async ({ page, context }) => {
+		await page.addInitScript(() => {
+			Object.defineProperty(Intl, "Segmenter", {
+				value: new Proxy(Intl.Segmenter, {
+					construct(target, argumentsList, newTarget) {
+						performance.mark("notes-test:grapheme-setup");
+						return Reflect.construct(target, argumentsList, newTarget);
+					},
+				}),
+			});
+		});
+		const fixture = createBaselineDocument();
+		const title = "Cafe\u0301 \u{1f469}\u200d\u{1f4bb} planning ".repeat(12);
+		fixture.rootBoard.items.push({
+			id: "unicode-group", type: "group", title, x: 300, y: 180, width: 180,
+			board: { id: "unicode-board", title, items: [], connections: [] },
+		});
+		const environment = await mockBaselineEnvironment(context, fixture);
+		await installBaselineProbe(context);
+		await page.goto(NOTES_ORIGIN);
+		await expect(page.locator(".breadcrumbs-current")).toHaveText("Home");
+		await assertBalancedNavigation(page);
+		expect(await page.evaluate(() => performance.getEntriesByName("notes-test:grapheme-setup").length)).toBe(0);
+		await page.locator(".group-item").dblclick();
+		await expect(page.locator(".breadcrumbs-current")).toHaveText(title);
+		expect(await page.locator(".breadcrumbs-current").evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true);
+		await assertBalancedNavigation(page);
+		expect(await page.evaluate(() => performance.getEntriesByName("notes-test:grapheme-setup").length)).toBe(1);
+		await page.setViewportSize({ width: 1100, height: 720 });
+		await assertBalancedNavigation(page);
+		expect(await page.evaluate(() => performance.getEntriesByName("notes-test:grapheme-setup").length)).toBe(1);
+		expect(environment.attempts).toHaveLength(0);
+		expect((await readBaselineProbe(page)).broadcasts).toBe(0);
+	});
+});
+
 test("unavailable glyph measurement keeps navigation, editing and saving usable", async ({ page, context }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.addInitScript(() => {

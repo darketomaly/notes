@@ -1964,7 +1964,8 @@ export function initCanvas(): void {
 		contextMenuController.close();
 	}
 
-	const chromeLayout = createCanvasChromeLayout(dom.canvas, () => {
+	const chromeLayout = createCanvasChromeLayout(dom.canvas, size => {
+		editingControls?.observeViewportSize(size);
 		textToolbarController.repositionActive();
 		editingControls?.refreshViewport();
 	});

@@ -1,13 +1,13 @@
 import { getCanvasVisibleBounds, positionCanvasOverlay } from "./overlay-position";
 
-export function createCanvasChromeLayout(canvas: HTMLElement, repositionText: () => void) {
+export function createCanvasChromeLayout(canvas: HTMLElement, onLayout: (size: { width: number; height: number }) => void) {
 	const top = canvas.querySelector<HTMLElement>(".canvas-top-chrome");
 	const navigation = top?.querySelector<HTMLElement>(".toolbar");
 	const homeIcon = navigation?.querySelector<SVGSVGElement>(".canvas-home-button svg");
 	const homePath = homeIcon?.querySelector("path");
 	const textMeasurements = document.createElement("canvas").getContext("2d");
 	if (!textMeasurements) console.warn("Navigation text measurement is unavailable; keeping baseline spacing.");
-	const segments = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+	let segments: Intl.Segmenter | null = null;
 	const footer = canvas.querySelector<HTMLElement>(".canvas-chrome-footer");
 	const verticalScrollbar = canvas.querySelector<HTMLElement>(".canvas-vertical-scrollbar");
 	const horizontalScrollbar = canvas.querySelector<HTMLElement>(".canvas-horizontal-scrollbar");
@@ -33,6 +33,7 @@ export function createCanvasChromeLayout(canvas: HTMLElement, repositionText: ()
 		if ("letterSpacing" in textMeasurements) textMeasurements.letterSpacing = `${spacing}px`;
 		let text = title.textContent ?? "";
 		if (title.scrollWidth > title.clientWidth && styles.display !== "flex") {
+			segments ??= new Intl.Segmenter(undefined, { granularity: "grapheme" });
 			const letters = Array.from(segments.segment(text), letter => letter.segment);
 			let start = 0;
 			let end = letters.length;
@@ -69,7 +70,7 @@ export function createCanvasChromeLayout(canvas: HTMLElement, repositionText: ()
 				? { x: bounds.right - overlay.offsetWidth, y: top ? top.getBoundingClientRect().bottom - rect.top + 6 : bounds.top }
 				: { x: parseFloat(overlay.style.left) || bounds.left, y: parseFloat(overlay.style.top) || bounds.top });
 		}
-		repositionText();
+		onLayout(rect);
 	};
 	const schedule = (): void => {
 		if (frame === null) frame = requestAnimationFrame(refresh);

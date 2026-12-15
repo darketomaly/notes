@@ -129,6 +129,7 @@ export function createEditingControls({
 		sync,
 		reset,
 		isComposing: () => isInlineInputComposing(active),
+		observeViewportSize: viewport.observeSize,
 		suspendReveal: viewport.suspend,
 		refreshViewport: () => { if (!disposed && active && mobile.matches) viewport.schedule(); },
 		dispose: () => { disposed = true; events.abort(); reset(); },

@@ -7,6 +7,7 @@ import { HOST_ORIGIN, NOTES_ORIGIN } from "./fixtures/notes-environment";
 interface TouchPerformance {
 	taps: { up: number; frameMs?: number; selectionMs?: number }[];
 	cameraFrames: number[];
+	cameraAppliedFrames: number[];
 	cameraAt: number;
 }
 
@@ -30,22 +31,10 @@ for (const profile of [
 					const initialDocument = createBaselineDocument(fixture);
 					const latency = { documentMs: 40, grantsMs: 120, imageMs: 80 };
 					const environment = await mockBaselineEnvironment(context, initialDocument, latency);
-					if (embedded) {
-						await context.route(`${HOST_ORIGIN}/**`, async route => {
-							const url = new URL(route.request().url());
-							if (url.pathname === "/api/auth/me") {
-								await route.fulfill({ json: { authenticated: false } });
-								return;
-							}
-							const response = await route.fetch({ url: `${hostOrigin}${url.pathname}${url.search}` });
-							const html = response.headers()["content-type"]?.includes("text/html");
-							await route.fulfill({ response, body: html ? (await response.text()).replaceAll("https://notes.darketomaly.com", NOTES_ORIGIN) : undefined });
-						});
-					}
 					await installBaselineProbe(context);
 					await context.addInitScript(origin => {
 						if (location.origin !== origin) return;
-						const probe: TouchPerformance = window.notesTouchPerformance = { taps: [], cameraFrames: [], cameraAt: 0 };
+						const probe: TouchPerformance = window.notesTouchPerformance = { taps: [], cameraFrames: [], cameraAppliedFrames: [], cameraAt: 0 };
 						document.addEventListener("pointerup", event => {
 							if (event.pointerType !== "touch") return;
 							const tap: TouchPerformance["taps"][number] = { up: performance.now() };
@@ -82,11 +71,25 @@ for (const profile of [
 					)).toBe(true);
 					await page.waitForTimeout(250);
 					const startup = await readBaselineProbe(app);
+					const startupResources = await app.evaluate(() => performance.getEntriesByType("resource")
+						.map(entry => ({ name: entry.name, start: entry.startTime, duration: entry.duration })));
 					await app.evaluate(() => {
+						const layer = document.getElementById("canvas-items-layer");
+						if (!layer) throw new Error("Missing camera performance layer.");
+						let transform = layer.style.transform;
+						let pendingAt: number | null = null;
+						new MutationObserver(() => {
+							if (layer.style.transform === transform) return;
+							transform = layer.style.transform;
+							if (pendingAt === null) return;
+							window.notesTouchPerformance.cameraAppliedFrames.push(performance.now() - pendingAt);
+							pendingAt = null;
+						}).observe(layer, { attributes: true, attributeFilter: ["style"] });
 						document.addEventListener("pointermove", event => {
 							if (event.pointerType !== "touch") return;
 							const probe = window.notesTouchPerformance;
 							const at = probe.cameraAt;
+							if (pendingAt === null) pendingAt = at;
 							requestAnimationFrame(() => { probe.cameraFrames.push(performance.now() - at); });
 						}, true);
 					});
@@ -139,9 +142,11 @@ for (const profile of [
 					await cdp.detach();
 					await page.waitForTimeout(100);
 					const cameraFrames = await app.evaluate(() => window.notesTouchPerformance.cameraFrames);
+					const appliedFrames = await app.evaluate(() => window.notesTouchPerformance.cameraAppliedFrames);
 					const selection = distribution(taps.flatMap(tap => tap.selectionMs === undefined ? [] : [tap.selectionMs]));
 					const tapFrames = distribution(taps.flatMap(tap => tap.frameMs === undefined ? [] : [tap.frameMs]));
 					const frames = distribution(cameraFrames);
+					const applied = distribution(appliedFrames);
 					expect(selection.count).toBe(10);
 					expect(frames.count).toBeGreaterThanOrEqual(10);
 					const final = await readBaselineProbe(app);
@@ -154,14 +159,19 @@ for (const profile of [
 					await attachBaseline(testInfo, {
 						scenario: `touch-${profile.name}-${fixture}-${embedded ? "actual-host" : "standalone"}`,
 						profile, fixture, embedded, browser: context.browser()?.version(),
+						repeat: testInfo.repeatEachIndex,
+						frameViewport: await app.evaluate(() => ({ width: innerWidth, height: innerHeight, dpr: devicePixelRatio })),
 						documentBytes: Buffer.byteLength(JSON.stringify(initialDocument)), latency, httpCacheDisabledByRouting: true,
 						itemDomReadyMs: startup.itemRenders.find(render => render.count === count)?.at,
+						startupRequests: startup.requests, startupResources,
 						longTasksMs: startup.longTasks, selectionMs: selection, tapFrameMs: tapFrames, cameraFrameMs: frames,
+						cameraAppliedFrameMs: applied,
 						selectModeMs: selectMode, selectModeFrameMs: selectModeFrames,
 						contentPuts: environment.attempts.length, broadcasts: final.broadcasts, tabSyncStorageWrites: final.storage.length,
 					});
 					expect(selection.p95).toBeLessThanOrEqual(50);
 					expect(frames.p95).toBeLessThanOrEqual(50);
+					expect(applied.p95).toBeLessThanOrEqual(50);
 					expect(selectMode.p95).toBeLessThanOrEqual(50);
 					expect(selectModeFrames.p95).toBeLessThanOrEqual(50);
 				});

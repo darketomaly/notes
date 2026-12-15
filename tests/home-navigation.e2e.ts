@@ -36,7 +36,7 @@ for (const embedded of [false, true]) {
 			});
 			let navigations = 0;
 			page.on("request", (request) => {
-				if (request.isNavigationRequest() && request.url().startsWith(NOTES_ORIGIN)) {
+				if (request.resourceType() === "document" && request.url().startsWith(NOTES_ORIGIN)) {
 					navigations += 1;
 				}
 			});
@@ -46,6 +46,8 @@ for (const embedded of [false, true]) {
 			const canvas = embedded ? page.frameLocator("iframe") : page;
 			await expect(canvas.locator("#board-breadcrumbs")).toHaveText("Company");
 			await expect(canvas.locator("#share-invite-button")).toBeHidden();
+			const initialNavigations = navigations;
+			const timeOrigin = await canvas.locator("#canvas").evaluate(() => performance.timeOrigin);
 			const home = canvas.getByRole("button", { name: "Go to your Home", exact: true });
 			await expect(home).toBeVisible();
 			const buttonBounds = await home.boundingBox();
@@ -66,13 +68,16 @@ for (const embedded of [false, true]) {
 			}
 
 			await expect(canvas.locator("#canvas-items-layer")).not.toContainText("Shared company note");
-			expect(navigations).toBe(1);
+			expect(initialNavigations).toBeGreaterThanOrEqual(1);
+			expect(navigations).toBe(initialNavigations);
+			expect(await canvas.locator("#canvas").evaluate(() => performance.timeOrigin)).toBe(timeOrigin);
 			await expect(canvas.locator("#share-invite-button")).toBeVisible();
 			const note = canvas.locator(".note");
 			const noteBounds = await note.boundingBox();
 			if (!noteBounds) {
 				throw new Error("The user's own note must be visible after Home navigation.");
 			}
+			await note.click({ trial: true, position: { x: 20, y: 20 } });
 			await page.mouse.move(noteBounds.x + 20, noteBounds.y + 20);
 			await page.mouse.down();
 			await page.mouse.move(noteBounds.x + 120, noteBounds.y + 100, { steps: 5 });
@@ -163,7 +168,13 @@ test("own Home keeps live nested edits and undo history", async ({ page, context
 	await home.click();
 	await home.press("Control+z");
 	await expect(page.locator("#board-breadcrumbs")).toHaveText("Home/Child");
+	await expect(page.locator(".note-editor")).toHaveText("");
+	await home.press("Control+z");
 	await expect(page.locator(".note")).toHaveCount(0);
+	await home.press("Control+Shift+z");
+	await expect(page.locator(".note-editor")).toHaveText("");
+	await home.press("Control+Shift+z");
+	await expect(page.locator(".note-editor")).toHaveText("New child note");
 	await home.click();
 	await home.dblclick();
 	await expect(page.locator(".note")).toHaveCount(1);

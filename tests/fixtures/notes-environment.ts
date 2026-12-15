@@ -90,6 +90,10 @@ export async function mockNotesEnvironment(
 		sharedDocument?: CanvasDocument;
 	} = {},
 ) {
+	const siteOrigin = process.env.NOTES_TEST_HOST_ORIGIN;
+	if (siteOrigin && (new URL(siteOrigin).hostname !== "127.0.0.1" || new URL(siteOrigin).protocol !== "http:")) {
+		throw new Error("The framework-site test server must use an owned HTTP loopback origin.");
+	}
 	let isAuthenticated = authenticated;
 	let sessionUserId = 7;
 	let nextSessionGate: RequestGate | null = null;
@@ -121,6 +125,19 @@ export async function mockNotesEnvironment(
 			return;
 		}
 		if (url.origin === HOST_ORIGIN) {
+			if (siteOrigin) {
+				if (url.pathname === "/api/auth/me") {
+					await route.fulfill({ json: { authenticated: false } });
+					return;
+				}
+				const response = await route.fetch({ url: `${siteOrigin}${url.pathname}${url.search}` });
+				const html = response.headers()["content-type"]?.includes("text/html");
+				await route.fulfill({
+					response,
+					body: html ? (await response.text()).replaceAll("https://notes.darketomaly.com", NOTES_ORIGIN) : undefined,
+				});
+				return;
+			}
 			await route.fulfill({
 				contentType: "text/html",
 				body: `<!doctype html>

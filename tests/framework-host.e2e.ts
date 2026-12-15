@@ -1,11 +1,13 @@
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { mockBaselineEnvironment } from "./fixtures/baseline-environment";
 import { installBaselineProbe, readBaselineProbe } from "./fixtures/baseline-probe";
 import { createBaselineDocument } from "./fixtures/baseline-document";
 import { simulateKeyboard } from "./fixtures/keyboard-viewport";
 import { assertChromeLayout, assertInside, createResponsiveDocument, readCanvasView } from "./fixtures/responsive-chrome";
+import { mockAssetEnvironment } from "./fixtures/asset-environment";
+import { contact, touchSession } from "./fixtures/touch-input";
 import {
-	createOwnDocument, HOST_ORIGIN, mockNotesEnvironment, NOTES_ORIGIN, OWN_HOME_ID, SHARED_QUERY,
+	createOwnDocument, HOST_ORIGIN, mockNotesEnvironment, NOTES_ORIGIN, OWN_HOME_ID, SHARED_BOARD_ID, SHARED_QUERY,
 } from "./fixtures/notes-environment";
 
 declare global {
@@ -17,26 +19,6 @@ declare global {
 const siteOrigin = process.env.NOTES_TEST_HOST_ORIGIN;
 test.skip(!siteOrigin, "Requires the separately built framework-site loopback server.");
 
-async function installRealHost(context: BrowserContext) {
-	if (!siteOrigin || new URL(siteOrigin).hostname !== "127.0.0.1") {
-		throw new Error("The framework-site test server must use a disposable loopback origin.");
-	}
-	await context.route(`${HOST_ORIGIN}/**`, async route => {
-		const url = new URL(route.request().url());
-		if (url.pathname === "/api/auth/me") {
-			await route.fulfill({ json: { authenticated: false } });
-			return;
-		}
-		const response = await route.fetch({ url: `${siteOrigin}${url.pathname}${url.search}` });
-		if (response.headers()["content-type"]?.includes("text/html")) {
-			const html = (await response.text()).replaceAll("https://notes.darketomaly.com", NOTES_ORIGIN);
-			await route.fulfill({ response, body: html });
-		} else {
-			await route.fulfill({ response });
-		}
-	});
-}
-
 async function appFrame(page: Page) {
 	await expect(page.locator("[data-tool-embed]")).toHaveClass(/is-loaded/);
 	const frame = page.frames().find(candidate => candidate.url().startsWith(NOTES_ORIGIN));
@@ -47,7 +29,6 @@ async function appFrame(page: Page) {
 test("the real host preserves deep links, local navigation, saving and refresh", async ({ page, context }) => {
 	const document = createOwnDocument();
 	const environment = await mockNotesEnvironment(context, { ownDocument: document });
-	await installRealHost(context);
 	await context.addInitScript(() => {
 		Object.defineProperty(navigator, "clipboard", {
 			configurable: true,
@@ -111,7 +92,6 @@ test("the real host preserves deep links, local navigation, saving and refresh",
 test("the real host does not replay a denied shared link after in-place Home", async ({ page, context }) => {
 	const document = createOwnDocument();
 	const environment = await mockNotesEnvironment(context, { ownDocument: document });
-	await installRealHost(context);
 	let documentRequests = 0;
 	page.on("request", request => {
 		if (request.url().startsWith(NOTES_ORIGIN) && request.resourceType() === "document") documentRequests++;
@@ -133,6 +113,173 @@ test("the real host does not replay a denied shared link after in-place Home", a
 test.describe("responsive actual host", () => {
 	test.use({ isMobile: true, hasTouch: true });
 	for (const route of ["note", "notes"]) {
+		for (const sharedRole of ["editor", "viewer"] as const) {
+			test(`real ${route} ToolEmbed gates shared ${sharedRole} touch actions and cancels contact on logout`, async ({ page, context }) => {
+				await page.setViewportSize({ width: 390, height: 844 });
+				const document = createOwnDocument();
+				document.rootBoard.id = SHARED_BOARD_ID;
+				document.rootBoard.title = "Company";
+				document.boardPathIds = [SHARED_BOARD_ID];
+				document.rootBoard.items = [{
+					id: "shared-touch-note", type: "note", x: 30, y: 170, width: 220, height: 90,
+					htmlContent: "Shared touch note.", typingBold: false,
+				}];
+				const environment = await mockNotesEnvironment(context, { sharedRole, sharedDocument: document });
+				await page.clock.install();
+				await page.goto(`${HOST_ORIGIN}/tools/${route}?${SHARED_QUERY}`);
+				const app = await appFrame(page);
+				await expect(app.locator("#board-breadcrumbs")).toHaveText("Company");
+				await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1_000)));
+				await app.locator('[data-canvas-action="select"]').tap();
+				await app.locator(".note").tap();
+				await expect(app.locator("[data-selection-count]")).toHaveText("1 selected");
+				await expect(app.locator("#share-invite-button")).toBeHidden();
+				if (sharedRole === "viewer") {
+					await expect(app.locator('[data-canvas-action="actions"]')).toBeDisabled();
+					await expect(app.locator('[data-canvas-action="add"]')).toBeDisabled();
+				} else {
+					await app.getByRole("button", { name: "Exit Select", exact: true }).tap();
+					await app.locator('[data-canvas-action="actions"]').tap();
+					await app.getByRole("button", { name: "Edit note", exact: true }).tap();
+					await app.locator(".note-editor").fill("Shared editor touch save.");
+					await app.locator("#editing-done-action").tap();
+					await expect(app.locator(".canvas-save-status-label")).toHaveText("Saved");
+					expect(environment.getCloudWrites()).toHaveLength(1);
+					expect(environment.getCloudWrites()[0].ownerUserId).toBe(42);
+				}
+				const session = await touchSession(context, page, app);
+				try {
+					const canvas = await app.locator("#canvas").boundingBox();
+					if (!canvas) throw new Error("Missing shared canvas.");
+					await contact(session, "touchStart", [{ x: canvas.x + 300, y: canvas.y + 400, id: 1 }]);
+					environment.setSession(false);
+					await app.evaluate(() => window.dispatchEvent(new Event("focus")));
+					await expect(app.locator("#canvas-no-access-title")).toHaveText("Please log in to view your cloud notes");
+					await page.clock.runFor(600);
+					await contact(session, "touchEnd");
+					await expect(app.locator("#context-menu")).toBeHidden();
+					await expect(app.locator("#canvas-items-layer > .item")).toHaveCount(0);
+					await expect(app.locator("#canvas-save-status")).toBeHidden();
+					expect(environment.getCloudWrites()).toHaveLength(sharedRole === "editor" ? 1 : 0);
+					expect(new URL(page.url()).searchParams.get("board")).toBe(SHARED_BOARD_ID);
+				} finally { await session.detach(); }
+			});
+		}
+
+		test(`real ${route} ToolEmbed retains edits through held acknowledgements, offline and simulated focus loss`, async ({ page, context }) => {
+			await page.setViewportSize({ width: 390, height: 844 });
+			const document = createBaselineDocument();
+			document.rootBoard.items[0].x = 30;
+			document.rootBoard.items[0].y = 170;
+			const environment = await mockBaselineEnvironment(context, document);
+			await page.clock.install();
+			await page.goto(`${HOST_ORIGIN}/tools/${route}`);
+			const app = await appFrame(page);
+			const before = await app.evaluate(() => performance.timeOrigin);
+			await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1_000)));
+			await app.locator(".note").tap();
+			await page.clock.runFor(100);
+			await app.locator(".note").tap();
+			const editor = app.locator(".note-editor");
+			const original = await editor.elementHandle();
+			await expect(editor).toBeFocused();
+			const first = environment.blockNextSave();
+			let releaseSecond = () => {};
+			try {
+				await editor.fill("First held host edit.");
+				await page.clock.runFor(450);
+				await first.requested;
+				await expect(app.locator(".canvas-save-status-label")).toHaveText("Saving... | Do not close");
+				await editor.fill("Latest host edit survives reconnect.");
+				await page.clock.runFor(450);
+				await context.setOffline(true);
+				await expect(app.locator(".canvas-save-status-label")).toHaveText("Offline - unsaved");
+				await expect(app.getByRole("button", { name: "Retry saving notes" })).toBeDisabled();
+				await expect(app.getByRole("button", { name: "Download unsaved notes" })).toBeVisible();
+				const second = environment.blockNextSave();
+				releaseSecond = second.release;
+				await context.setOffline(false);
+				first.release();
+				await second.requested;
+				await expect(app.locator(".canvas-save-status-label")).toHaveText("Saving... | Do not close");
+				const session = await touchSession(context, page, app);
+				try {
+					const canvas = await app.locator("#canvas").boundingBox();
+					if (!canvas) throw new Error("Missing canvas before focus loss.");
+					await contact(session, "touchStart", [{ x: canvas.x + 300, y: canvas.y + 400, id: 1 }]);
+					await app.evaluate(() => window.dispatchEvent(new Event("blur")));
+					await page.clock.runFor(600);
+					await contact(session, "touchEnd");
+					await app.evaluate(() => window.dispatchEvent(new Event("focus")));
+					await expect(app.locator("#context-menu")).toBeHidden();
+				} finally { await session.detach(); }
+				expect(await editor.evaluate((element, original) => element === original, original)).toBe(true);
+				await expect(editor).toHaveText("Latest host edit survives reconnect.");
+				second.release();
+				await expect(app.locator(".canvas-save-status-label")).toHaveText("Saved");
+				await editor.blur();
+				await page.clock.runFor(2_500);
+				expect(environment.attempts.map(attempt => attempt.outcome)).toEqual(["committed", "committed"]);
+				expect(environment.getDocument().rootBoard.items[0]).toMatchObject({ htmlContent: "Latest host edit survives reconnect." });
+				expect(environment.getDocument().camera).toEqual(document.camera);
+				expect(await app.evaluate(() => performance.timeOrigin)).toBe(before);
+				await page.clock.resume();
+				await page.reload();
+				const refreshed = await appFrame(page);
+				await expect(refreshed.locator(".note-editor")).toHaveText("Latest host edit survives reconnect.");
+				expect(environment.attempts).toHaveLength(2);
+			} finally {
+				first.release();
+				releaseSecond();
+			}
+		});
+
+		test(`real ${route} ToolEmbed touch upload keeps finalization, Retry and rotation boundaries`, async ({ page, context }) => {
+			await page.setViewportSize({ width: 390, height: 844 });
+			const data = await page.evaluate(() => {
+				const image = window.document.createElement("canvas");
+				image.width = 20;
+				image.height = 10;
+				const drawing = image.getContext("2d");
+				if (!drawing) throw new Error("Missing image drawing context.");
+				drawing.fillRect(0, 0, 20, 10);
+				return image.toDataURL("image/png").split(",")[1];
+			});
+			const file = { name: "host-image.png", mimeType: "image/png", buffer: Buffer.from(data, "base64") };
+			const document = createOwnDocument();
+			document.boardPathIds = [OWN_HOME_ID];
+			document.rootBoard.items = [];
+			const environment = await mockAssetEnvironment(context, { document, file });
+			await page.goto(`${HOST_ORIGIN}/tools/${route}`);
+			const app = await appFrame(page);
+			const before = await app.evaluate(() => performance.timeOrigin);
+			const held = environment.holdNext("finalize");
+			environment.invalidNextFinalize();
+			try {
+				await app.getByRole("button", { name: "Add", exact: true }).tap();
+				const chooser = page.waitForEvent("filechooser");
+				await app.locator("#create-image-action").tap();
+				await (await chooser).setFiles(file);
+				await held.requested;
+				await expect(app.locator(".image-item")).toHaveCount(0);
+				expect(environment.getCloudWrites()).toHaveLength(0);
+				await page.setViewportSize({ width: 844, height: 390 });
+				await assertInside(app, app.locator("[data-asset-upload-cancel]"), true);
+				held.release();
+				await expect(app.locator("#canvas-asset-upload")).toHaveAttribute("data-state", "failed");
+				await app.locator("[data-asset-upload-retry]").tap();
+				await expect(app.locator(".image-item")).toHaveAttribute("data-asset-state", "ready");
+				await expect(app.locator(".canvas-save-status-label")).toHaveText("Saved");
+				expect(environment.getCloudWrites()).toHaveLength(1);
+				expect(environment.requests.filter(request => request.method === "PUT")).toHaveLength(1);
+				expect(await app.evaluate(() => performance.timeOrigin)).toBe(before);
+				await page.reload();
+				const refreshed = await appFrame(page);
+				await expect(refreshed.locator(".image-item")).toHaveAttribute("data-asset-state", "ready");
+				expect(environment.getCloudWrites()).toHaveLength(1);
+			} finally { held.release(); }
+		});
+
 		test(`real ${route} ToolEmbed keeps inline editing above the simulated host keyboard without reload`, async ({ page, context }) => {
 			await page.setViewportSize({ width: 390, height: 844 });
 			const document = createBaselineDocument();
@@ -142,7 +289,6 @@ test.describe("responsive actual host", () => {
 			};
 			const environment = await mockBaselineEnvironment(context, document);
 			await installBaselineProbe(context);
-			await installRealHost(context);
 			await page.clock.install();
 			await page.goto(`${HOST_ORIGIN}/tools/${route}`);
 			const app = await appFrame(page);
@@ -196,7 +342,6 @@ test.describe("responsive actual host", () => {
 			await page.setViewportSize(viewport);
 			const environment = await mockBaselineEnvironment(context, createResponsiveDocument());
 			await installBaselineProbe(context);
-			await installRealHost(context);
 			await page.goto(`${HOST_ORIGIN}/tools/note`);
 			const app = await appFrame(page);
 			await expect(app.locator(".breadcrumbs-current")).toHaveText(/Long ancestor 6/);

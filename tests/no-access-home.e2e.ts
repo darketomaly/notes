@@ -21,7 +21,7 @@ for (const embedded of [false, true]) {
 			const documents: string[] = [];
 			page.on("pageerror", (error) => errors.push(error.message));
 			page.on("request", (request) => {
-				if (request.isNavigationRequest() && request.url().startsWith(NOTES_ORIGIN)) {
+				if (request.resourceType() === "document" && request.url().startsWith(NOTES_ORIGIN)) {
 					documents.push(request.url());
 				}
 			});
@@ -34,6 +34,8 @@ for (const embedded of [false, true]) {
 			await expect(canvas.locator("#canvas-no-access-title")).toHaveText('No access to "Company"');
 			await expect(page).toHaveURL(sharedUrl);
 			await expect(canvas.locator("#canvas-no-access-state")).toBeVisible();
+			const initialDocuments = documents.length;
+			const timeOrigin = await canvas.locator("#canvas").evaluate(() => performance.timeOrigin);
 			await canvas.getByRole("button", { name: "Go to Home" }).click();
 
 			await expect(page).not.toHaveURL(new RegExp(`board=${SHARED_BOARD_ID}`));
@@ -50,7 +52,9 @@ for (const embedded of [false, true]) {
 			await expect(canvas.locator("#canvas-no-access-state")).toBeHidden();
 			await expect(canvas.locator("#board-breadcrumbs")).toHaveText("Home");
 			expect(environment.getSharedResolveCount()).toBe(1);
-			expect(documents).toHaveLength(1);
+			expect(initialDocuments).toBeGreaterThanOrEqual(1);
+			expect(documents).toHaveLength(initialDocuments);
+			expect(await canvas.locator("#canvas").evaluate(() => performance.timeOrigin)).toBe(timeOrigin);
 			expect(errors).toEqual([]);
 		});
 	}

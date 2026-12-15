@@ -118,11 +118,6 @@ export function createShareCollaboratorsController({
 
 			avatarTrigger.appendChild(createAvatar(collaborator));
 
-			const tooltip = document.createElement("span");
-			tooltip.className = "share-collaborators-tooltip";
-			tooltip.textContent = collaborator.displayName;
-			avatarTrigger.appendChild(tooltip);
-
 			item.appendChild(avatarTrigger);
 
 			list.appendChild(item);

@@ -121,6 +121,7 @@ import { createEditingControls } from "./canvas/editing-controls";
 import { createNoteEditHistoryController } from "./canvas/note-edit-history";
 import { createShareInviteControls } from "./canvas/share-invite-controls";
 import { createShareLinkControls } from "./canvas/share-link-controls";
+import { createShareTooltipControls } from "./canvas/share-tooltips";
 import { createCanvasStatusPillController } from "./canvas/status-pill";
 import { createNotesUserSuggestionsClient } from "./canvas/sharing/user-suggestions-client";
 import {
@@ -824,6 +825,7 @@ export function initCanvas(): void {
 			?.map((board) => ({ boardId: board.id, boardTitle: board.title })) ?? null,
 	});
 	const boardLinkResolverClient = createNotesBoardLinkResolverClient();
+	const shareTooltipControls = createShareTooltipControls(dom.canvas, dom.shareToolbar);
 	let shareCollaboratorPopoverControls: ReturnType<
 		typeof createShareCollaboratorPopoverControls
 	> | null = null;
@@ -847,10 +849,12 @@ export function initCanvas(): void {
 		listCollaborators: (request, options) => shareGrantsClient.listCollaborators(request, options),
 		getRootBoard: () => canvasState.getBoardStack()[0],
 		onCollaborators: (grants) => {
+			shareTooltipControls.hide();
 			shareCollaboratorPopoverControls?.close();
 			shareCollaboratorsController.setCollaborators(grants.map(mapEffectiveCollaborator));
 		},
 		onScopeChange: () => {
+			shareTooltipControls.hide();
 			shareCollaboratorsController.closeRoster();
 			shareCollaboratorPopoverControls?.close();
 			if (sharingMutationFeedbackScope &&
@@ -1453,6 +1457,7 @@ export function initCanvas(): void {
 		dom.shareToolbar.hidden = !canReadDocument;
 		dom.shareLinkButton.disabled = !canViewSharingForCurrentBoard();
 		if (!canReadDocument) {
+			shareTooltipControls.hide();
 			dom.shareInviteButton.hidden = true;
 			dom.shareInviteButton.disabled = true;
 			shareInviteControls.close();
@@ -1965,6 +1970,7 @@ export function initCanvas(): void {
 	}
 
 	const chromeLayout = createCanvasChromeLayout(dom.canvas, size => {
+		shareTooltipControls.refresh();
 		editingControls?.observeViewportSize(size);
 		textToolbarController.repositionActive();
 		editingControls?.refreshViewport();
@@ -4644,6 +4650,7 @@ export function initCanvas(): void {
 		}
 		urlStateController.dispose();
 		shareLinkControls.dispose();
+		shareTooltipControls.dispose();
 		statusPillController.dispose();
 		saveStatusController.dispose();
 		assetUploadControls?.dispose();

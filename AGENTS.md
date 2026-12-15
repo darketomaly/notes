@@ -164,6 +164,8 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
   - Private asset contracts/configuration, raster validation and request leases, S3 object I/O, PostgreSQL reservation/quota/state storage, current-reference authorization, attachment validation, service and API. Document saves propagate scoped schema upgrades and reject older-client downgrades of schema-2 documents.
 - Companion repository `framework-backend`, `src\Database\Migrations\20261207_notes_board_index_foundation.sql` and `src\Notes\NotesBoardLinkRepository.cs`
   - Authoritative, targeted board-index maintenance in the document transaction, with shared maintenance for locked/idempotent installation repair. Board-link reads use index metadata plus current document identity/timestamp columns, never document bodies.
+- Companion repository `framework-backend`, `src\Notes\NotesBoardsApi.cs`, `NotesBoardListingContracts.cs` and `NotesBoardListingRepository.cs`
+  - Boards 1 authenticated `GET /v1/notes/boards` discovery: versioned own/direct/inherited metadata, bounded literal title search and actor/query-bound keyset pagination using existing index/grant/invitation rules, without document-body reads or writes. Picker/navigation wiring remains Boards 2.
 - Companion repository `framework-backend`, `src\Integrations\SpriteGlyphs.cs`
   - Sprite-sheet loading, managed glyph rectangles and PNG encoding for the retained Word generator using documented SkiaSharp drawing/sampling APIs. ImageSharp and the unused WT generator/sprite are removed. Private Notes asset validation and configuration are unchanged.
 
@@ -215,6 +217,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 
 ### Boards + items
 
+- Boards 1 adds the backend-only `notes-accessible-boards.v1` directory across authorized owner/workspace scopes, deduplicated by full identity with strongest effective roles. Each page rechecks current grants/ancestry; private ancestor/sibling metadata is omitted. It does not grant navigation access, create an empty Home, add browser storage or change public URLs. The Boards button, safe save-before-scope-switch navigation and host integration are not implemented yet.
 - Root board with nested boards via **Group** items.
 - Breadcrumb navigation reflects board stack. Breadcrumb links have no underline; hover/focus and drop-target glow feedback remain unchanged.
 - An always-visible house button sits to the left of the breadcrumbs, above the no-access overlay, with a **Go to your Home** tooltip/accessible name. It returns to the current user's own Home, not the shared document's root; breadcrumb links retain their existing within-document navigation.

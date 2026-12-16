@@ -750,7 +750,9 @@ function normalizeCloudAccessState(
 			effectiveScopeRootBoardIds.add(scope.scopeRootBoardId);
 		}
 	}
-	if (effectiveScopeRootBoardIds.size === 0 && envelope.scopeBoardId) {
+	// Inherited grants can name ancestors omitted from the authorized child projection.
+	if (envelope.scopeBoardId && (effectiveScopeRootBoardIds.size === 0 ||
+		(effectiveAccess.canRead && document?.rootBoard.id === envelope.scopeBoardId))) {
 		effectiveScopeRootBoardIds.add(envelope.scopeBoardId);
 	}
 

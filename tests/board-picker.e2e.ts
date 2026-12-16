@@ -1,5 +1,5 @@
 import { expect, test, type BrowserContext, type FrameLocator, type Page } from "@playwright/test";
-import { createCanvasDocumentSnapshot } from "../src/scripts/canvas/document";
+import { createCanvasDocumentSnapshot, parseCanvasDocumentValue } from "../src/scripts/canvas/document";
 import type { AccessibleBoard } from "../src/scripts/canvas/boards/contracts";
 import {
 	createOwnDocument, HOST_ORIGIN, mockNotesEnvironment, NOTES_ORIGIN, OWN_HOME_ID,
@@ -278,6 +278,90 @@ test("full identities disambiguate identical board IDs across owners and workspa
 	expect(new URL(page.url()).searchParams.has("ownerUserId")).toBe(false);
 	expect(new URL(page.url()).searchParams.has("workspaceId")).toBe(false);
 });
+
+for (const role of ["viewer", "editor"] as const) {
+	test(`a cold inherited ${role} can open a shared child directly without visiting its parent`, async ({ context, page }) => {
+		await mockNotesEnvironment(context, { ownDocument: homeDocument() });
+		const project = { ...company, boardId: "shared-project", boardTitle: "Project", effectiveRole: role };
+		const tasks = { ...project, boardId: "shared-tasks", boardTitle: "Tasks" };
+		await directory(context, () => reply([own, { ...company, effectiveRole: role }, project, tasks]));
+		let document = createCanvasDocumentSnapshot({
+			rootBoard: { id: project.boardId, title: project.boardTitle, connections: [], items: [
+				{ id: "project-note", type: "note", x: 200, y: 200, htmlContent: "Inherited project note", typingBold: false },
+				{ id: "tasks-group", type: "group", title: tasks.boardTitle, x: 500, y: 200,
+					board: { id: tasks.boardId, title: tasks.boardTitle, items: [], connections: [] } },
+			] },
+			boardPathIds: [project.boardId],
+		});
+		let version = 1;
+		let reads = 0;
+		let writes = 0;
+		const envelope = () => ({
+			workspaceId: "default", ownerUserId: 42, version, document,
+			scope: { boardId: project.boardId, ancestryBoardIds: ["shared-home", SHARED_BOARD_ID, project.boardId] },
+			access: sharedEnvelope(role).access,
+		});
+		await context.route("**/v1/notes/document**", async route => {
+			if (route.request().method() === "PUT") {
+				const payload: unknown = route.request().postDataJSON();
+				if (!payload || typeof payload !== "object") throw new Error("Missing scoped save payload.");
+				expect(role).toBe("editor");
+				expect(Reflect.get(payload, "ownerUserId")).toBe(42);
+				expect(Reflect.get(payload, "scopeRootBoardId")).toBe(project.boardId);
+				expect(Reflect.get(payload, "baseVersion")).toBe(version);
+				const saved = parseCanvasDocumentValue(Reflect.get(payload, "document"));
+				if (!saved) throw new Error("Invalid scoped save document.");
+				expect(saved.rootBoard.id).toBe(project.boardId);
+				document = saved;
+				version += 1;
+				writes += 1;
+				await route.fulfill({ json: { ...envelope(), saveId: Reflect.get(payload, "saveId") } });
+			} else if (new URL(route.request().url()).searchParams.get("ownerUserId") === "42") {
+				expect(new URL(route.request().url()).searchParams.get("boardId")).toBe(project.boardId);
+				reads += 1;
+				await route.fulfill({ json: envelope() });
+			} else await route.fallback();
+		});
+		await context.route("**/v1/notes/share/resolve-board-link**", async route => {
+			expect(new URL(route.request().url()).searchParams.get("boardId")).toBe(project.boardId);
+			await route.fulfill({ json: {
+				workspaceId: "default", ownerUserId: 42, boardId: project.boardId, boardTitle: project.boardTitle,
+			} });
+		});
+		await page.goto(NOTES_ORIGIN);
+		await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
+		await page.getByRole("button", { name: "Boards", exact: true }).click();
+		await row(page, 42, project.boardId).click();
+		await expect(page.locator("#canvas-no-access-state")).toBeHidden();
+		await expect(page.locator("#board-breadcrumbs")).toHaveText("Project");
+		await expect(page.locator(".note-editor")).toHaveText("Inherited project note");
+		await page.locator(".note").dblclick();
+		await expect(page.locator(".note-editor")).toHaveAttribute("contenteditable", String(role === "editor"));
+		await page.getByRole("button", { name: "Boards", exact: true }).click();
+		await row(page, 42, tasks.boardId).click();
+		await expect(page.locator("#board-breadcrumbs")).toHaveText("Project/Tasks");
+		await page.getByRole("button", { name: "Boards", exact: true }).click();
+		await row(page, 42, project.boardId).click();
+		await expect(page.locator("#board-breadcrumbs")).toHaveText("Project");
+		expect(reads).toBe(1);
+		expect(writes).toBe(0);
+		if (role === "editor") {
+			await page.locator(".note").dblclick();
+			await page.locator(".note-editor").fill("Saved directly in the inherited child");
+			await page.locator(".note-editor").blur();
+			await expect(page.locator(".canvas-save-status-label")).toHaveText("Saved");
+			expect(writes).toBe(1);
+		}
+		await page.reload();
+		await expect(page.locator("#canvas-no-access-state")).toBeHidden();
+		await expect(page.locator("#board-breadcrumbs")).toHaveText("Project");
+		await expect(page.locator(".note-editor")).toHaveText(role === "editor"
+			? "Saved directly in the inherited child" : "Inherited project note");
+		await page.locator(".note").dblclick();
+		await expect(page.locator(".note-editor")).toHaveAttribute("contenteditable", String(role === "editor"));
+		expect(reads).toBe(2);
+	});
+}
 
 for (const missingOwn of [false, true]) {
 	test(`${missingOwn ? "deleted own" : "revoked shared"} targets fail closed with an actionable directory`, async ({ context, page }) => {

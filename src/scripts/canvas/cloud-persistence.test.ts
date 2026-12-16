@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { CANVAS_DOCUMENT_VERSION, type CanvasDocument } from "./document";
+import { createCanvasPermissionsController } from "./permissions";
 import {
 	CanvasCloudAuthError,
 	CanvasCloudConflictError,
@@ -239,6 +240,43 @@ describe("createCanvasCloudDocumentPersistenceAdapter", () => {
 			scopeBoardId: "company",
 			effectiveScopeRootBoardIds: ["company"],
 		});
+	});
+
+	it.each([
+		{ name: "inherited viewer", scopeBoardId: "project", canRead: true, canEdit: false, allowed: true },
+		{ name: "inherited editor", scopeBoardId: "project", canRead: true, canEdit: true, allowed: true },
+		{ name: "mismatched projection", scopeBoardId: "company", canRead: true, canEdit: true, allowed: false },
+		{ name: "denied projection", scopeBoardId: "project", canRead: false, canEdit: false, allowed: false },
+	])("bounds directly projected access for $name", async ({ scopeBoardId, canRead, canEdit, allowed }) => {
+		const document = createDocument("Project", "2026-01-01T00:00:00.000Z");
+		document.rootBoard.id = "project";
+		document.boardPathIds = ["project"];
+		document.rootBoard.items.push({
+			id: "tasks-group", type: "group", title: "Tasks", x: 0, y: 0,
+			board: { id: "tasks", title: "Tasks", items: [], connections: [] },
+		});
+		const adapter = createCanvasCloudDocumentPersistenceAdapter({
+			requestContextProvider: () => ({ workspaceId: "default", ownerUserId: "42", boardId: "project" }),
+			fetchImpl: async () => new Response(JSON.stringify({
+				workspaceId: "default", version: 1, document,
+				scope: { boardId: scopeBoardId, ancestryBoardIds: ["home", "company", "project"] },
+				access: {
+					workspaceId: "default", isWorkspaceOwner: false, canRead, canEdit,
+					effectiveRole: canRead ? canEdit ? "editor" : "viewer" : null,
+					effectiveScopes: [{ workspaceId: "default", scopeRootBoardId: "company", includesDescendants: true }],
+				},
+			})),
+		});
+		const loaded = await adapter.loadDocument();
+		const access = adapter.getLastAccessState();
+		if (!loaded || !access) throw new Error("Missing projected document access.");
+		const permissions = createCanvasPermissionsController(access);
+		for (const boardId of ["project", "tasks"]) {
+			expect(permissions.canReadBoard(loaded.rootBoard, boardId)).toBe(allowed);
+			expect(permissions.canEditBoard(loaded.rootBoard, boardId)).toBe(allowed && canEdit);
+		}
+		expect(permissions.canReadBoard(loaded.rootBoard, "company")).toBe(false);
+		expect(permissions.canReadBoard(loaded.rootBoard, "sibling")).toBe(false);
 	});
 });
 

@@ -177,12 +177,14 @@ test("focused copy tooltip follows resized frames, safe areas and the visual vie
 	});
 	await expect.poll(() => page.locator(".canvas-top-chrome").evaluate(element => element.getBoundingClientRect().top)).toBe(68);
 	const geometry = await expectTooltipInside(tooltip);
-	expect(geometry.rect.right).toBeCloseTo(geometry.bounds.right, 0);
 	await expect(tooltip).toHaveAttribute("data-placement", "below");
 	const anchor = await link.evaluate(element => {
 		const rect = element.getBoundingClientRect();
 		return { bottom: rect.bottom, center: rect.left + rect.width / 2 };
 	});
+	const width = geometry.rect.right - geometry.rect.left;
+	const expectedLeft = Math.max(geometry.bounds.left, Math.min(anchor.center - width / 2, geometry.bounds.right - width));
+	expect(geometry.rect.left).toBeCloseTo(expectedLeft, 0);
 	expect(geometry.rect.top).toBeGreaterThanOrEqual(anchor.bottom + 5.5);
 	const arrow = await tooltip.evaluate(element =>
 		parseFloat(getComputedStyle(element).getPropertyValue("--share-tooltip-arrow-x")));

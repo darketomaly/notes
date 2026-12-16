@@ -2,7 +2,7 @@ import { getCanvasVisibleBounds } from "./overlay-position";
 
 const TOOLTIP_GAP = 6;
 const TOOLTIP_ARROW_INSET = 8;
-const TOOLTIP_TRIGGERS = ".share-link-button, .share-collaborators-avatar-trigger";
+const TOOLTIP_TRIGGERS = ".share-link-button, .share-collaborators-avatar-trigger, .board-picker-button";
 
 export function createShareTooltipControls(canvas: HTMLElement, toolbar: HTMLElement) {
 	const tooltip = canvas.querySelector<HTMLElement>("#share-toolbar-tooltip");

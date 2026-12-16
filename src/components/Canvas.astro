@@ -72,9 +72,34 @@ import "../styles/canvas.css";
 			>
 				<span class="share-invite-button-icon" aria-hidden="true">+</span>
 			</button>
+			<button class="board-picker-button" id="board-picker-button" type="button" aria-label="Boards"
+				aria-haspopup="dialog" aria-expanded="false" aria-controls="share-board-picker" hidden disabled>
+				<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+					stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+					<rect x="3" y="3" width="7" height="7" rx="1"></rect>
+					<rect x="14" y="3" width="7" height="7" rx="1"></rect>
+					<rect x="3" y="14" width="7" height="7" rx="1"></rect>
+					<rect x="14" y="14" width="7" height="7" rx="1"></rect>
+				</svg>
+			</button>
 		</div>
 	</div>
 	<span class="share-toolbar-tooltip" id="share-toolbar-tooltip" role="tooltip" hidden></span>
+	<section class="board-picker-popover" id="share-board-picker" role="dialog" aria-modal="false"
+		aria-labelledby="board-picker-title" hidden>
+		<div class="board-picker-heading">
+			<h2 id="board-picker-title">Boards</h2>
+			<button type="button" data-board-picker-close>Close</button>
+		</div>
+		<label for="board-picker-search">Search board titles</label>
+		<input id="board-picker-search" type="search" autocomplete="off" data-board-picker-search />
+		<p role="status" aria-live="polite" data-board-picker-status></p>
+		<div data-board-picker-list></div>
+		<div class="board-picker-actions">
+			<button type="button" data-board-picker-retry hidden>Retry</button>
+			<button type="button" data-board-picker-more hidden>Load more</button>
+		</div>
+	</section>
 	<section class="share-roster-popover" id="share-roster-popover" role="dialog" aria-modal="false"
 		aria-labelledby="share-roster-title" hidden>
 		<div class="share-roster-heading">

@@ -1,0 +1,56 @@
+.board-picker-popover {
+	position: absolute;
+	z-index: 22;
+	width: 380px;
+	padding: 0.75rem;
+	border: 1px solid #3f3f3f;
+	border-radius: 0.62rem;
+	background: #232323;
+	box-shadow: 0 12px 26px #0006;
+	overflow: auto;
+	overscroll-behavior: contain;
+	touch-action: auto;
+}
+
+.board-picker-popover[hidden], .board-picker-popover button[hidden] { display: none; }
+.board-picker-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.board-picker-heading h2 { margin: 0; font-size: 1rem; }
+.board-picker-popover label { display: block; margin-top: 0.6rem; font-size: 0.85rem; }
+.board-picker-popover input {
+	width: 100%;
+	margin-top: 4px;
+	padding: 6px 8px;
+	border: 1px solid #3b3d42;
+	border-radius: 0.4rem;
+	background: #151515;
+	color: #f3f6ff;
+	font: inherit;
+	font-size: 16px;
+}
+.board-picker-popover button {
+	padding: 6px 10px;
+	border: 1px solid #3b3d42;
+	border-radius: 0.4rem;
+	background: #1a1d23;
+	color: #f3f6ff;
+	font: inherit;
+	cursor: pointer;
+}
+.board-picker-popover button:hover { border-color: #657083; background: #262c36; }
+.board-picker-popover button:focus-visible, .board-picker-popover input:focus-visible {
+	outline: 2px solid #7ea6ff;
+	outline-offset: -2px;
+}
+.board-picker-popover button:disabled { opacity: 0.5; cursor: default; }
+[data-board-picker-status] { margin: 0.5rem 0; color: #b7becd; font-size: 0.85rem; overflow-wrap: anywhere; }
+[data-board-picker-status][data-tone="error"] { color: #ffb4b4; }
+[data-board-picker-list] h3 { margin: 0.65rem 0 0.3rem; font-size: 0.85rem; color: #b7becd; }
+[data-board-picker-list] ul { list-style: none; padding: 0; margin: 0; }
+[data-board-picker-list] li + li { margin-top: 4px; }
+[data-board-picker-list] button { display: block; width: 100%; text-align: left; overflow-wrap: anywhere; }
+.board-picker-name, .board-picker-detail { display: block; }
+.board-picker-detail { margin-top: 2px; color: #b7becd; font-size: 0.78rem; }
+.board-picker-actions { display: flex; gap: 6px; margin-top: 8px; }
+@media (any-pointer: coarse), (max-width: 760px), (max-height: 500px) {
+	.board-picker-popover button, .board-picker-popover input { min-height: 44px; min-width: 44px; }
+}

@@ -122,6 +122,10 @@ import { createNoteEditHistoryController } from "./canvas/note-edit-history";
 import { createShareInviteControls } from "./canvas/share-invite-controls";
 import { createShareLinkControls } from "./canvas/share-link-controls";
 import { createShareTooltipControls } from "./canvas/share-tooltips";
+import { createAccessibleBoardsClient } from "./canvas/boards/client";
+import { collectLiveBoards } from "./canvas/boards/live";
+import { createBoardPickerControls } from "./canvas/board-picker-controls";
+import { createBoardNavigation, type BoardNavigationTarget } from "./canvas/board-navigation";
 import { createCanvasStatusPillController } from "./canvas/status-pill";
 import { createNotesUserSuggestionsClient } from "./canvas/sharing/user-suggestions-client";
 import {
@@ -469,6 +473,7 @@ export function initCanvas(): void {
 	let chromeControls: ReturnType<typeof createCanvasChromeControls> | null = null;
 	let selectionMode: ReturnType<typeof createCanvasSelectionMode> | null = null;
 	let itemCommandControls: ReturnType<typeof createItemCommandControls> | null = null;
+	let boardPickerControls: ReturnType<typeof createBoardPickerControls> | null = null;
 	const selectionControls = createSelectionControls({ canvas: dom.canvas, onDidChange: () => {
 		chromeControls?.refresh();
 		selectionMode?.refresh();
@@ -561,6 +566,7 @@ export function initCanvas(): void {
 		{ workspaceId: DEFAULT_SHARE_WORKSPACE_ID, ownerUserId: null },
 	);
 	let authenticatedSessionUserId: string | null = null;
+	let verifiedDirectoryUserId: string | null = null;
 	const getTabSyncScopeKey = (): string => {
 		const ownerScope = activePersistenceContext.ownerUserId ?? "self";
 		return `${activePersistenceContext.workspaceId}:${authenticatedSessionUserId ?? "signed-out"}:${ownerScope}`;
@@ -623,6 +629,7 @@ export function initCanvas(): void {
 			cameraControls.setState(remembered ? { ...camera, ...remembered } : camera);
 		},
 		onDidNavigate: () => {
+			boardPickerControls?.close();
 			selectionMode?.exit();
 			itemCommandControls?.close();
 			clearConnectionPreview();
@@ -685,7 +692,7 @@ export function initCanvas(): void {
 		getActiveEditorItem: activeEditorItem,
 		canReadDocument: () => permissionsController.canReadDocument(),
 		shouldDeferContent: () => Boolean(autosaveController?.hasPendingChanges()) ||
-			activeHistoryTransactions.size > 0 || isHydratingPersistenceDocument || returnToOwnHomeAfterHydration,
+			activeHistoryTransactions.size > 0 || isHydratingPersistenceDocument || returnToOwnHomeAfterHydration || isNavigatingDocument,
 		hasActiveEditor: hasActiveInlineEditor,
 		finishEditing: () => {
 			textToolbarController.blurActiveEditor();
@@ -752,7 +759,7 @@ export function initCanvas(): void {
 		getCurrentDocumentUpdatedAt: () => canvasState.getDocumentMetadata().updatedAt,
 		shouldDeferRemoteDocumentApply: remoteContentController.shouldDeferApply,
 		shouldDeferCommittedDocumentRead: () => !permissionsController.canReadDocument() ||
-			Boolean(autosaveController?.hasPendingChanges()) || isHydratingPersistenceDocument || returnToOwnHomeAfterHydration,
+			Boolean(autosaveController?.hasPendingChanges()) || isHydratingPersistenceDocument || returnToOwnHomeAfterHydration || isNavigatingDocument,
 		onRemoteDocumentObserved: remoteContentController.observeRemoval,
 		loadCommittedDocument: () => loadCommittedDocumentForCurrentScope(),
 		onStatusChange: (status) => tabSyncStatusController.setStatus(status),
@@ -770,7 +777,7 @@ export function initCanvas(): void {
 	let queuedAuthContextRefresh = false;
 	let queuedAuthContextForceHydrate = false;
 	let returnToOwnHomeAfterHydration = false;
-	let isNavigatingToOwnHome = false;
+	let isNavigatingDocument = false;
 	const assetsClient = createNotesAssetsClient();
 	const onAssetAuthError = () => applyResolvedAccessState(createDeniedCanvasDocumentAccessState("login-required"));
 	assetRendering = createCanvasAssetRendering({ client: assetsClient, onAuthError: onAssetAuthError });
@@ -780,7 +787,7 @@ export function initCanvas(): void {
 		element: assetUploadElement,
 		client: assetsClient,
 		privateAssets: !isLocalDevelopmentMode && import.meta.env.PUBLIC_NOTES_PRIVATE_ASSETS_ENABLED === "true",
-		getScope: () => canEditCurrentBoard() && !isHydratingPersistenceDocument && !isNavigatingToOwnHome
+		getScope: () => canEditCurrentBoard() && !isHydratingPersistenceDocument && !isNavigatingDocument
 			? getReadableAssetScope(true) : null,
 		onAuthError: onAssetAuthError,
 	});
@@ -788,6 +795,7 @@ export function initCanvas(): void {
 	let resolvedBoardLinkContextBoardId: string | null = null;
 	let resolvedBoardLinkContextBoardTitle: string | null = null;
 	let failedBoardLinkContextBoardId: string | null = null;
+	let boardLinkResolutionGeneration = 0;
 	let authStateRefreshIntervalHandle: ReturnType<typeof setInterval> | null = null;
 
 	const scrollbarsControls = createCanvasScrollbarsControls({
@@ -826,6 +834,80 @@ export function initCanvas(): void {
 	});
 	const boardLinkResolverClient = createNotesBoardLinkResolverClient();
 	const shareTooltipControls = createShareTooltipControls(dom.canvas, dom.shareToolbar);
+	const canStartBoardNavigation = (): boolean => Boolean(verifiedDirectoryUserId) &&
+		hasCompletedInitialPersistenceHydration && !isHydratingPersistenceDocument &&
+		!isNavigatingDocument && !returnToOwnHomeAfterHydration &&
+		permissionsController.getAccessState().unavailableReason !== "loading" &&
+		activeHistoryTransactions.size === 0 && !editingControls?.isComposing();
+	const getLiveDirectoryBoards = () => verifiedDirectoryUserId ? collectLiveBoards(
+		canvasState.getBoardStack()[0],
+		{ userId: verifiedDirectoryUserId, ...activePersistenceContext },
+		canReadBoardById, canEditBoardById,
+	) : [];
+	const accessibleBoardsClient = createAccessibleBoardsClient({ getDevelopmentBoards: getLiveDirectoryBoards });
+	const boardNavigation = createBoardNavigation({
+		getScope: () => verifiedDirectoryUserId ? {
+			userId: verifiedDirectoryUserId, ...activePersistenceContext,
+			key: JSON.stringify([getTabSyncScopeKey(), canvasState.getBoardStack()[0].id, currentBoard().id]),
+			signal: persistenceAdapter.getScopeSignal(),
+		} : null,
+		canStart: canStartBoardNavigation,
+		finishEditing: () => {
+			boardLinkResolutionGeneration += 1;
+			touchControls?.reset();
+			assetUploadControls?.reset();
+			textToolbarController.blurActiveEditor();
+			const active = document.activeElement;
+			if (active instanceof HTMLElement && dom.itemsLayer.contains(active)) active.blur();
+		},
+		navigateLive: target => {
+			const boardId = target.boardId ?? canvasState.getBoardStack()[0].id;
+			if (!canReadBoardById(boardId)) return false;
+			if (target.ownerUserId && target.ownerUserId !== verifiedDirectoryUserId && target.effectiveRole &&
+				target.effectiveRole !== (canEditBoardById(boardId) ? "editor" : "viewer")) return false;
+			pendingBoardIdFromUrl = null;
+			resolvedBoardLinkContextBoardId = null;
+			resolvedBoardLinkContextBoardTitle = null;
+			failedBoardLinkContextBoardId = null;
+			boardLinkResolutionGeneration += 1;
+			if (target.boardId === null) urlStateController.clearBoardShareContext();
+			boardPickerControls?.close();
+			if (navigateToBoardId(boardId)) renderBoard();
+			syncCurrentBoardIdToUrl();
+			return true;
+		},
+		flush: async () => { await autosaveController?.flush(); },
+		switchDocument: switchBoardNavigationDocument,
+		onBusyChange: busy => {
+			isNavigatingDocument = busy;
+			dom.homeAction.disabled = busy || Boolean(permissionsController.getAccessState().unavailableReason);
+			dom.noAccessHomeAction.disabled = busy;
+			syncShareUiAccessState();
+			syncCanvasSaveUiAccess();
+			if (!busy) {
+				renderBoard();
+				scheduleDeferredRemoteFlushIfIdle();
+			}
+		},
+	});
+	boardPickerControls = createBoardPickerControls({
+		canvas: dom.canvas,
+		getUserId: () => verifiedDirectoryUserId,
+		canOpen: canStartBoardNavigation,
+		getLiveBoards: getLiveDirectoryBoards,
+		listBoards: accessibleBoardsClient.list,
+		onOpen: () => {
+			shareTooltipControls.hide();
+			shareInviteControls.close();
+			shareCollaboratorsController.closeRoster();
+			shareCollaboratorPopoverControls?.close();
+			zoomIndicatorControls.closeMenu();
+			itemCommandControls?.close();
+			closeContextMenu();
+		},
+		onNavigate: board => boardNavigation.navigate(board),
+		onAuthError: () => applyResolvedAccessState(createDeniedCanvasDocumentAccessState("login-required")),
+	});
 	let shareCollaboratorPopoverControls: ReturnType<
 		typeof createShareCollaboratorPopoverControls
 	> | null = null;
@@ -1091,6 +1173,7 @@ export function initCanvas(): void {
 		const token = canvasState.beginHistoryTransaction();
 		activeHistoryTransactions.add(token);
 		chromeControls?.refresh();
+		boardPickerControls?.sync();
 		return token;
 	}
 
@@ -1098,6 +1181,7 @@ export function initCanvas(): void {
 		canvasState.commitHistoryTransaction(transactionToken);
 		if (transactionToken !== null) activeHistoryTransactions.delete(transactionToken);
 		chromeControls?.refresh();
+		boardPickerControls?.sync();
 		scheduleDeferredRemoteFlushIfIdle();
 	}
 
@@ -1105,6 +1189,7 @@ export function initCanvas(): void {
 		canvasState.cancelHistoryTransaction(transactionToken);
 		if (transactionToken !== null) activeHistoryTransactions.delete(transactionToken);
 		chromeControls?.refresh();
+		boardPickerControls?.sync();
 		scheduleDeferredRemoteFlushIfIdle();
 	}
 
@@ -1173,6 +1258,7 @@ export function initCanvas(): void {
 
 	function syncCanvasSaveUiAccess(): void {
 		chromeControls?.refresh();
+		boardPickerControls?.sync();
 		saveStatusController.setAccess({
 			visible: hasCompletedInitialPersistenceHydration && !isHydratingPersistenceDocument &&
 				!returnToOwnHomeAfterHydration && permissionsController.canEditDocument() &&
@@ -1188,7 +1274,8 @@ export function initCanvas(): void {
 		}
 
 		const activeElement = document.activeElement;
-		if (activeElement instanceof HTMLElement && dom.canvas.contains(activeElement)) {
+		if (activeElement instanceof HTMLElement && dom.canvas.contains(activeElement) &&
+			!activeElement.closest("#share-board-picker")) {
 			if (activeElement.isContentEditable) return true;
 			if ((activeElement instanceof HTMLInputElement || activeElement instanceof HTMLTextAreaElement) &&
 				!activeElement.disabled) return true;
@@ -1381,14 +1468,14 @@ export function initCanvas(): void {
 	}
 
 	function canEditCurrentBoard(): boolean {
-		return !remoteContentController.isRemovingEditor() && !isNavigatingToOwnHome &&
+		return !remoteContentController.isRemovingEditor() && !isNavigatingDocument &&
 			!returnToOwnHomeAfterHydration &&
 			canEditBoardById(currentBoard().id);
 	}
 
 	function getInteractionScope(): string | null {
 		return hasCompletedInitialPersistenceHydration && !isHydratingPersistenceDocument &&
-			!isNavigatingToOwnHome && !returnToOwnHomeAfterHydration && canReadBoardById(currentBoard().id)
+			!isNavigatingDocument && !returnToOwnHomeAfterHydration && canReadBoardById(currentBoard().id)
 			? JSON.stringify([getTabSyncScopeKey(), canvasState.getBoardStack()[0].id, currentBoard().id, canEditCurrentBoard()])
 			: null;
 	}
@@ -1454,8 +1541,10 @@ export function initCanvas(): void {
 
 	function syncShareUiAccessState(): void {
 		const canReadDocument = permissionsController.canReadDocument();
-		dom.shareToolbar.hidden = !canReadDocument;
-		dom.shareLinkButton.disabled = !canViewSharingForCurrentBoard();
+		dom.shareToolbar.hidden = !canReadDocument && verifiedDirectoryUserId === null;
+		dom.shareLinkButton.hidden = !canReadDocument;
+		dom.shareLinkButton.disabled = isNavigatingDocument || !canViewSharingForCurrentBoard();
+		boardPickerControls?.sync();
 		if (!canReadDocument) {
 			shareTooltipControls.hide();
 			dom.shareInviteButton.hidden = true;
@@ -1484,7 +1573,7 @@ export function initCanvas(): void {
 			isCurrentBoardReadable,
 			currentBoardTitle: noAccessBoardTitle,
 		});
-		dom.homeAction.disabled = isNavigatingToOwnHome ||
+		dom.homeAction.disabled = isNavigatingDocument ||
 			Boolean(permissionsController.getAccessState().unavailableReason);
 	}
 
@@ -1503,61 +1592,51 @@ export function initCanvas(): void {
 	}
 
 	async function navigateToOwnHome(): Promise<void> {
-		if (isNavigatingToOwnHome) {
-			return;
-		}
-		dom.homeAction.disabled = true;
-		dom.noAccessHomeAction.disabled = true;
-		try {
-			touchControls?.reset();
-			assetUploadControls?.reset();
-			textToolbarController.blurActiveEditor();
-			const activeElement = document.activeElement;
-			if (activeElement instanceof HTMLElement && dom.itemsLayer.contains(activeElement)) {
-				activeElement.blur();
-			}
-			isNavigatingToOwnHome = true;
-			const canStayInOwnDocument =
-				!returnToOwnHomeAfterHydration &&
-				hasCompletedInitialPersistenceHydration &&
-				!hasExternalOwnerContext() &&
-				permissionsController.canReadDocument();
-			if (!canStayInOwnDocument) {
-				await autosaveController?.flush();
-			}
-			pendingBoardIdFromUrl = null;
-			resolvedBoardLinkContextBoardId = null;
-			resolvedBoardLinkContextBoardTitle = null;
-			failedBoardLinkContextBoardId = null;
+		await boardNavigation.navigate({ ownerUserId: null, workspaceId: DEFAULT_SHARE_WORKSPACE_ID, boardId: null });
+	}
+
+	async function switchBoardNavigationDocument(target: BoardNavigationTarget): Promise<void> {
+		boardPickerControls?.close();
+		boardLinkResolutionGeneration += 1;
+		pendingBoardIdFromUrl = target.boardId;
+		resolvedBoardLinkContextBoardId = target.boardId;
+		resolvedBoardLinkContextBoardTitle = target.boardTitle ?? null;
+		failedBoardLinkContextBoardId = null;
+		if (target.boardId) {
+			document.title = `Notes | ${target.boardTitle ?? "Board"}`;
+			urlStateController.replaceBoardId(target.boardId);
+			urlStateController.publishPageTitle(document.title);
+		} else {
 			urlStateController.clearBoardShareContext();
-			if (canStayInOwnDocument) {
-				if (canvasState.navigateToPathIndex(0)) {
-					renderBoard();
+		}
+		returnToOwnHomeAfterHydration = true;
+		activePersistenceContext = {
+			workspaceId: target.workspaceId,
+			ownerUserId: target.ownerUserId === verifiedDirectoryUserId ? null : target.ownerUserId,
+		};
+		shareCollaboratorsDataController.reset();
+		shareInviteControls.close();
+		shareCollaboratorPopoverControls?.close();
+		shareCollaboratorsController.clear();
+		applyResolvedAccessState(createDeniedCanvasDocumentAccessState("loading"));
+		renderBoard();
+		const signal = persistenceAdapter.getScopeSignal();
+		try {
+			await hydrateCanvasFromPersistence(signal);
+			signal.throwIfAborted();
+			if (!permissionsController.canReadDocument()) throw new Error("Could not open this board. Check your access and try again.");
+			if (target.boardId) {
+				applyPendingBoardIdFromUrl();
+				if (currentBoard().id !== target.boardId || !canReadBoardById(target.boardId)) {
+					applyResolvedAccessState(createDeniedCanvasDocumentAccessState());
+					throw new Error("This board is no longer available or you no longer have access.");
 				}
-				syncCurrentBoardIdToUrl();
-				return;
 			}
-			canvasState.clearHistory();
-			activeHistoryTransactions.clear();
-			remoteContentController.reset();
-			autosaveController?.reset();
-			assetRendering?.reset();
-			activePersistenceContext = {
-				workspaceId: DEFAULT_SHARE_WORKSPACE_ID,
-				ownerUserId: null,
-			};
-			shareCollaboratorsDataController.reset();
-			shareInviteControls.close();
-			shareCollaboratorPopoverControls?.close();
-			shareCollaboratorsController.clear();
-			returnToOwnHomeAfterHydration = true;
-			await hydrateCanvasFromPersistence();
 		} finally {
-			isNavigatingToOwnHome = false;
-			dom.homeAction.disabled = Boolean(permissionsController.getAccessState().unavailableReason);
-			dom.noAccessHomeAction.disabled = false;
-			syncShareUiAccessState();
-			syncCanvasSaveUiAccess();
+			if (returnToOwnHomeAfterHydration) {
+				returnToOwnHomeAfterHydration = false;
+				renderBoard();
+			}
 		}
 	}
 
@@ -1682,7 +1761,7 @@ export function initCanvas(): void {
 	}
 
 	async function resolveBoardLinkContextFromPendingBoardIdIfNeeded(): Promise<boolean> {
-		if (isLocalDevelopmentMode) {
+		if (isLocalDevelopmentMode || isNavigatingDocument) {
 			return false;
 		}
 
@@ -1703,13 +1782,14 @@ export function initCanvas(): void {
 			return false;
 		}
 
+		const resolutionGeneration = boardLinkResolutionGeneration;
 		try {
 			const previousResolvedBoardLinkContextBoardId = resolvedBoardLinkContextBoardId;
 			const resolvedBoardLink = await boardLinkResolverClient.resolveBoardLink({
 				boardId: requestedBoardId,
 			});
 			const currentRequestedBoardId = normalizeBoardId(pendingBoardIdFromUrl) ?? "";
-			if (currentRequestedBoardId !== requestedBoardId) {
+			if (currentRequestedBoardId !== requestedBoardId || resolutionGeneration !== boardLinkResolutionGeneration) {
 				return false;
 			}
 			resolvedBoardLinkContextBoardId = requestedBoardId;
@@ -1740,7 +1820,7 @@ export function initCanvas(): void {
 			return true;
 		} catch (error) {
 			const currentRequestedBoardId = normalizeBoardId(pendingBoardIdFromUrl) ?? "";
-			if (currentRequestedBoardId !== requestedBoardId) {
+			if (currentRequestedBoardId !== requestedBoardId || resolutionGeneration !== boardLinkResolutionGeneration || isNavigatingDocument) {
 				return false;
 			}
 			resolvedBoardLinkContextBoardTitle = null;
@@ -1804,8 +1884,13 @@ export function initCanvas(): void {
 	}
 
 	function applyResolvedAccessState(state: CanvasDocumentAccessState): void {
+		if (state.unavailableReason === "login-required") {
+			verifiedDirectoryUserId = null;
+			boardPickerControls?.sync();
+		}
 		const changed = permissionsController.setAccessState(state);
 		if (!changed) {
+			syncShareUiAccessState();
 			return;
 		}
 		touchControls?.reset();
@@ -1884,6 +1969,7 @@ export function initCanvas(): void {
 				element.closest(".canvas-mode-status") ||
 				element.closest(".canvas-action-toolbar") ||
 				element.closest("#share-roster-popover") ||
+				element.closest("#share-board-picker") ||
 				element.closest("#text-toolbar") ||
 				element.closest(".toolbar") ||
 				element.closest("#zoom-indicator") ||
@@ -1985,7 +2071,7 @@ export function initCanvas(): void {
 		getScope: () => canEditCurrentBoard()
 			? JSON.stringify([getTabSyncScopeKey(), canvasState.getBoardStack()[0].id, currentBoard().id])
 			: null,
-		onCompositionChange: () => chromeControls?.refresh(),
+		onCompositionChange: () => { chromeControls?.refresh(); boardPickerControls?.sync(); },
 	});
 	selectionMode = createCanvasSelectionMode({
 		canvas: dom.canvas, selection: selectionControls, itemElements,
@@ -1995,7 +2081,7 @@ export function initCanvas(): void {
 	chromeControls = createCanvasChromeControls({
 		canvas: dom.canvas,
 		getState: () => ({
-			readable: canReadBoardById(currentBoard().id) && !isHydratingPersistenceDocument && !isNavigatingToOwnHome && !returnToOwnHomeAfterHydration,
+			readable: canReadBoardById(currentBoard().id) && !isHydratingPersistenceDocument && !isNavigatingDocument && !returnToOwnHomeAfterHydration,
 			editable: canEditCurrentBoard() && activeHistoryTransactions.size === 0 && !editingControls?.isComposing(),
 			canUndo: canvasState.canUndoHistory() || Boolean(noteEditHistory?.hasChanges()),
 			canRedo: canvasState.canRedoHistory() && !noteEditHistory?.hasChanges(),
@@ -3747,6 +3833,11 @@ export function initCanvas(): void {
 			assetRendering?.endRender();
 			return;
 		}
+		if (isNavigatingDocument) {
+			// Create destination interactions after the handoff releases its edit lock.
+			assetRendering?.endRender();
+			return;
+		}
 		const scopeKey = JSON.stringify([getTabSyncScopeKey(), currentBoard().id, canEditCurrentBoard()]);
 		if (renderedScopeKey !== null && scopeKey !== renderedScopeKey) itemRendering.reset();
 		renderedScopeKey = scopeKey;
@@ -4651,6 +4742,7 @@ export function initCanvas(): void {
 		urlStateController.dispose();
 		shareLinkControls.dispose();
 		shareTooltipControls.dispose();
+		boardPickerControls?.dispose();
 		statusPillController.dispose();
 		saveStatusController.dispose();
 		assetUploadControls?.dispose();
@@ -4704,6 +4796,7 @@ export function initCanvas(): void {
 			authenticatedSessionUserId = session.authenticated
 				? resolveSessionUserId(session)
 				: null;
+			verifiedDirectoryUserId = authenticatedSessionUserId;
 			const nextAuthContextKey = getAuthContextKey(session);
 			const authContextChanged = nextAuthContextKey !== lastHydratedAuthContextKey;
 			if (!session.authenticated) {
@@ -4713,6 +4806,11 @@ export function initCanvas(): void {
 			}
 			if (authContextChanged) {
 				applyResolvedAccessState(createDeniedCanvasDocumentAccessState("loading"));
+			}
+			syncShareUiAccessState();
+			if (isNavigatingDocument && !authContextChanged) {
+				lastHydratedAuthContextKey = nextAuthContextKey;
+				return;
 			}
 			const resolvedBoardContext = await resolveBoardLinkContextFromPendingBoardIdIfNeeded();
 			if (session.authenticated && !hasExternalOwnerContext() && activePersistenceContext.ownerUserId) {
@@ -4740,6 +4838,8 @@ export function initCanvas(): void {
 				}
 			}
 		} catch (error) {
+			verifiedDirectoryUserId = null;
+			boardPickerControls?.sync();
 			lastHydratedAuthContextKey ??= SESSION_UNAVAILABLE_CONTEXT_KEY;
 			applyResolvedAccessState(createDeniedCanvasDocumentAccessState("load-failed"));
 			console.error("Failed to refresh notes auth context.", error);
@@ -4754,7 +4854,7 @@ export function initCanvas(): void {
 		}
 	}
 
-	async function hydrateCanvasFromPersistence(): Promise<void> {
+	async function hydrateCanvasFromPersistence(signal?: AbortSignal): Promise<void> {
 		if (isHydratingPersistenceDocument) {
 			queuedPersistenceHydration = true;
 			return;
@@ -4766,7 +4866,8 @@ export function initCanvas(): void {
 
 		isHydratingPersistenceDocument = true;
 		try {
-			let persistedDocument = await persistenceAdapter.loadDocument();
+			let persistedDocument = await persistenceAdapter.loadDocument(signal);
+			signal?.throwIfAborted();
 			if (!permissionsController.canReadDocument()) {
 				returnToOwnHomeAfterHydration = false;
 				renderBoard();
@@ -4813,6 +4914,7 @@ export function initCanvas(): void {
 		} finally {
 			hasCompletedInitialPersistenceHydration = true;
 			isHydratingPersistenceDocument = false;
+			syncShareUiAccessState();
 			syncCanvasSaveUiAccess();
 			scheduleDeferredRemoteFlushIfIdle();
 			scheduleShareCollaboratorsRefresh({ force: true, suppressErrorStatus: true });

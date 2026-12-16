@@ -138,7 +138,8 @@
 }
 
 .share-invite-button,
-.share-link-button {
+.share-link-button,
+.board-picker-button {
 	appearance: none;
 	display: inline-flex;
 	align-items: center;
@@ -159,7 +160,8 @@
 }
 
 .share-invite-button[hidden],
-.share-link-button[hidden] {
+.share-link-button[hidden],
+.board-picker-button[hidden] {
 	display: none;
 }
 
@@ -174,18 +176,23 @@
 .share-invite-button:focus-visible,
 .share-invite-button[aria-expanded="true"],
 .share-link-button:not(:disabled):hover,
-.share-link-button:focus-visible {
+.share-link-button:focus-visible,
+.board-picker-button:not(:disabled):hover,
+.board-picker-button:focus-visible,
+.board-picker-button[aria-expanded="true"] {
 	border-color: #4b4e56;
 	background: rgba(255, 255, 255, 0.08);
 	box-shadow: 0 0 0 1px var(--glow-soft), 0 0 14px var(--glow-strong);
 }
 
 .share-invite-button:focus-visible,
-.share-link-button:focus-visible {
+.share-link-button:focus-visible,
+.board-picker-button:focus-visible {
 	outline: none;
 }
 
-.share-link-button:disabled {
+.share-link-button:disabled,
+.board-picker-button:disabled {
 	opacity: 0.5;
 	cursor: default;
 }

@@ -2,12 +2,19 @@ export const ACCESSIBLE_BOARDS_VERSION = "notes-accessible-boards.v1";
 export const BOARD_LIST_LIMIT = 50;
 export const BOARD_QUERY_MAX_LENGTH = 120;
 
+export interface AccessibleBoardAncestor {
+	boardId: string;
+	boardTitle: string;
+	effectiveRole?: "owner" | "editor" | "viewer";
+}
+
 export interface AccessibleBoard {
 	ownerUserId: string;
 	workspaceId: string;
 	boardId: string;
 	boardTitle: string;
 	effectiveRole: "owner" | "editor" | "viewer";
+	ancestors?: AccessibleBoardAncestor[];
 }
 
 export interface AccessibleBoardsPage {
@@ -41,6 +48,23 @@ export function parseAccessibleBoardsPage(value: unknown, userId: string, limit:
 			ownerUserId, workspaceId: entry.workspaceId, boardId: entry.boardId,
 			boardTitle: entry.boardTitle.trim(), effectiveRole,
 		};
+		if (entry.ancestors !== undefined) {
+			if (!Array.isArray(entry.ancestors)) return null;
+			const seen = new Set([board.boardId]);
+			const ancestors: AccessibleBoardAncestor[] = [];
+			for (const ancestor of entry.ancestors) {
+				if (!isRecord(ancestor) || typeof ancestor.boardId !== "string" ||
+					!/^[A-Za-z0-9._-]{1,128}$/.test(ancestor.boardId) || seen.has(ancestor.boardId) ||
+					typeof ancestor.boardTitle !== "string" || !ancestor.boardTitle.trim() ||
+					!["owner", "editor", "viewer"].includes(String(ancestor.effectiveRole)) ||
+					(ancestor.effectiveRole === "owner") !== (ownerUserId === userId)) return null;
+				const role = ancestor.effectiveRole;
+				if (role !== "owner" && role !== "editor" && role !== "viewer") return null;
+				seen.add(ancestor.boardId);
+				ancestors.push({ boardId: ancestor.boardId, boardTitle: ancestor.boardTitle.trim(), effectiveRole: role });
+			}
+			board.ancestors = ancestors;
+		}
 		const identity = boardIdentity(board);
 		if (identities.has(identity)) return null;
 		identities.add(identity);

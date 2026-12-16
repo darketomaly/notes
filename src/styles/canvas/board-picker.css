@@ -1,4 +1,6 @@
 .board-picker-popover {
+	--board-indent-step: 14px;
+	--board-max-indent: 112px;
 	position: absolute;
 	z-index: 22;
 	width: 380px;
@@ -10,8 +12,11 @@
 	overflow: auto;
 	overscroll-behavior: contain;
 	touch-action: auto;
+	scrollbar-color: var(--ui-scrollbar-thumb-firefox) transparent;
 }
 
+.board-picker-popover::-webkit-scrollbar-track,
+.board-picker-popover::-webkit-scrollbar-corner { background: transparent; }
 .board-picker-popover[hidden], .board-picker-popover button[hidden] { display: none; }
 .board-picker-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .board-picker-heading h2 { margin: 0; font-size: 1rem; }
@@ -47,6 +52,7 @@
 [data-board-picker-list] h3 { margin: 0.65rem 0 0.3rem; font-size: 0.85rem; color: #b7becd; }
 [data-board-picker-list] ul { list-style: none; padding: 0; margin: 0; }
 [data-board-picker-list] li + li { margin-top: 4px; }
+[data-board-picker-list] li { margin-inline-start: min(calc(var(--board-depth, 0) * var(--board-indent-step)), var(--board-max-indent)); }
 [data-board-picker-list] button { display: block; width: 100%; text-align: left; overflow-wrap: anywhere; }
 .board-picker-name, .board-picker-detail { display: block; }
 .board-picker-detail { margin-top: 2px; color: #b7becd; font-size: 0.78rem; }

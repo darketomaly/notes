@@ -160,6 +160,60 @@ test(`new and renamed ${shared ? "shared" : "own"} live groups remain reachable 
 });
 }
 
+for (const viewport of [{ width: 320, height: 480 }, { width: 1280, height: 900 }]) {
+test(`board hierarchy retains readable context, sibling order and transparent scrollbars at ${viewport.width}px`, async ({ context, page }) => {
+	await page.setViewportSize(viewport);
+	const environment = await mockNotesEnvironment(context, { ownDocument: homeDocument() });
+	const grand: WireBoard = { ...company, boardId: "grand", boardTitle: "Z Grandparent", ancestors: [] };
+	const parent: WireBoard = { ...company, boardId: "parent", boardTitle: "B Parent", ancestors: [grand] };
+	const leaf: WireBoard = {
+		...company, boardId: "leaf", boardTitle: "A Needle child", effectiveRole: "editor", ancestors: [grand, parent],
+	};
+	const sibling: WireBoard = { ...company, boardId: "sibling", boardTitle: "A Sibling", ancestors: [grand] };
+	const detached: WireBoard = { ...company, boardId: "detached", boardTitle: "A Detached", ancestors: [] };
+	await directory(context, url => url.searchParams.has("query") ? reply([leaf]) :
+		url.searchParams.has("cursor") ? reply([parent, sibling, grand]) : reply([leaf, detached], "more"));
+	let documentLoads = 0;
+	page.on("request", request => {
+		if (request.method() === "GET" && new URL(request.url()).pathname === "/v1/notes/document") documentLoads += 1;
+	});
+	await page.goto(NOTES_ORIGIN);
+	await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
+	const camera = await page.locator("#canvas-items-layer").getAttribute("style");
+	await page.getByRole("button", { name: "Boards", exact: true }).click();
+	const sharedRows = page.locator('[data-board-picker-list] button[data-owner-user-id="42"]');
+	await expect(sharedRows.locator(".board-picker-name")).toHaveText(["A Detached", "Z Grandparent", "B Parent", "A Needle child"]);
+	await expect(row(page, 42, "grand")).toHaveAttribute("data-board-context", "true");
+	await expect(row(page, 42, "parent").locator(".board-picker-detail")).toHaveText("Viewer - GitHub user 42");
+	await expect(row(page, 42, "leaf").locator(".board-picker-detail")).toHaveText("Editor - GitHub user 42");
+	await page.getByRole("button", { name: "Load more", exact: true }).click();
+	await expect(sharedRows.locator(".board-picker-name")).toHaveText(["A Detached", "Z Grandparent", "A Sibling", "B Parent", "A Needle child"]);
+	await expect(row(page, 42, "grand")).not.toHaveAttribute("data-board-context");
+	await page.getByLabel("Search board titles").fill("Needle");
+	await expect(page.locator("[data-board-picker-status]")).toHaveText("1 matching board.");
+	await expect(sharedRows.locator(".board-picker-name")).toHaveText(["Z Grandparent", "B Parent", "A Needle child"]);
+	const geometry = await sharedRows.evaluateAll(elements => elements.map(element => ({
+		x: element.getBoundingClientRect().x, height: element.getBoundingClientRect().height,
+		depth: element.getAttribute("data-board-depth"),
+	})));
+	expect(geometry.map(row => row.depth)).toEqual(["0", "1", "2"]);
+	expect(geometry[1].x - geometry[0].x).toBeCloseTo(14, 0);
+	expect(geometry[2].x - geometry[1].x).toBeCloseTo(14, 0);
+	for (const row of geometry) expect(row.height).toBeGreaterThanOrEqual(44);
+	const scrollbar = await page.locator("#share-board-picker").evaluate(element => ({
+		colors: getComputedStyle(element).scrollbarColor,
+		track: getComputedStyle(element, "::-webkit-scrollbar-track").backgroundColor,
+		corner: getComputedStyle(element, "::-webkit-scrollbar-corner").backgroundColor,
+	}));
+	expect(scrollbar.colors).toMatch(/(?:transparent|rgba\(0, 0, 0, 0\))$/);
+	expect(scrollbar.track).toBe("rgba(0, 0, 0, 0)");
+	expect(scrollbar.corner).toBe("rgba(0, 0, 0, 0)");
+	expect(documentLoads).toBe(1);
+	expect(environment.getCloudWrites()).toHaveLength(0);
+	expect(await page.locator("#canvas-items-layer").getAttribute("style")).toBe(camera);
+});
+}
+
 test("cross-document navigation drains held and newer saves in the original owner scope", async ({ context, page }) => {
 	const environment = await mockNotesEnvironment(context, { ownDocument: homeDocument(), sharedRole: "editor" });
 	await directory(context, () => reply([own, child, { ...company, effectiveRole: "editor" }]));
@@ -626,7 +680,7 @@ test("LAN development discovery uses live own boards with zero cloud calls or do
 	await page.goto("http://192.168.56.77:4387");
 	await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
 	await page.getByRole("button", { name: "Boards", exact: true }).click();
-	await page.getByRole("button", { name: "Child, Your board", exact: true }).click();
+	await page.getByRole("button", { name: "Child, Your board, level 2", exact: true }).click();
 	await expect(page.locator("#board-breadcrumbs")).toHaveText("Home/Child");
 	expect(await page.evaluate(() => localStorage.getItem("notes.canvas.document.development"))).toBe(serialized);
 	expect(cloudCalls).toBe(0);

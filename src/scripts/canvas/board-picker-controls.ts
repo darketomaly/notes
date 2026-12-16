@@ -2,6 +2,8 @@ import { CanvasCloudAuthError } from "./cloud-persistence";
 import { positionCanvasOverlay } from "./overlay-position";
 import { BOARD_QUERY_MAX_LENGTH, boardIdentity, type AccessibleBoard, type AccessibleBoardsPage } from "./boards/contracts";
 import type { CanvasCloudRequestPhase } from "./cloud-requests";
+import type { BoardNavigationTarget } from "./board-navigation";
+import { buildBoardDirectory, type BoardDirectoryEntry } from "./boards/hierarchy";
 
 const SEARCH_DEBOUNCE_MS = 250;
 const ACTIVATION_CHAIN_MAX_MS = 800;
@@ -19,7 +21,7 @@ export function createBoardPickerControls({
 		onProgress?: (phase: CanvasCloudRequestPhase) => void;
 	}) => Promise<AccessibleBoardsPage>;
 	onOpen: () => void;
-	onNavigate: (board: AccessibleBoard) => Promise<void>;
+	onNavigate: (board: BoardNavigationTarget) => Promise<void>;
 	onAuthError: () => void;
 }) {
 	const button = canvas.querySelector<HTMLButtonElement>("#board-picker-button");
@@ -39,7 +41,7 @@ export function createBoardPickerControls({
 	let request: AbortController | null = null;
 	let timer: ReturnType<typeof setTimeout> | null = null;
 	const rows = new Map<string, AccessibleBoard>();
-	let renderedRows = new Map<string, AccessibleBoard>();
+	let renderedRows = new Map<string, BoardDirectoryEntry>();
 	let liveBoards: AccessibleBoard[] = [];
 	let nextCursor: string | null = null;
 	let lastCursor: string | null = null;
@@ -89,7 +91,7 @@ export function createBoardPickerControls({
 		status.textContent = text;
 		status.dataset.tone = error ? "error" : "normal";
 	};
-	const select = async (board: AccessibleBoard): Promise<void> => {
+	const select = async (board: BoardDirectoryEntry): Promise<void> => {
 		if (!current(generation) || navigating) return;
 		stopRequest();
 		const version = ++generation;
@@ -118,41 +120,36 @@ export function createBoardPickerControls({
 		for (const control of list.querySelectorAll<HTMLButtonElement>("button")) control.disabled = navigating;
 	};
 	const render = (): number => {
-		const visible = new Map(rows);
-		const needle = query.trim().toLowerCase();
-		for (const board of liveBoards) {
-			const key = boardIdentity(board);
-			if (board.boardTitle.toLowerCase().includes(needle)) visible.set(key, {
-				...board, effectiveRole: visible.get(key)?.effectiveRole ?? board.effectiveRole,
-			});
-			else visible.delete(key);
-		}
+		const directory = buildBoardDirectory(rows.values(), liveBoards, query);
 		list.replaceChildren();
-		renderedRows = visible;
+		renderedRows = new Map(directory.rows.map(row => [boardIdentity(row.board), row.board]));
 		for (const own of [true, false]) {
-			const group = [...visible.values()].filter(board => (board.ownerUserId === userId) === own)
-				.sort((left, right) => left.boardTitle.localeCompare(right.boardTitle) || boardIdentity(left).localeCompare(boardIdentity(right)));
+			const group = directory.rows.filter(row => (row.board.ownerUserId === userId) === own);
 			if (!group.length) continue;
 			const heading = document.createElement("h3");
 			heading.textContent = own ? "Your boards" : "Shared with you";
 			list.append(heading);
 			const members = document.createElement("ul");
-			for (const board of group) {
+			for (const { board, depth, context } of group) {
 				const item = document.createElement("li");
+				item.style.setProperty("--board-depth", String(depth));
 				const control = document.createElement("button");
 				control.type = "button";
 				control.dataset.boardId = board.boardId;
 				control.dataset.ownerUserId = board.ownerUserId;
 				control.dataset.workspaceId = board.workspaceId;
 				control.dataset.boardKey = boardIdentity(board);
+				control.dataset.boardDepth = String(depth);
+				if (context) control.dataset.boardContext = "true";
 				const title = document.createElement("span");
 				title.className = "board-picker-name";
 				title.textContent = board.boardTitle;
 				const detail = document.createElement("span");
 				detail.className = "board-picker-detail";
-				detail.textContent = own ? "Your board" : `${board.effectiveRole === "editor" ? "Editor" : "Viewer"} - GitHub user ${board.ownerUserId}`;
+				detail.textContent = own ? "Your board" :
+					`${board.effectiveRole === "editor" ? "Editor" : board.effectiveRole === "viewer" ? "Viewer" : "Shared board"} - GitHub user ${board.ownerUserId}`;
 				if (board.workspaceId !== "default") detail.textContent += ` - ${board.workspaceId}`;
-				control.setAttribute("aria-label", `${board.boardTitle}, ${detail.textContent}`);
+				control.setAttribute("aria-label", `${board.boardTitle}, ${detail.textContent}, level ${depth + 1}`);
 				control.append(title, detail);
 				item.append(control);
 				members.append(item);
@@ -160,7 +157,7 @@ export function createBoardPickerControls({
 			list.append(members);
 		}
 		refreshControls();
-		return visible.size;
+		return query.trim() ? directory.matchCount : directory.rows.length;
 	};
 	const fetchPage = async (cursor: string | null): Promise<void> => {
 		stopRequest();
@@ -186,7 +183,8 @@ export function createBoardPickerControls({
 			loading = false;
 			liveBoards = getLiveBoards();
 			const count = render();
-			message(count ? `${count} board${count === 1 ? "" : "s"} shown.` : query.trim() ? "No boards match this search." : "No accessible boards yet.");
+			message(count ? query.trim() ? `${count} matching board${count === 1 ? "" : "s"}.` :
+				`${count} board${count === 1 ? "" : "s"} shown.` : query.trim() ? "No boards match this search." : "No accessible boards yet.");
 			place();
 		} catch (error) {
 			if (controller.signal.aborted || !current(version)) return;

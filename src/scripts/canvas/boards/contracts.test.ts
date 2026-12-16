@@ -35,4 +35,32 @@ describe("accessible boards contract", () => {
 	it("rejects a response exceeding the requested page size", () => {
 		expect(parseAccessibleBoardsPage(page([own, shared]), "7", 1)).toBeNull();
 	});
+
+	it("parses ordered readable ancestors with their individual effective roles", () => {
+		const ancestors = [
+			{ boardId: "company", boardTitle: " Company ", effectiveRole: "viewer" },
+			{ boardId: "team", boardTitle: "Team", effectiveRole: "editor" },
+		];
+		expect(parseAccessibleBoardsPage(page([{ ...shared, ancestors }]), "7", 50)?.boards[0].ancestors).toEqual([
+			{ ...ancestors[0], boardTitle: "Company" }, ancestors[1],
+		]);
+		expect(parseAccessibleBoardsPage(page([{ ...own, ancestors: [] }]), "7", 50)?.boards[0].ancestors).toEqual([]);
+	});
+
+	it.each([
+		null,
+		{},
+		[{ boardId: "home", boardTitle: "Self", effectiveRole: "viewer" }],
+		[{ boardId: "invalid id", boardTitle: "Parent", effectiveRole: "viewer" }],
+		[{ boardId: "parent", boardTitle: " ", effectiveRole: "viewer" }],
+		[{ boardId: "parent", boardTitle: "Parent", effectiveRole: "owner" }],
+		[{ boardId: "parent", boardTitle: "Parent" }],
+		[{ boardId: "parent", boardTitle: "Parent", effectiveRole: "admin" }],
+		[
+			{ boardId: "parent", boardTitle: "Parent", effectiveRole: "viewer" },
+			{ boardId: "parent", boardTitle: "Duplicate", effectiveRole: "viewer" },
+		],
+	].map(ancestors => [ancestors]))("rejects malformed, cyclic or inconsistent ancestor metadata %#", ancestors => {
+		expect(parseAccessibleBoardsPage(page([{ ...shared, ancestors }]), "7", 50)).toBeNull();
+	});
 });

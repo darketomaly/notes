@@ -844,6 +844,8 @@ export function initCanvas(): void {
 		canvasState.getBoardStack()[0],
 		{ userId: verifiedDirectoryUserId, ...activePersistenceContext },
 		canReadBoardById, canEditBoardById,
+		permissionsController.getAccessState().scopeBoardId === canvasState.getBoardStack()[0].id
+			? permissionsController.getAccessState().readableAncestors : undefined,
 	) : [];
 	const accessibleBoardsClient = createAccessibleBoardsClient({ getDevelopmentBoards: getLiveDirectoryBoards });
 	const boardNavigation = createBoardNavigation({

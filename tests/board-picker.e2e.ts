@@ -296,9 +296,23 @@ for (const role of ["viewer", "editor"] as const) {
 		let version = 1;
 		let reads = 0;
 		let writes = 0;
-		const envelope = () => ({
-			workspaceId: "default", ownerUserId: 42, version, document,
-			scope: { boardId: project.boardId, ancestryBoardIds: ["shared-home", SHARED_BOARD_ID, project.boardId] },
+		const departmentId = "shared-department";
+		const envelope = (boardId = project.boardId) => ({
+			workspaceId: "default", ownerUserId: 42, version,
+			document: boardId === project.boardId ? document : createCanvasDocumentSnapshot({
+				rootBoard: { id: SHARED_BOARD_ID, title: "Company", connections: [], items: [
+					{ id: "department-group", type: "group", title: "Department", x: 200, y: 200,
+						board: { id: departmentId, title: "Department", connections: [], items: [
+							{ id: "project-group", type: "group", title: project.boardTitle, x: 200, y: 200, board: document.rootBoard },
+						] } },
+				] },
+				boardPathIds: [SHARED_BOARD_ID],
+			}),
+			scope: { boardId, ancestryBoardIds: ["shared-home", SHARED_BOARD_ID, departmentId, project.boardId],
+				readableAncestors: boardId === project.boardId ? [
+					{ boardId: SHARED_BOARD_ID, boardTitle: "Company" },
+					{ boardId: departmentId, boardTitle: "Department" },
+				] : [] },
 			access: sharedEnvelope(role).access,
 		});
 		await context.route("**/v1/notes/document**", async route => {
@@ -317,9 +331,10 @@ for (const role of ["viewer", "editor"] as const) {
 				writes += 1;
 				await route.fulfill({ json: { ...envelope(), saveId: Reflect.get(payload, "saveId") } });
 			} else if (new URL(route.request().url()).searchParams.get("ownerUserId") === "42") {
-				expect(new URL(route.request().url()).searchParams.get("boardId")).toBe(project.boardId);
+				const boardId = new URL(route.request().url()).searchParams.get("boardId");
+				expect([project.boardId, SHARED_BOARD_ID]).toContain(boardId);
 				reads += 1;
-				await route.fulfill({ json: envelope() });
+				await route.fulfill({ json: envelope(boardId ?? undefined) });
 			} else await route.fallback();
 		});
 		await context.route("**/v1/notes/share/resolve-board-link**", async route => {
@@ -333,16 +348,16 @@ for (const role of ["viewer", "editor"] as const) {
 		await page.getByRole("button", { name: "Boards", exact: true }).click();
 		await row(page, 42, project.boardId).click();
 		await expect(page.locator("#canvas-no-access-state")).toBeHidden();
-		await expect(page.locator("#board-breadcrumbs")).toHaveText("Project");
+		await expect(page.locator("#board-breadcrumbs")).toHaveText("Company/Department/Project");
 		await expect(page.locator(".note-editor")).toHaveText("Inherited project note");
 		await page.locator(".note").dblclick();
 		await expect(page.locator(".note-editor")).toHaveAttribute("contenteditable", String(role === "editor"));
 		await page.getByRole("button", { name: "Boards", exact: true }).click();
 		await row(page, 42, tasks.boardId).click();
-		await expect(page.locator("#board-breadcrumbs")).toHaveText("Project/Tasks");
+		await expect(page.locator("#board-breadcrumbs")).toHaveText("Company/Department/Project/Tasks");
 		await page.getByRole("button", { name: "Boards", exact: true }).click();
 		await row(page, 42, project.boardId).click();
-		await expect(page.locator("#board-breadcrumbs")).toHaveText("Project");
+		await expect(page.locator("#board-breadcrumbs")).toHaveText("Company/Department/Project");
 		expect(reads).toBe(1);
 		expect(writes).toBe(0);
 		if (role === "editor") {
@@ -354,12 +369,21 @@ for (const role of ["viewer", "editor"] as const) {
 		}
 		await page.reload();
 		await expect(page.locator("#canvas-no-access-state")).toBeHidden();
-		await expect(page.locator("#board-breadcrumbs")).toHaveText("Project");
+		await expect(page.locator("#board-breadcrumbs")).toHaveText("Company/Department/Project");
 		await expect(page.locator(".note-editor")).toHaveText(role === "editor"
 			? "Saved directly in the inherited child" : "Inherited project note");
 		await page.locator(".note").dblclick();
 		await expect(page.locator(".note-editor")).toHaveAttribute("contenteditable", String(role === "editor"));
 		expect(reads).toBe(2);
+		if (role === "editor") await page.locator(".note-editor").fill("Saved before opening an ancestor");
+		await page.getByRole("button", { name: "Go to Company", exact: true }).click();
+		await expect(page.locator("#board-breadcrumbs")).toHaveText("Company");
+		expect(writes).toBe(role === "editor" ? 2 : 0);
+		expect(reads).toBe(3);
+		await page.locator(".group-item").dblclick();
+		await expect(page.locator("#board-breadcrumbs")).toHaveText("Company/Department");
+		await page.locator(".group-item").dblclick();
+		await expect(page.locator("#board-breadcrumbs")).toHaveText("Company/Department/Project");
 	});
 }
 

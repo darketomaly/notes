@@ -259,7 +259,10 @@ describe("createCanvasCloudDocumentPersistenceAdapter", () => {
 			requestContextProvider: () => ({ workspaceId: "default", ownerUserId: "42", boardId: "project" }),
 			fetchImpl: async () => new Response(JSON.stringify({
 				workspaceId: "default", version: 1, document,
-				scope: { boardId: scopeBoardId, ancestryBoardIds: ["home", "company", "project"] },
+				scope: {
+					boardId: scopeBoardId, ancestryBoardIds: ["home", "company", "project"],
+					readableAncestors: scopeBoardId === "project" ? [{ boardId: "company", boardTitle: "Company" }] : [],
+				},
 				access: {
 					workspaceId: "default", isWorkspaceOwner: false, canRead, canEdit,
 					effectiveRole: canRead ? canEdit ? "editor" : "viewer" : null,
@@ -271,6 +274,8 @@ describe("createCanvasCloudDocumentPersistenceAdapter", () => {
 		const access = adapter.getLastAccessState();
 		if (!loaded || !access) throw new Error("Missing projected document access.");
 		const permissions = createCanvasPermissionsController(access);
+		expect(permissions.getAccessState().readableAncestors ?? []).toEqual(allowed
+			? [{ boardId: "company", boardTitle: "Company" }] : []);
 		for (const boardId of ["project", "tasks"]) {
 			expect(permissions.canReadBoard(loaded.rootBoard, boardId)).toBe(allowed);
 			expect(permissions.canEditBoard(loaded.rootBoard, boardId)).toBe(allowed && canEdit);

@@ -8,6 +8,7 @@ import {
 	type NotesEffectiveAccess,
 } from "./sharing/contracts";
 import type { CanvasDocumentPersistenceAdapter } from "./persistence";
+import { parseReadableBoardAncestors, type ReadableBoardAncestor } from "./board-breadcrumbs";
 import {
 	CanvasCloudRequestError, CanvasCloudRetryExhaustedError,
 	getCanvasCloudJsonUploadDeadlineMs, isTransientCloudError, requestCanvasCloudJson, type CanvasFetch,
@@ -66,6 +67,7 @@ interface CloudDocumentEnvelope {
 	version: number;
 	scopeBoardId: string | null;
 	effectiveAccess: NotesEffectiveAccess | null;
+	readableAncestors: ReadableBoardAncestor[];
 	document: unknown;
 }
 
@@ -80,6 +82,7 @@ export interface CanvasDocumentAccessState {
 	canEdit: boolean;
 	scopeBoardId: string | null;
 	effectiveScopeRootBoardIds: string[];
+	readableAncestors?: ReadableBoardAncestor[];
 	unavailableReason?: CanvasDocumentUnavailableReason;
 }
 
@@ -644,6 +647,11 @@ function parseCloudDocumentEnvelope(value: unknown): CloudDocumentEnvelope {
 		(value as { scope?: unknown; scopeRootBoardId?: unknown }).scope,
 		(value as { scopeRootBoardId?: unknown }).scopeRootBoardId,
 	);
+	const scope = (value as { scope?: unknown }).scope;
+	const rawAncestors = typeof scope === "object" && scope !== null && "readableAncestors" in scope
+		? scope.readableAncestors : undefined;
+	const readableAncestors = rawAncestors === undefined ? [] : parseReadableBoardAncestors(rawAncestors, scopeBoardId);
+	if (!readableAncestors) throw new CanvasCloudRequestError(500, "Cloud document ancestors are invalid.");
 	const rawAccess = (value as { access?: unknown }).access;
 	let effectiveAccess: NotesEffectiveAccess | null = null;
 	if (rawAccess !== undefined && rawAccess !== null) {
@@ -667,6 +675,7 @@ function parseCloudDocumentEnvelope(value: unknown): CloudDocumentEnvelope {
 			version,
 			scopeBoardId,
 			effectiveAccess,
+			readableAncestors,
 			document: null,
 		};
 	}
@@ -680,6 +689,7 @@ function parseCloudDocumentEnvelope(value: unknown): CloudDocumentEnvelope {
 		version,
 		scopeBoardId,
 		effectiveAccess,
+		readableAncestors,
 		document: documentValue,
 	};
 }
@@ -764,6 +774,8 @@ function normalizeCloudAccessState(
 		canEdit: effectiveAccess.canEdit,
 		scopeBoardId: envelope.scopeBoardId,
 		effectiveScopeRootBoardIds: Array.from(effectiveScopeRootBoardIds),
+		...(effectiveAccess.canRead && document?.rootBoard.id === envelope.scopeBoardId && envelope.readableAncestors.length
+			? { readableAncestors: envelope.readableAncestors } : {}),
 	};
 }
 

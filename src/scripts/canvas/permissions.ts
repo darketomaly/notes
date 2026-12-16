@@ -87,6 +87,8 @@ function normalizeAccessState(state: CanvasDocumentAccessState): CanvasDocumentA
 		canEdit,
 		scopeBoardId: normalizedScopeBoardId,
 		effectiveScopeRootBoardIds: normalizedScopeRootBoardIds,
+		...(canRead && state.readableAncestors?.length
+			? { readableAncestors: state.readableAncestors.map(board => ({ ...board })) } : {}),
 		...(state.unavailableReason ? { unavailableReason: state.unavailableReason } : {}),
 	};
 }
@@ -113,6 +115,10 @@ function areAccessStatesEqual(
 			return false;
 		}
 	}
+	const leftAncestors = left.readableAncestors ?? [];
+	const rightAncestors = right.readableAncestors ?? [];
+	if (leftAncestors.length !== rightAncestors.length || leftAncestors.some((board, index) =>
+		board.boardId !== rightAncestors[index].boardId || board.boardTitle !== rightAncestors[index].boardTitle)) return false;
 
 	return true;
 }

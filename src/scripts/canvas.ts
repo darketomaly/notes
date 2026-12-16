@@ -126,6 +126,7 @@ import { createAccessibleBoardsClient } from "./canvas/boards/client";
 import { collectLiveBoards } from "./canvas/boards/live";
 import { createBoardPickerControls } from "./canvas/board-picker-controls";
 import { createBoardNavigation, type BoardNavigationTarget } from "./canvas/board-navigation";
+import { renderCanvasBreadcrumbs } from "./canvas/board-breadcrumbs";
 import { createCanvasStatusPillController } from "./canvas/status-pill";
 import { createNotesUserSuggestionsClient } from "./canvas/sharing/user-suggestions-client";
 import {
@@ -2189,47 +2190,25 @@ export function initCanvas(): void {
 	}
 
 	function refreshBoardHeader(): void {
-		dom.boardBreadcrumbs.replaceChildren();
 		const boardPath = canvasState.getBoardStack();
-
-		for (let index = 0; index < boardPath.length; index += 1) {
-			const board = boardPath[index];
-			const isCurrent = index === boardPath.length - 1;
-
-			if (index > 0) {
-				const separator = document.createElement("span");
-				separator.className = "breadcrumbs-separator";
-				separator.textContent = "/";
-				dom.boardBreadcrumbs.appendChild(separator);
-			}
-
-			if (isCurrent) {
-				const currentLabel = document.createElement("span");
-				currentLabel.className = "breadcrumbs-current";
-				currentLabel.textContent = board.title;
-				currentLabel.title = board.title;
-				dom.boardBreadcrumbs.appendChild(currentLabel);
-				continue;
-			}
-
-			const link = document.createElement("button");
-			link.type = "button";
-			link.className = "breadcrumbs-link";
-			link.dataset.boardId = board.id;
-			link.textContent = board.title;
-			link.title = board.title;
-			link.setAttribute("aria-label", `Go to ${board.title}`);
-			link.addEventListener("click", () => {
-				if (!canReadBoardById(board.id)) {
-					return;
-				}
-				if (canvasState.navigateToPathIndex(index)) {
-					renderBoard();
-				}
-			});
-			dom.boardBreadcrumbs.appendChild(link);
-		}
-		dom.boardBreadcrumbs.scrollLeft = dom.boardBreadcrumbs.scrollWidth;
+		const access = permissionsController.getAccessState();
+		const scope = { ...activePersistenceContext };
+		renderCanvasBreadcrumbs({
+			element: dom.boardBreadcrumbs,
+			boardPath,
+			ancestors: access.canRead && access.scopeBoardId === boardPath[0]?.id ? access.readableAncestors ?? [] : [],
+			onNavigateLive: index => {
+				if (canReadBoardById(boardPath[index].id) && canvasState.navigateToPathIndex(index)) renderBoard();
+			},
+			onNavigateAncestor: board => {
+				void boardNavigation.navigate({ ...scope, boardId: board.boardId, boardTitle: board.boardTitle }).catch((error: unknown) => {
+					console.error("Could not open the ancestor board.", error);
+					statusPillController.show({
+						message: `Could not open ${board.boardTitle}. Please try again.`, tone: "error", icon: "cross",
+					});
+				});
+			},
+		});
 
 		const activeBoardTitle = (currentBoard().title || "Home").trim() || "Home";
 		document.title = `Notes | ${activeBoardTitle}`;

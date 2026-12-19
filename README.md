@@ -69,6 +69,16 @@ Visual note-making canvas app for `notes.darketomaly.com`, with authenticated cl
   - restricted embeds: production persistence does not depend on browser document storage; only local-development storage can fall back to memory
   - tab sync: same-origin BroadcastChannel/storage-event replication scoped by workspace, authenticated user, and owner/self context
 
+### Recurring save/CORS failures
+
+A missing `Access-Control-Allow-Origin` console message does not by itself identify an origin-policy regression: a backend or proxy failure can also produce a response without application CORS headers. The document routes already require the backend's strict `NotesCloudSync` policy for `https://notes.darketomaly.com` and `https://darketomaly.com`. The earlier `/contact` repair added its separate `Website` endpoint policy; do not apply that broader policy to Notes or use `mode: "no-cors"`.
+
+On December 19, 2026, public document PUT preflight returned 204 and an unauthenticated GET returned 401, both with the correct origin and credentials headers. **The reported authenticated save failure remains unidentified**; those probes are not a successful save or a deployed fix.
+
+For recurrence, capture the failed OPTIONS/PUT method, status or failed/pending state, duration, request byte count where available, response `error`/`message`, and `x-railway-request-id` / `CF-Ray`. Do not include note contents, request bodies, cookies or credentials. The companion **framework-backend README -> CORS for notes API -> Recurring save failures reported as CORS errors** owns the read-only probes, prior repairs and status-specific diagnostic guide. Record the actual cause and deployment/regression evidence there before declaring the incident fixed.
+
+Keep the tab open and use the existing authorized recovery **Download** when available; refresh can lose unacknowledged edits. Retry after the underlying problem is corrected. Only a current-scope acknowledgement covering the latest edits means **Saved**; working tab sync is not proof of cloud persistence. No runtime, authentication, upload-limit or deployment change is made by this diagnostic documentation.
+
 ## Private images and group backgrounds (2E.2)
 
 New cloud images and group backgrounds can upload separately and save stable private asset IDs instead of embedding new image bytes in every document save. Enable this with **`PUBLIC_NOTES_PRIVATE_ASSETS_ENABLED=true` on the Notes service before building**; the backend also needs enabled, configured private storage. This is the only additional variable the Notes service needs for 2E.2. Bucket credentials and all `NotesAssets__*` settings belong on the backend only.

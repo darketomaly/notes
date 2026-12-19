@@ -1,6 +1,7 @@
 import { type NoteItem } from "./model";
 import { positionCanvasOverlay } from "./overlay-position";
 import { createTextColorControls } from "./text-color-controls";
+import { getNoteCaretRangeFromPoint } from "./items/note-selection";
 
 interface CreateTextToolbarControllerOptions {
 	canvas: HTMLElement;
@@ -165,27 +166,8 @@ export function createTextToolbarController({
 			return;
 		}
 
-		const caretDocument = document as Document & {
-			caretRangeFromPoint?: (x: number, y: number) => Range | null;
-			caretPositionFromPoint?: (
-				x: number,
-				y: number,
-			) => { offsetNode: Node; offset: number } | null;
-		};
-
-		let range: Range | null = null;
-		if (typeof caretDocument.caretRangeFromPoint === "function") {
-			range = caretDocument.caretRangeFromPoint(clientX, clientY);
-		} else if (typeof caretDocument.caretPositionFromPoint === "function") {
-			const caretPosition = caretDocument.caretPositionFromPoint(clientX, clientY);
-			if (caretPosition) {
-				range = document.createRange();
-				range.setStart(caretPosition.offsetNode, caretPosition.offset);
-				range.collapse(true);
-			}
-		}
-
-		if (range && editor.contains(range.startContainer)) {
+		const range = getNoteCaretRangeFromPoint(editor, clientX, clientY);
+		if (range) {
 			selection.removeAllRanges();
 			selection.addRange(range);
 			return;

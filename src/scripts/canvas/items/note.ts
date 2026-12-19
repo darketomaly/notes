@@ -1,6 +1,7 @@
 import { NOTE_WIDTH, type NoteItem } from "../model";
 import { attachNoteVerticalScrollbar, type NoteVerticalScrollbarControls } from "./note-scrollbar";
 import { attachInlineInputListener } from "./inline-input";
+import { attachNoteSelection } from "./note-selection";
 
 export interface NoteItemRenderDeps {
 	canEditCurrentBoard: () => boolean;
@@ -26,6 +27,7 @@ export interface NoteItemRenderDeps {
 const noteScrollbars = new WeakMap<HTMLElement, NoteVerticalScrollbarControls>();
 const noteEditors = new WeakMap<HTMLElement, (clientX: number, clientY: number) => void>();
 const noteEditFinishes = new WeakMap<HTMLElement, () => void>();
+const noteSelections = new WeakMap<HTMLElement, ReturnType<typeof attachNoteSelection>>();
 
 export function finishNoteEditor(editor: HTMLElement): void {
 	noteEditFinishes.get(editor)?.();
@@ -38,6 +40,8 @@ export function editNoteItemElement(element: HTMLElement, clientX: number, clien
 export function disposeNoteItemElement(element: HTMLElement): void {
 	noteScrollbars.get(element)?.dispose();
 	noteScrollbars.delete(element);
+	noteSelections.get(element)?.dispose();
+	noteSelections.delete(element);
 	noteEditors.delete(element);
 	const editor = element.querySelector<HTMLElement>(".note-editor");
 	if (editor) noteEditFinishes.delete(editor);
@@ -65,6 +69,7 @@ export function createNoteItemElement(
 	editor.setAttribute("data-placeholder", "Write a note…");
 	editor.contentEditable = "false";
 	editor.innerHTML = item.htmlContent;
+	noteSelections.set(note, attachNoteSelection(editor));
 	const noteScrollbarControls = attachNoteVerticalScrollbar(note, editor);
 	noteScrollbars.set(note, noteScrollbarControls);
 	let lastInputTypingBold = item.typingBold;

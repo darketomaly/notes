@@ -102,7 +102,9 @@ for (const embedded of [false, true]) {
 		await avatar.hover();
 		await expect(tooltip).toHaveText("baseline-root-0");
 		await expect(tooltip).toHaveAttribute("data-placement", "below");
-		await expectTooltipInside(tooltip);
+		const avatarGeometry = await expectTooltipInside(tooltip);
+		const avatarBottom = await avatar.evaluate(element => element.getBoundingClientRect().bottom);
+		expect(avatarGeometry.rect.top).toBeCloseTo(avatarBottom + 14, 1);
 		expect(await tooltip.evaluate(element => element.parentElement?.id)).toBe("canvas");
 		const avatarStyle = await tooltip.evaluate(element => {
 			const styles = getComputedStyle(element);
@@ -113,7 +115,9 @@ for (const embedded of [false, true]) {
 		expect(await link.boundingBox()).toMatchObject({ width: 32, height: 32 });
 		await expect(tooltip).toHaveText("Copy board link");
 		expect(await link.getAttribute("title")).toBeNull();
-		await expectTooltipInside(tooltip);
+		const linkGeometry = await expectTooltipInside(tooltip);
+		const linkBottom = await link.evaluate(element => element.getBoundingClientRect().bottom);
+		expect(linkGeometry.rect.top).toBeCloseTo(linkBottom + 14, 1);
 		expect(await tooltip.evaluate(element => {
 			const styles = getComputedStyle(element);
 			return [styles.backgroundColor, styles.color, styles.borderColor, styles.borderRadius, styles.fontSize, styles.boxShadow];
@@ -185,7 +189,7 @@ test("focused copy tooltip follows resized frames, safe areas and the visual vie
 	const width = geometry.rect.right - geometry.rect.left;
 	const expectedLeft = Math.max(geometry.bounds.left, Math.min(anchor.center - width / 2, geometry.bounds.right - width));
 	expect(geometry.rect.left).toBeCloseTo(expectedLeft, 0);
-	expect(geometry.rect.top).toBeGreaterThanOrEqual(anchor.bottom + 5.5);
+	expect(geometry.rect.top).toBeCloseTo(anchor.bottom + 14, 1);
 	const arrow = await tooltip.evaluate(element =>
 		parseFloat(getComputedStyle(element).getPropertyValue("--share-tooltip-arrow-x")));
 	expect(geometry.rect.left + arrow).toBeCloseTo(anchor.center, 0);

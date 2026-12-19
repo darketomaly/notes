@@ -1,6 +1,7 @@
 import { getCanvasVisibleBounds } from "./overlay-position";
 
-const TOOLTIP_GAP = 6;
+const TOOLTIP_ABOVE_GAP = 6;
+const TOOLTIP_BELOW_GAP = 14;
 const TOOLTIP_ARROW_INSET = 8;
 const TOOLTIP_TRIGGERS = ".share-link-button, .share-collaborators-avatar-trigger, .board-picker-button";
 
@@ -29,9 +30,9 @@ export function createShareTooltipControls(canvas: HTMLElement, toolbar: HTMLEle
 		const width = tooltip.offsetWidth;
 		const height = tooltip.offsetHeight;
 		const center = anchor.left + anchor.width / 2 - canvasRect.left;
-		const above = anchor.top - canvasRect.top - height - TOOLTIP_GAP;
+		const above = anchor.top - canvasRect.top - height - TOOLTIP_ABOVE_GAP;
 		const fitsAbove = above >= bounds.top;
-		const top = fitsAbove ? above : anchor.bottom - canvasRect.top + TOOLTIP_GAP;
+		const top = fitsAbove ? above : anchor.bottom - canvasRect.top + TOOLTIP_BELOW_GAP;
 		const left = Math.max(bounds.left, Math.min(center - width / 2, bounds.right - width));
 		tooltip.style.left = `${left}px`;
 		tooltip.style.top = `${Math.max(bounds.top, Math.min(top, bounds.bottom - height))}px`;

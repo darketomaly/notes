@@ -20,10 +20,16 @@ export interface NoteItemRenderDeps {
 	beginDocumentEdit: (item: NoteItem) => void;
 	updateDocumentEdit: (item: NoteItem) => void;
 	finishDocumentEdit: (item: NoteItem) => void;
+	isFormattingTarget: (target: EventTarget | null) => boolean;
 }
 
 const noteScrollbars = new WeakMap<HTMLElement, NoteVerticalScrollbarControls>();
 const noteEditors = new WeakMap<HTMLElement, (clientX: number, clientY: number) => void>();
+const noteEditFinishes = new WeakMap<HTMLElement, () => void>();
+
+export function finishNoteEditor(editor: HTMLElement): void {
+	noteEditFinishes.get(editor)?.();
+}
 
 export function editNoteItemElement(element: HTMLElement, clientX: number, clientY: number): void {
 	noteEditors.get(element)?.(clientX, clientY);
@@ -33,6 +39,8 @@ export function disposeNoteItemElement(element: HTMLElement): void {
 	noteScrollbars.get(element)?.dispose();
 	noteScrollbars.delete(element);
 	noteEditors.delete(element);
+	const editor = element.querySelector<HTMLElement>(".note-editor");
+	if (editor) noteEditFinishes.delete(editor);
 }
 
 export function createNoteItemElement(
@@ -105,7 +113,8 @@ export function createNoteItemElement(
 		edit(event.clientX, event.clientY);
 	});
 
-	editor.addEventListener("blur", () => {
+	const finish = (): void => {
+		if (!note.classList.contains("is-editing")) return;
 		deps.normalizeRichEditorContent(editor);
 		editor.contentEditable = "false";
 		note.classList.remove("is-editing");
@@ -124,6 +133,10 @@ export function createNoteItemElement(
 		deps.refreshConnectionPreview();
 		noteScrollbarControls.refresh();
 		deps.flushDocumentInput();
+	};
+	noteEditFinishes.set(editor, finish);
+	editor.addEventListener("blur", event => {
+		if (!deps.isFormattingTarget(event.relatedTarget)) finish();
 	});
 
 	editor.addEventListener("keydown", (event) => {

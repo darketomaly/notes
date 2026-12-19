@@ -1,5 +1,6 @@
 ---
 import "../styles/canvas.css";
+import { TEXT_COLOR_PALETTE } from "../scripts/canvas/text-color-controls";
 ---
 
 <main class="canvas" id="canvas" aria-label="Notes canvas">
@@ -255,11 +256,39 @@ import "../styles/canvas.css";
 	<div class="context-menu" id="zoom-menu" hidden>
 		<button type="button" id="zoom-reset-action">Reset to 100%</button>
 	</div>
-	<div class="text-toolbar" id="text-toolbar" role="toolbar" aria-label="Text editing controls" hidden>
+	<div class="text-toolbar" id="text-toolbar" role="toolbar" aria-label="Text editing controls" aria-keyshortcuts="Alt+F10" hidden>
 		<button type="button" id="bold-action" aria-label="Bold text" title="Bold">
 			<strong>B</strong>
 		</button>
+		<button type="button" id="text-color-action" class="text-color-action" aria-label="Text color"
+			title="Text color" aria-haspopup="menu" aria-controls="text-color-picker" aria-expanded="false">
+			<span class="text-color-icon" aria-hidden="true">A</span>
+			<svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+				stroke-width="1.8" aria-hidden="true"><path d="m4 6 4 4 4-4"></path></svg>
+		</button>
 		<button type="button" id="editing-done-action" aria-label="Done editing" hidden>Done</button>
+	</div>
+	<div id="text-color-picker" class="text-color-picker" role="menu" aria-labelledby="text-color-title" hidden>
+		<p id="text-color-title" class="text-color-title">Text color</p>
+		<button type="button" class="text-color-default" role="menuitemradio" aria-checked="false"
+			data-text-color="default" tabindex="0">
+			<span class="text-color-icon" aria-hidden="true">A</span>
+			Default
+			<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+				stroke-width="2" aria-hidden="true"><path d="m5 12 4 4L19 6"></path></svg>
+		</button>
+		<div class="text-color-grid" role="group" aria-label="Color palette">
+			{TEXT_COLOR_PALETTE.map(color => (
+				<button type="button" class="text-color-swatch" role="menuitemradio" aria-label={color.name}
+					title={color.name} aria-checked="false" data-text-color={color.value} tabindex="-1">
+					<span style={`--text-color-swatch: ${color.value}`} aria-hidden="true">
+						<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+							stroke-width="2"><path d="m5 12 4 4L19 6"></path></svg>
+					</span>
+				</button>
+			))}
+		</div>
+		<p class="text-color-hint">Selected text or new typing</p>
 	</div>
 	<div class="context-menu" id="context-menu" hidden>
 		<button type="button" id="create-note-action">Create note</button>

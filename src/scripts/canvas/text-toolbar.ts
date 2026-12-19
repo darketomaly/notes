@@ -1,10 +1,17 @@
 import { type NoteItem } from "./model";
 import { positionCanvasOverlay } from "./overlay-position";
+import { createTextColorControls } from "./text-color-controls";
 
 interface CreateTextToolbarControllerOptions {
 	canvas: HTMLElement;
 	textToolbar: HTMLElement;
 	boldAction: HTMLButtonElement;
+	colorAction: HTMLButtonElement;
+	colorPicker: HTMLElement;
+	canFormat: () => boolean;
+	getScope: () => string | null;
+	finishEditing: (editor: HTMLElement) => void;
+	onFormatError: (error: Error) => void;
 }
 
 const LINE_CONTAINER_TAGS = new Set(["DIV", "P", "LI"]);
@@ -15,6 +22,7 @@ export interface TextToolbarController {
 	hasActiveEditor: () => boolean;
 	blurActiveEditor: () => void;
 	isTargetInsideActiveEditor: (target: EventTarget | null) => boolean;
+	isTargetInsideFormattingControls: (target: EventTarget | null) => boolean;
 	normalizeRichEditorContent: (editor: HTMLElement) => void;
 	positionToolbar: (editor: HTMLElement) => void;
 	refreshBoldButtonState: () => void;
@@ -25,15 +33,32 @@ export interface TextToolbarController {
 	handleBoldClick: (event: MouseEvent) => void;
 	handleSelectionChange: () => void;
 	handleDocumentPointerDown: (target: EventTarget | null) => void;
+	dispose: () => void;
 }
 
 export function createTextToolbarController({
 	canvas,
 	textToolbar,
 	boldAction,
+	colorAction,
+	colorPicker,
+	canFormat,
+	getScope,
+	finishEditing,
+	onFormatError,
 }: CreateTextToolbarControllerOptions): TextToolbarController {
 	let activeRichEditor: HTMLElement | null = null;
 	let activeRichNote: NoteItem | null = null;
+	const events = new AbortController();
+	const colorControls = createTextColorControls({
+		canvas, toolbar: textToolbar, action: colorAction, picker: colorPicker,
+		getEditor: () => activeRichEditor, getScope, canFormat, onError: onFormatError,
+	});
+	const isTargetInsideFormattingControls = (target: EventTarget | null): boolean =>
+		target instanceof Node && (textToolbar.contains(target) || colorControls.containsTarget(target));
+	const blurActiveEditor = (): void => {
+		if (activeRichEditor) finishEditing(activeRichEditor);
+	};
 
 	const isSelectionInsideEditor = (editor: HTMLElement): boolean => {
 		const selection = window.getSelection();
@@ -61,6 +86,7 @@ export function createTextToolbarController({
 	};
 
 	const refreshBoldButtonState = (): void => {
+		colorControls.refresh();
 		if (!activeRichEditor || !isSelectionInsideEditor(activeRichEditor)) {
 			boldAction.classList.remove("is-active");
 			return;
@@ -117,6 +143,8 @@ export function createTextToolbarController({
 	};
 
 	const hide = (): void => {
+		colorControls.close();
+		colorAction.style.removeProperty("--text-color-current");
 		textToolbar.hidden = true;
 		activeRichEditor = null;
 		activeRichNote = null;
@@ -229,6 +257,7 @@ export function createTextToolbarController({
 			return;
 		}
 		activeRichEditor.focus();
+		colorControls.close();
 		const hasSelectedText = hasTextSelectionInEditor(activeRichEditor);
 		document.execCommand("bold");
 		if (!hasSelectedText) {
@@ -250,30 +279,43 @@ export function createTextToolbarController({
 			return;
 		}
 
-		const clickedInsideToolbar =
-			target instanceof HTMLElement && target.closest("#text-toolbar");
+		const clickedInsideToolbar = isTargetInsideFormattingControls(target);
 		const clickedInsideEditor =
 			target instanceof Node && activeRichEditor.contains(target);
 
 		if (!clickedInsideToolbar && !clickedInsideEditor) {
-			activeRichEditor.blur();
+			blurActiveEditor();
 			hide();
 		}
 	};
+	document.addEventListener("focusout", event => {
+		if (!isTargetInsideFormattingControls(event.target)) return;
+		const next = event.relatedTarget;
+		if (activeRichEditor && !(next instanceof Node && activeRichEditor.contains(next)) &&
+			!isTargetInsideFormattingControls(next)) blurActiveEditor();
+	}, { signal: events.signal });
+	document.addEventListener("keydown", event => {
+		if (event.altKey && event.key === "F10" && activeRichEditor?.contains(event.target instanceof Node ? event.target : null) &&
+			canFormat() && !boldAction.disabled) {
+			event.preventDefault();
+			event.stopImmediatePropagation();
+			boldAction.focus({ preventScroll: true });
+		}
+	}, { capture: true, signal: events.signal });
 
 	return {
 		hide,
 		repositionActive: () => {
 			if (activeRichEditor && !textToolbar.hidden) {
 				positionToolbar(activeRichEditor);
+				colorControls.position();
 			}
 		},
 		hasActiveEditor: () => activeRichEditor !== null,
-		blurActiveEditor: () => {
-			activeRichEditor?.blur();
-		},
+		blurActiveEditor,
 		isTargetInsideActiveEditor: (target) =>
 			target instanceof Node && Boolean(activeRichEditor?.contains(target)),
+		isTargetInsideFormattingControls,
 		normalizeRichEditorContent,
 		positionToolbar,
 		refreshBoldButtonState,
@@ -284,5 +326,6 @@ export function createTextToolbarController({
 		handleBoldClick,
 		handleSelectionChange,
 		handleDocumentPointerDown,
+		dispose: () => { hide(); events.abort(); colorControls.dispose(); },
 	};
 }

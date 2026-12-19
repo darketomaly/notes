@@ -6,14 +6,17 @@ interface EditingControlsOptions {
 	canvas: HTMLElement;
 	toolbar: HTMLElement;
 	boldAction: HTMLButtonElement;
+	colorAction: HTMLButtonElement;
+	colorPicker: HTMLElement;
 	doneAction: HTMLButtonElement;
 	camera: CameraControls;
 	getScope: () => string | null;
+	finishEditing: (editor: HTMLElement) => void;
 	onCompositionChange: () => void;
 }
 
 export function createEditingControls({
-	canvas, toolbar, boldAction, doneAction, camera, getScope, onCompositionChange,
+	canvas, toolbar, boldAction, colorAction, colorPicker, doneAction, camera, getScope, finishEditing, onCompositionChange,
 }: EditingControlsOptions) {
 	const footer = canvas.querySelector<HTMLElement>(".canvas-chrome-footer");
 	const home = toolbar.parentElement;
@@ -28,9 +31,12 @@ export function createEditingControls({
 		canvas.contains(element) && Boolean(element.closest(".item.is-editing")) &&
 		(element.matches(".note-editor[contenteditable='true']") ||
 			element.matches(".group-item input:enabled, .organizer-header input:enabled"));
+	const ownsFocus = (editor: HTMLElement): boolean => document.activeElement === editor ||
+		(editor.matches(".note-editor") &&
+			(toolbar.contains(document.activeElement) || colorPicker.contains(document.activeElement)));
 	const viewport = createEditingViewport({
 		canvas, footer, toolbar, camera,
-		getEditor: () => mobile.matches && active === document.activeElement && active?.isConnected && scope === getScope() ? active : null,
+		getEditor: () => mobile.matches && active?.isConnected && ownsFocus(active) && scope === getScope() ? active : null,
 		onDock: docked => {
 			canvas.classList.toggle("canvas-editing-docked", docked);
 			toolbar.classList.toggle("is-docked", docked);
@@ -53,12 +59,15 @@ export function createEditingControls({
 		doneAction.hidden = true;
 		boldAction.hidden = false;
 		boldAction.disabled = false;
+		colorAction.hidden = false;
+		colorAction.disabled = false;
 		onCompositionChange();
 	};
 	const sync = (): void => {
 		if (disposed) return;
 		const currentScope = getScope();
-		const editor = document.activeElement;
+		const focused = document.activeElement;
+		const editor = isEditor(focused) ? focused : active && ownsFocus(active) ? active : null;
 		if (!currentScope || !document.hasFocus() || !isEditor(editor)) {
 			if (active) reset();
 			return;
@@ -76,6 +85,8 @@ export function createEditingControls({
 		doneAction.disabled = isInlineInputComposing(active);
 		boldAction.hidden = !note;
 		boldAction.disabled = isInlineInputComposing(active);
+		colorAction.hidden = !note;
+		colorAction.disabled = isInlineInputComposing(active);
 		toolbar.hidden = !note && !mobile.matches;
 		if (mobile.matches) {
 			if (changed) viewport.start();
@@ -87,7 +98,12 @@ export function createEditingControls({
 			if (toolbar.parentElement !== home) home.insertBefore(toolbar, next?.parentNode === home ? next : null);
 		}
 	};
-	const focusOut = (): void => { queueMicrotask(sync); };
+	const focusOut = (event: FocusEvent): void => {
+		const next = event.relatedTarget;
+		if (active?.matches(".note-editor") && next instanceof Node &&
+			(active.contains(next) || toolbar.contains(next) || colorPicker.contains(next))) return;
+		queueMicrotask(sync);
+	};
 	document.addEventListener("focusin", sync, { signal: events.signal });
 	document.addEventListener("focusout", focusOut, { signal: events.signal });
 	document.addEventListener("compositionstart", event => {
@@ -111,7 +127,7 @@ export function createEditingControls({
 	doneAction.addEventListener("click", event => {
 		event.preventDefault();
 		event.stopPropagation();
-		if (!isInlineInputComposing(active) && scope === getScope()) active?.blur();
+		if (active && !isInlineInputComposing(active) && scope === getScope()) finishEditing(active);
 	}, { signal: events.signal });
 	const resized = (): void => { sync(); viewport.viewportChanged(); };
 	window.addEventListener("resize", resized, { signal: events.signal });

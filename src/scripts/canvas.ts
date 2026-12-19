@@ -46,6 +46,7 @@ import {
 	createNoteItemElement,
 	disposeNoteItemElement,
 	editNoteItemElement,
+	finishNoteEditor,
 	type NoteItemRenderDeps,
 } from "./canvas/items/note";
 import {
@@ -227,6 +228,8 @@ interface DomRefs {
 	connectionPreview: SVGLineElement;
 	textToolbar: HTMLElement;
 	boldAction: HTMLButtonElement;
+	textColorAction: HTMLButtonElement;
+	textColorPicker: HTMLElement;
 	editingDoneAction: HTMLButtonElement;
 }
 
@@ -297,6 +300,8 @@ export function initCanvas(): void {
 	const connectionPreview = document.getElementById("connection-preview");
 	const textToolbar = document.getElementById("text-toolbar");
 	const boldAction = document.getElementById("bold-action");
+	const textColorAction = document.getElementById("text-color-action");
+	const textColorPicker = document.getElementById("text-color-picker");
 	const editingDoneAction = document.getElementById("editing-done-action");
 
 	if (
@@ -359,6 +364,8 @@ export function initCanvas(): void {
 		!(connectionPreview instanceof SVGLineElement) ||
 		!(textToolbar instanceof HTMLElement) ||
 		!(boldAction instanceof HTMLButtonElement) ||
+		!(textColorAction instanceof HTMLButtonElement) ||
+		!(textColorPicker instanceof HTMLElement) ||
 		!(editingDoneAction instanceof HTMLButtonElement)
 	) {
 		return;
@@ -428,6 +435,8 @@ export function initCanvas(): void {
 		connectionPreview,
 		textToolbar,
 		boldAction,
+		textColorAction,
+		textColorPicker,
 		editingDoneAction,
 	};
 
@@ -501,10 +510,20 @@ export function initCanvas(): void {
 	let touchControls: ReturnType<typeof createCanvasTouchControls> | null = null;
 	let editingControls: ReturnType<typeof createEditingControls> | null = null;
 	let noteEditHistory: ReturnType<typeof createNoteEditHistoryController> | null = null;
+	const finishInlineEditing = (editor: HTMLElement): void => { editor.blur(); finishNoteEditor(editor); };
 	const textToolbarController = createTextToolbarController({
 		canvas: dom.canvas,
 		textToolbar: dom.textToolbar,
 		boldAction: dom.boldAction,
+		colorAction: dom.textColorAction,
+		colorPicker: dom.textColorPicker,
+		canFormat: () => canEditCurrentBoard() && !editingControls?.isComposing(),
+		getScope: getInteractionScope,
+		finishEditing: finishInlineEditing,
+		onFormatError: error => {
+			console.error("Failed to change note text color.", error);
+			statusPillController.show({ message: error.message, tone: "error", icon: "cross" });
+		},
 	});
 	const cameraControls = createCameraControls({
 		canvas: dom.canvas,
@@ -1974,6 +1993,7 @@ export function initCanvas(): void {
 				element.closest("#share-roster-popover") ||
 				element.closest("#share-board-picker") ||
 				element.closest("#text-toolbar") ||
+				element.closest("#text-color-picker") ||
 				element.closest(".toolbar") ||
 				element.closest("#zoom-indicator") ||
 				element.closest("#canvas-tab-sync-status") ||
@@ -2070,7 +2090,9 @@ export function initCanvas(): void {
 	});
 	editingControls = createEditingControls({
 		canvas: dom.canvas, toolbar: dom.textToolbar, boldAction: dom.boldAction,
+		colorAction: dom.textColorAction, colorPicker: dom.textColorPicker,
 		doneAction: dom.editingDoneAction, camera: cameraControls,
+		finishEditing: finishInlineEditing,
 		getScope: () => canEditCurrentBoard()
 			? JSON.stringify([getTabSyncScopeKey(), canvasState.getBoardStack()[0].id, currentBoard().id])
 			: null,
@@ -3636,6 +3658,7 @@ export function initCanvas(): void {
 		beginDocumentEdit: item => noteEditHistory?.begin(item),
 		updateDocumentEdit: item => noteEditHistory?.update(item),
 		finishDocumentEdit: item => noteEditHistory?.finish(item),
+		isFormattingTarget: target => textToolbarController.isTargetInsideFormattingControls(target),
 	};
 
 	const groupItemRenderDeps: GroupItemRenderDeps = {
@@ -4740,6 +4763,7 @@ export function initCanvas(): void {
 		itemCommandControls?.dispose();
 		chromeLayout.dispose();
 		editingControls?.dispose();
+		textToolbarController.dispose();
 		noteEditHistory?.reset();
 		shareCollaboratorsController.dispose();
 		assetRendering?.reset();

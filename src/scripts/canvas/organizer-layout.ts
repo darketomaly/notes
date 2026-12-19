@@ -43,8 +43,8 @@ export function resolveOrganizerForPoint(
 		if (
 			point.x >= bounds.left &&
 			point.x <= bounds.right &&
-			point.y >= bounds.top &&
-			point.y <= bounds.bottom
+			point.y >= organizer.y + headerHeight &&
+			point.y <= organizer.y + organizer.height
 		) {
 			return organizer;
 		}

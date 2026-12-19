@@ -125,7 +125,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - `src/scripts/canvas/group-drop.ts`
   - Group drop-target resolution and cross-board item transfer helpers.
 - `src/scripts/canvas/organizer-layout.ts`
-  - Organizer containment, layout, insert positioning, reorder logic.
+  - Organizer containment, full-height body drop targeting, layout, insert positioning, reorder logic. Drop targeting includes vertical padding; layout retains its existing inset.
 - `src/scripts/canvas/text-toolbar.ts`
   - Existing desktop floating Bold positioning and rich-text formatting; defers positioning to the editing controller while docked.
 - `src/scripts/canvas/editing-controls.ts`
@@ -296,6 +296,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Organizers contain note/group/image items.
 - Contained items auto-layout vertically and organizer size expands as needed.
 - Drag/drop supports organizer targeting and insert-position preview.
+- First/last-row drops accept the body's top/bottom padding for both mouse and touch, including at non-100% zoom. The header and existing horizontal inset remain excluded; releasing outside still detaches contained items. Layout padding, in-between insertion, history and saving stay unchanged.
 - Organizer visual style is minimal solid: note-like container, darker header with bold title, and slightly darker body for item contrast.
 - Organizer insert preview line is rendered as a dedicated canvas overlay layer so it remains visible above dragged items.
 

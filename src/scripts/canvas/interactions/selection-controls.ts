@@ -9,6 +9,7 @@ export interface SelectionControls {
 	selectedItemIds: Set<string>;
 	refreshSelectedItemUI: (itemElements: Map<string, HTMLElement>) => void;
 	setSingleSelectedItem: (itemElements: Map<string, HTMLElement>, id: string | null) => void;
+	toggleSelectedItem: (itemElements: Map<string, HTMLElement>, id: string) => void;
 	setSelectedItems: (itemElements: Map<string, HTMLElement>, ids: Set<string>) => void;
 	startMarqueeSelection: (startPoint: Point, itemElements: Map<string, HTMLElement>) => void;
 	updateMarqueeSelection: (
@@ -73,6 +74,18 @@ export function createSelectionControls({
 	): void => {
 		selectedItemIds.clear();
 		for (const id of ids) {
+			selectedItemIds.add(id);
+		}
+		refreshSelectedItemUI(itemElements);
+	};
+
+	const toggleSelectedItem = (
+		itemElements: Map<string, HTMLElement>,
+		id: string,
+	): void => {
+		if (selectedItemIds.has(id)) {
+			selectedItemIds.delete(id);
+		} else {
 			selectedItemIds.add(id);
 		}
 		refreshSelectedItemUI(itemElements);
@@ -199,6 +212,7 @@ export function createSelectionControls({
 		selectedItemIds,
 		refreshSelectedItemUI,
 		setSingleSelectedItem,
+		toggleSelectedItem,
 		setSelectedItems,
 		startMarqueeSelection,
 		updateMarqueeSelection,

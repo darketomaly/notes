@@ -38,13 +38,13 @@ export function getCanvasTouchSurface(
 	};
 }
 
-export function attachCanvasTouchChrome(element: HTMLElement, type: string, onClick: () => void): void {
+export function attachCanvasTouchChrome(element: HTMLElement, type: string, onClick: (event: MouseEvent) => void): void {
 	const chrome = document.createElement("div");
 	chrome.className = `item-touch-chrome${type === "note" ? " item-touch-chrome-note" : ""}`;
 	chrome.setAttribute("aria-hidden", "true");
 	chrome.addEventListener("click", event => {
 		event.stopPropagation();
-		onClick();
+		onClick(event);
 	});
 	element.appendChild(chrome);
 }

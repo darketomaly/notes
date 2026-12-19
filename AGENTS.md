@@ -30,10 +30,10 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
   - `editing-geometry.ts`: native range/title caret measurement, including input internal scrolling and scaled blank-line fallback, plus minimum display-only reveal offsets. Unavailable title measurement logs once and retains native input bounds.
   - `camera-session.ts`: bounded tab-session position/zoom preferences, scoped by authenticated user, resolved owner, workspace, root and active board; coalesces user pan/zoom writes and flushes on pagehide, with existing zoom-only preferences as fallback.
   - `touch-gestures.ts`: configurable tap/long-press recognition, separate one-finger/pinch eligibility, native-default ownership, world anchors, contact rebasing and scope cancellation.
-  - `touch-surfaces.ts`: DOM-identity/native-surface eligibility, existing-scrollbar-aware note drag/scroll ownership and separate item chrome sharing existing click actions.
+  - `touch-surfaces.ts`: DOM-identity/native-surface eligibility, existing-scrollbar-aware note drag/scroll ownership and separate item chrome sharing existing click actions, including mouse selection modifiers.
   - `touch-controls.ts`: native touch pointer capture/lifecycle, title tap-away blur, owned-contact native-default prevention and bounded owned/native compatibility records; ordinary buttons, active text and mouse/pen remain separate.
   - `touch-structural.ts`: existing InteractJS touch initiation and provisional scalar-geometry restoration/history cancellation before camera takeover.
-  - `selection-controls.ts`: marquee + snap guides + selection UI state.
+  - `selection-controls.ts`: marquee + snap guides + selection UI state, with shared item toggling for Ctrl/Cmd-click and explicit Select mode.
   - `selection-mode.ts`: scoped explicit Select mode, item toggles/count and existing world-space marquee; cancellation/pinch restores the pre-marquee selection without content writes.
   - `scrollbar-controls.ts`: custom vertical/horizontal scrollbar behavior.
   - `zoom-indicator-controls.ts`: zoom percentage HUD updates, the existing Reset to 100% action and visible-viewport-bounded menu positioning; no zoom-step buttons.
@@ -287,6 +287,7 @@ Build and maintain a **Figma/Milanote-like web app for visual note-making**.
 - Group open/navigation now requires readable target boards, and drag-drop transfer targets are permission-gated so cross-board moves only apply into editable destinations.
 - Toolbar/breadcrumb interactions block canvas hit-through (e.g., double-clicking breadcrumbs does not create notes on the canvas).
 - Marquee selection supports multi-select.
+- Hold Ctrl (Cmd on macOS) while clicking notes, groups, organizers or images to toggle each item without replacing the rest of the selection, including clicks on item chrome. Normal item clicks select only that item; blank clicks clear selection. Selected sets reuse existing multi-item dragging, actions and keyboard shortcuts. Completed item drags consume their release click so selection is retained; a fresh pointerdown clears that guard. Readable viewers can select without gaining edit access; active native editors, canvas controls, connection targeting and explicit Select/touch ownership retain their existing behavior. Selection alone never saves, broadcasts or creates history.
 - Selection actions include duplicate/delete (context menu + shortcuts).
 - Keyboard copy/paste supports selected single or multi-item sets (Ctrl/Cmd+C, Ctrl/Cmd+V), and paste positions copied content near the current mouse location.
 - Undo/redo (Ctrl/Cmd+Z, Ctrl+Shift+Z/Ctrl+Y) restores structural canvas actions including create/delete/duplicate, note/image resize, connection create/delete, drag moves, organizer containment reordering, and group/ancestor breadcrumb board transfers.

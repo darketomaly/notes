@@ -52,12 +52,9 @@ export function createCanvasSelectionMode({
 			if (scope === null || scope !== getScope()) return;
 			const item = target instanceof Element ? target.closest<HTMLElement>(".item") : null;
 			const id = item?.dataset.itemId;
-			const next = new Set(selection.selectedItemIds);
 			if (id && itemElements.has(id)) {
-				if (next.has(id)) next.delete(id);
-				else next.add(id);
-			} else next.clear();
-			selection.setSelectedItems(itemElements, next);
+				selection.toggleSelectedItem(itemElements, id);
+			} else selection.setSingleSelectedItem(itemElements, null);
 		},
 		startMarquee: (point: Point): void => {
 			beforeMarquee = new Set(selection.selectedItemIds);

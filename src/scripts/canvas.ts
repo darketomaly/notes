@@ -3345,6 +3345,7 @@ export function initCanvas(): void {
 					}
 					dragAllowed = false;
 					if (!structuralGestures.finish(dragHistoryToken)) return;
+					suppressNextCanvasClick = true;
 					activeSnapX = null;
 					activeSnapY = null;
 					dragStartPointerWorld = null;
@@ -3709,7 +3710,7 @@ export function initCanvas(): void {
 
 		element.dataset.itemId = item.id;
 		element.dataset.itemType = item.type;
-		attachCanvasTouchChrome(element, item.type, () => handleCanvasItemClick(element));
+		attachCanvasTouchChrome(element, item.type, event => handleCanvasItemClick(element, event.ctrlKey || event.metaKey));
 		element.style.left = `${item.x}px`;
 		element.style.top = `${item.y}px`;
 		if (focusInput) {
@@ -4198,7 +4199,7 @@ export function initCanvas(): void {
 		{ passive: false },
 	);
 
-	function handleCanvasItemClick(eventTarget: EventTarget | null): void {
+	function handleCanvasItemClick(eventTarget: EventTarget | null, additiveSelection = false): void {
 		if (suppressNextCanvasClick) {
 			suppressNextCanvasClick = false;
 			return;
@@ -4208,6 +4209,10 @@ export function initCanvas(): void {
 		if (selectionMode?.isActive()) { selectionMode.tap(eventTarget); return; }
 
 		if (!connectionDraft) {
+			const selectItem = (id: string): void => {
+				if (additiveSelection) selectionControls.toggleSelectedItem(itemElements, id);
+				else setSingleSelectedItem(id);
+			};
 			const target = eventTarget instanceof HTMLElement ? eventTarget : null;
 			if (isCanvasChromeTarget(target)) {
 				return;
@@ -4220,14 +4225,14 @@ export function initCanvas(): void {
 			if (noteTarget instanceof HTMLElement && !noteTarget.classList.contains("is-editing")) {
 				const noteId = noteTarget.dataset.itemId;
 				if (noteId && findNoteInCurrentBoard(noteId)) {
-					setSingleSelectedItem(noteId);
+					selectItem(noteId);
 					return;
 				}
 			}
 			if (groupTarget instanceof HTMLElement && !groupTarget.classList.contains("is-editing")) {
 				const groupId = groupTarget.dataset.itemId;
 				if (groupId && findGroupInCurrentBoard(groupId)) {
-					setSingleSelectedItem(groupId);
+					selectItem(groupId);
 					return;
 				}
 			}
@@ -4237,14 +4242,14 @@ export function initCanvas(): void {
 			) {
 				const organizerId = organizerTarget.dataset.itemId;
 				if (organizerId && findOrganizerInCurrentBoard(organizerId)) {
-					setSingleSelectedItem(organizerId);
+					selectItem(organizerId);
 					return;
 				}
 			}
 			if (imageTarget instanceof HTMLElement) {
 				const imageId = imageTarget.dataset.itemId;
 				if (imageId && currentBoard().items.some((item) => item.type === "image" && item.id === imageId)) {
-					setSingleSelectedItem(imageId);
+					selectItem(imageId);
 					return;
 				}
 			}
@@ -4311,10 +4316,13 @@ export function initCanvas(): void {
 		renderConnections();
 		commitHistoryTransaction(historyToken);
 	}
-	dom.canvas.addEventListener("click", event => handleCanvasItemClick(event.target));
-	dom.canvas.querySelector(".canvas-gesture-surface")?.addEventListener("click", event => {
+	dom.canvas.addEventListener("pointerdown", () => {
+		suppressNextCanvasClick = false;
+	}, true);
+	dom.canvas.addEventListener("click", event => handleCanvasItemClick(event.target, event.ctrlKey || event.metaKey));
+	dom.canvas.querySelector<HTMLElement>(".canvas-gesture-surface")?.addEventListener("click", event => {
 		event.stopPropagation();
-		handleCanvasItemClick(event.target);
+		handleCanvasItemClick(event.target, event.ctrlKey || event.metaKey);
 	});
 
 	dom.canvas.addEventListener("pointerdown", (event) => {

@@ -134,12 +134,86 @@ test("horizontal selection in a scrolled fixed-height note retains native scroll
 	await editor.press("Control+Shift+End");
 	expect(await editor.evaluate(element => window.getSelection()?.toString().replaceAll("\n", "") ===
 		element.textContent?.replaceAll("\n", ""))).toBe(true);
-	await page.mouse.click(start.x, start.y, { clickCount: 3 });
-	expect(await editor.evaluate(element => {
-		const selection = window.getSelection();
-		return selection?.getRangeAt(0).commonAncestorContainer === element;
-	})).toBe(true);
+	await editor.evaluate((element, scrollTop) => { element.scrollTop = scrollTop; }, before);
+	const paragraph = await textPoint(editor, TARGET_TEXT.length - 8);
+	await page.mouse.click(paragraph.x, paragraph.y, { clickCount: 3 });
+	expect(await editor.evaluate(() => window.getSelection()?.toString())).toBe(TARGET_TEXT);
+	expect(await editor.evaluate(element => element.scrollTop)).toBe(before);
 	expect(environment.attempts).toHaveLength(0);
+});
+
+const RICH_PARAGRAPH = `<span>${TARGET_TEXT.slice(0, 55)}</span><b>${TARGET_TEXT.slice(55)}</b>`;
+
+for (const [name, html] of [
+	["legacy newlines", NOTE_HTML],
+	["explicit br lines", `Earlier text<br><br>${RICH_PARAGRAPH}<br>Later text`],
+	["paragraph blocks", `<p>Earlier text</p><div><p>${RICH_PARAGRAPH}</p><p>Later text</p></div>`],
+	["list items", `<ul><li>Earlier text</li><li>${RICH_PARAGRAPH}</li><li>Later text</li></ul>`],
+] as const) {
+	test(`triple click selects a whole wrapped paragraph across formatting with ${name}`, async ({ context, page }) => {
+		const { editor, environment } = await open(context, page, 1, html);
+		const before = await editor.innerHTML();
+		const transform = await page.locator("#canvas-items-layer").evaluate(element => element.style.transform);
+		const point = await textPoint(editor, TARGET_TEXT.length - 8);
+		expect(point.lineStart).toBeGreaterThan(0);
+		await page.mouse.click(point.x, point.y, { clickCount: 3 });
+		expect(await editor.evaluate(() => window.getSelection()?.toString())).toBe(TARGET_TEXT);
+		await expect(editor).toBeFocused();
+		expect(await editor.innerHTML()).toBe(before);
+		expect(await page.locator("#canvas-items-layer").evaluate(element => element.style.transform)).toBe(transform);
+		await page.waitForTimeout(500);
+		expect(environment.attempts).toHaveLength(0);
+		const probe = await readBaselineProbe(page);
+		expect(probe.inputs).toHaveLength(0);
+		expect(probe.broadcasts).toBe(0);
+		expect(probe.storage).toHaveLength(0);
+	});
+}
+
+for (const zoom of [0.5, 1, 2]) {
+	test(`single and double clicks stay native; triple clicks select only short paragraphs at ${zoom * 100}%`, async ({ context, page }) => {
+		const html = "First line\r\n\r\n<span>Middle <b>line</b></span>\nLast line";
+		const { editor, environment } = await open(context, page, zoom, html);
+		const middle = await textPoint(editor, 9, "Middle line");
+		await page.mouse.click(middle.x, middle.y);
+		expect(await editor.evaluate(() => window.getSelection()?.isCollapsed)).toBe(true);
+		await page.mouse.click(middle.x, middle.y, { clickCount: 2 });
+		expect(await editor.evaluate(() => window.getSelection()?.toString())).toBe("line");
+		for (const text of ["First line", "Middle line", "Last line"]) {
+			const point = await textPoint(editor, 8, text);
+			await page.mouse.click(point.x, point.y, { clickCount: 3 });
+			expect(await editor.evaluate(() => window.getSelection()?.toString())).toBe(text);
+		}
+		await expect(editor).toBeFocused();
+		expect(environment.attempts).toHaveLength(0);
+		expect((await readBaselineProbe(page)).broadcasts).toBe(0);
+	});
+}
+
+test("native Enter and Shift+Enter delimit paragraphs without selection edits or additional saves", async ({ context, page }) => {
+	const { editor, environment } = await open(context, page, 1, "");
+	await page.keyboard.insertText("First paragraph.");
+	await editor.press("Enter");
+	await page.keyboard.insertText(TARGET_TEXT);
+	await editor.press("Shift+Enter");
+	await page.keyboard.insertText("Separate line.");
+	await editor.press("Enter");
+	await editor.press("Enter");
+	await page.keyboard.insertText("Last paragraph.");
+	await expect(page.locator(".canvas-save-status-label")).toHaveText("Saved");
+	const html = await editor.innerHTML();
+	const attempts = environment.attempts.length;
+	const inputs = (await readBaselineProbe(page)).inputs.length;
+	for (const text of ["First paragraph.", TARGET_TEXT, "Separate line.", "Last paragraph."]) {
+		const point = await textPoint(editor, text.length - 3, text);
+		await page.mouse.click(point.x, point.y, { clickCount: 3 });
+		expect(await editor.evaluate(() => window.getSelection()?.toString())).toBe(text);
+	}
+	await page.waitForTimeout(500);
+	await expect(editor).toBeFocused();
+	expect(await editor.innerHTML()).toBe(html);
+	expect(environment.attempts).toHaveLength(attempts);
+	expect((await readBaselineProbe(page)).inputs).toHaveLength(inputs);
 });
 
 test("dragging above a fixed-height editor retains native vertical selection autoscroll", async ({ context, page }) => {

@@ -2,6 +2,7 @@ import { NOTE_WIDTH, type NoteItem } from "../model";
 import { attachNoteVerticalScrollbar, type NoteVerticalScrollbarControls } from "./note-scrollbar";
 import { attachInlineInputListener } from "./inline-input";
 import { attachNoteSelection } from "./note-selection";
+import { getNoteParagraphRangeFromPoint } from "./note-paragraph-selection";
 
 export interface NoteItemRenderDeps {
 	canEditCurrentBoard: () => boolean;
@@ -161,18 +162,20 @@ export function createNoteItemElement(
 	});
 
 	editor.addEventListener("click", (event) => {
-		if (!note.classList.contains("is-editing") || event.detail !== 3) {
+		if (!note.classList.contains("is-editing") || event.detail !== 3 || event.button !== 0 ||
+			event.shiftKey || event.ctrlKey || event.metaKey || event.altKey ||
+			(event instanceof PointerEvent && event.pointerType !== "mouse") || inputControls.isComposing()) {
 			return;
 		}
 
-		event.preventDefault();
 		const selection = window.getSelection();
 		if (!selection) {
 			return;
 		}
 
-		const range = document.createRange();
-		range.selectNodeContents(editor);
+		const range = getNoteParagraphRangeFromPoint(editor, event.clientX, event.clientY);
+		if (!range) return;
+		event.preventDefault();
 		selection.removeAllRanges();
 		selection.addRange(range);
 		deps.refreshBoldButtonState();

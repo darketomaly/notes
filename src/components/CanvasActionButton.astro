@@ -1,0 +1,14 @@
+---
+import type { HTMLAttributes } from "astro/types";
+import "../styles/canvas/action-button.css";
+
+interface Props extends HTMLAttributes<"button"> {
+	variant?: "default" | "primary";
+}
+
+const { class: className, type = "button", variant = "default", ...attributes } = Astro.props;
+---
+
+<button {...attributes} type={type} class:list={["canvas-action-button", className, { "is-primary": variant === "primary" }]}>
+	<slot />
+</button>

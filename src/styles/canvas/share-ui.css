@@ -382,23 +382,6 @@
 	margin-top: 0.52rem;
 }
 
-.share-invite-action {
-	border: 1px solid #3d3f45;
-	border-radius: 0.42rem;
-	padding: 0.34rem 0.62rem;
-	font: inherit;
-	font-size: 0.8rem;
-	font-weight: 600;
-	letter-spacing: 0.015em;
-	color: #e6ebf7;
-	background: rgba(255, 255, 255, 0.03);
-	cursor: pointer;
-	transition:
-		background-color 140ms ease,
-		border-color 140ms ease,
-		box-shadow 140ms ease;
-}
-
 .share-invite-link-action {
 	display: inline-flex;
 	align-items: center;
@@ -408,22 +391,6 @@
 
 .share-invite-link-action[hidden] { display: none; }
 .share-invite-link-action svg { flex-shrink: 0; }
-
-.share-invite-action:hover,
-.share-invite-action:focus-visible {
-	border-color: #4c4f57;
-	background: rgba(255, 255, 255, 0.08);
-	box-shadow: 0 0 0 1px var(--glow-soft), 0 0 14px var(--glow-strong);
-}
-
-.share-invite-action.is-primary {
-	border-color: rgba(var(--glow-rgb), 0.6);
-	background: rgba(var(--glow-rgb), 0.24);
-}
-
-.share-invite-action:focus-visible {
-	outline: none;
-}
 
 @keyframes share-popover-fade {
 	0% {

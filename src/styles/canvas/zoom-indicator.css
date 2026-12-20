@@ -26,6 +26,14 @@
 	background: rgba(14, 16, 21, 0.74);
 }
 
+#zoom-menu {
+	padding: 0;
+	border: 0;
+	border-radius: 0;
+	background: transparent;
+	box-shadow: none;
+}
+
 @media (any-pointer: coarse) {
 	.zoom-indicator,
 	#zoom-menu button {

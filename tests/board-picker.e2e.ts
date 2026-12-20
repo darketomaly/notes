@@ -53,7 +53,7 @@ function sharedEnvelope(role: "viewer" | "editor", document = projection()) {
 }
 
 for (const viewport of [{ width: 1280, height: 720 }, { width: 320, height: 480 }]) {
-	test(`Boards Close matches Invite footer styling at ${viewport.width}px`, async ({ context, page }) => {
+	test(`shared action buttons match across Boards, Invite and Zoom at ${viewport.width}px`, async ({ context, page }) => {
 		await page.setViewportSize(viewport);
 		const environment = await mockNotesEnvironment(context, { ownDocument: homeDocument() });
 		await directory(context);
@@ -93,6 +93,10 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 320, height: 480 
 		expect(normal.styles).toEqual(inviteNormal.styles);
 		expect(normal.height).toBeCloseTo(inviteNormal.height, 1);
 		if (viewport.width === 320) expect(normal.height).toBeGreaterThanOrEqual(44);
+		const [cancelBackground, primaryBackground] = await Promise.all(
+			["#share-invite-cancel-action", "#share-invite-submit-action"].map(selector =>
+				page.locator(selector).evaluate(button => getComputedStyle(button).backgroundColor)));
+		expect(primaryBackground).not.toBe(cancelBackground);
 		await cancel.hover();
 		expect((await appearance("#share-invite-cancel-action")).styles).toEqual(hovered.styles);
 		await page.mouse.move(0, 0);
@@ -102,6 +106,47 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 320, height: 480 
 		expect((await appearance("#share-invite-cancel-action")).styles).toEqual(focused.styles);
 		await cancel.press("Enter");
 		await expect(page.locator("#share-invite-popover")).toBeHidden();
+		await page.locator("#canvas").hover({ position: { x: 80, y: 360 } });
+		await page.keyboard.down("Control");
+		try {
+			await page.mouse.wheel(0, -120);
+		} finally {
+			await page.keyboard.up("Control");
+		}
+		await expect(page.locator("#zoom-indicator")).not.toHaveText("100%");
+		await page.locator("#zoom-indicator").click();
+		await expect(page.locator("#zoom-menu")).toBeVisible();
+		const zoomMenu = page.locator("#zoom-menu");
+		await expect(zoomMenu).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+		await expect(zoomMenu).toHaveCSS("border-width", "0px");
+		await expect(zoomMenu).toHaveCSS("padding", "0px");
+		await expect(zoomMenu).toHaveCSS("box-shadow", "none");
+		const zoomBounds = await zoomMenu.evaluate(menu => {
+			const action = menu.querySelector("#zoom-reset-action");
+			if (!action) throw new Error("Missing zoom reset action.");
+			const bounds = (element: Element) => {
+				const { x, y, width, height } = element.getBoundingClientRect();
+				return { x, y, width, height };
+			};
+			return { menu: bounds(menu), action: bounds(action) };
+		});
+		expect(zoomBounds.menu).toEqual(zoomBounds.action);
+		const reset = page.locator("#zoom-reset-action");
+		const resetNormal = await appearance("#zoom-reset-action");
+		expect(resetNormal.styles).toEqual(inviteNormal.styles);
+		expect(resetNormal.height).toBeCloseTo(inviteNormal.height, 1);
+		await reset.hover();
+		expect((await appearance("#zoom-reset-action")).styles).toEqual(hovered.styles);
+		await page.mouse.move(0, 0);
+		await page.locator("#zoom-indicator").focus();
+		await page.keyboard.press("Tab");
+		await expect(reset).toBeFocused();
+		expect((await appearance("#zoom-reset-action")).styles).toEqual(focused.styles);
+		await reset.press("Enter");
+		await expect(page.locator("#zoom-menu")).toBeHidden();
+		await expect(page.locator("#zoom-indicator")).toHaveText("100%");
+		await expect.poll(() => page.locator("#canvas-items-layer").evaluate(element =>
+			new DOMMatrixReadOnly(getComputedStyle(element).transform).a)).toBe(1);
 		expect(environment.getCloudWrites()).toHaveLength(0);
 	});
 }

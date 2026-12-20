@@ -1,0 +1,38 @@
+.canvas-action-button {
+	border: 1px solid #3d3f45;
+	border-radius: 0.42rem;
+	padding: 0.34rem 0.62rem;
+	font: inherit;
+	font-size: 0.8rem;
+	font-weight: 600;
+	letter-spacing: 0.015em;
+	color: #e6ebf7;
+	background: rgba(255, 255, 255, 0.03);
+	cursor: pointer;
+	transition:
+		background-color 140ms ease,
+		border-color 140ms ease,
+		box-shadow 140ms ease;
+}
+
+.canvas-action-button[hidden] { display: none; }
+
+.canvas-action-button:hover,
+.canvas-action-button:focus-visible {
+	border-color: #4c4f57;
+	background: rgba(255, 255, 255, 0.08);
+	box-shadow: 0 0 0 1px var(--glow-soft), 0 0 14px var(--glow-strong);
+}
+
+.canvas-action-button.is-primary {
+	border-color: rgba(var(--glow-rgb), 0.6);
+	background: rgba(var(--glow-rgb), 0.24);
+}
+
+.canvas-action-button:focus-visible {
+	outline: none;
+}
+
+@media (any-pointer: coarse), (max-width: 760px), (max-height: 500px) {
+	.canvas-action-button { min-width: 44px; min-height: 44px; }
+}

@@ -14,11 +14,25 @@ Visual note-making canvas app for `notes.darketomaly.com`, with authenticated cl
   - optimistic-concurrency conflict envelopes (`error: "version_conflict"`).
 - Scoped access payloads drive internal client-side mutation guards (read-only viewers cannot mutate canvas state).
 
+## Reusable action buttons
+
+Use `src/components/CanvasActionButton.astro` for the approved action-button style rather than copying feature CSS. It imports `src/styles/canvas/action-button.css` automatically, defaults to `type="button"`, accepts native button attributes and layout classes, and supports slotted text/icons and `variant="primary"`. Invite footer actions, Boards Close and Zoom Reset share it; compact/coarse-pointer targets remain at least 44 x 44. Use `data-tooltip=""` for accessible-label fallback on Astro components, not a bare boolean marker.
+
+```astro
+---
+import CanvasActionButton from "./CanvasActionButton.astro";
+---
+<CanvasActionButton id="close-action" aria-label="Close panel" data-tooltip="">Close</CanvasActionButton>
+<CanvasActionButton variant="primary">Invite</CanvasActionButton>
+```
+
+Zoom Reset shows only the shared button, without an enclosing background, border, shadow or padding. Its existing menu positioning, touch targets and native reset behavior are unchanged.
+
 ## Sharing UX (invite surface)
 
 - Added a top-right share header with a circular **+** invite button and invited-collaborator avatar cluster.
 - Added an invite popover with GitHub-username invite input plus **Invite**/**Cancel** actions.
-- The Boards popover's **Close** button reuses the Invite footer button styling and compact 44-pixel touch target; directory rows and pagination keep their existing styles.
+- The Boards popover's **Close** button uses the same reusable component as the Invite footer and Zoom Reset, including compact 44-pixel touch targets; directory rows and pagination keep their existing styles.
 - **Copy board link** sits on the left of the popover's bottom row, with **Cancel**/**Invite** grouped on the right, using the same button style, not a separate top-right toolbar button. Owners retain the invite form; readable shared viewers/editors open the same menu as **Share board** with Copy on the left and Close on the right, without invitation permissions. Copy retains the shared modern tooltip, trusted clipboard activation and current-board success/error feedback. Feedback paints above open popovers without intercepting clicks and stays hidden on loading/login/no-access screens.
 - Clicking an autocomplete suggestion inserts a removable username chip inside the input field.
 - Invite input now provides username autocomplete suggestions from backend-proxied public GitHub user search while typing.

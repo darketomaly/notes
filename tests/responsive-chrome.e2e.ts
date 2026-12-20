@@ -27,6 +27,9 @@ for (const viewport of [
 		await page.locator("#share-invite-button").tap();
 		await expect(page.locator("#share-invite-popover")).toBeVisible();
 		await assertInside(page, page.locator("#share-invite-popover"));
+		await page.locator("#share-link-button").scrollIntoViewIfNeeded();
+		await assertInside(page, page.locator("#share-link-button"), true);
+		await page.locator("#share-invite-cancel-action").scrollIntoViewIfNeeded();
 		await page.locator("#share-invite-cancel-action").tap();
 		await page.locator("#zoom-indicator").tap();
 		await assertInside(page, page.locator("#zoom-menu"));
@@ -453,8 +456,12 @@ for (const mode of ["viewer", "logged-out"] as const) {
 		if (mode === "viewer") {
 			await expect(page.locator("#canvas-no-access-state")).toBeHidden();
 			await expect(page.getByRole("button", { name: "Add", exact: true })).toBeDisabled();
+			await assertInside(page, page.locator("#share-invite-button"), true);
+			await expect(page.locator("#share-invite-button")).toHaveAttribute("aria-label", "Share board");
+			await page.locator("#share-invite-button").tap();
 			await assertInside(page, page.locator("#share-link-button"), true);
-			await expect(page.locator("#share-invite-button")).toBeHidden();
+			await expect(page.locator("[data-share-invite-fields]")).toBeHidden();
+			await expect(page.locator("#share-invite-submit-action")).toBeDisabled();
 		} else {
 			await expect(page.locator("#canvas-no-access-title")).toHaveText("Please log in to view your cloud notes");
 			await expect(page.locator(".canvas-action-toolbar")).toBeHidden();

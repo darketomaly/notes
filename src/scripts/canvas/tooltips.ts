@@ -40,8 +40,7 @@ export function createCanvasTooltipControls(canvas: HTMLElement) {
 		const bounds = getCanvasVisibleBounds(canvas);
 		const canvasRect = canvas.getBoundingClientRect();
 		tooltip.style.maxWidth = `${Math.max(0, bounds.right - bounds.left)}px`;
-		const width = tooltip.offsetWidth;
-		const height = tooltip.offsetHeight;
+		const { width, height } = tooltip.getBoundingClientRect();
 		const center = anchor.left + anchor.width / 2 - canvasRect.left;
 		const above = anchor.top - canvasRect.top - height - TOOLTIP_ABOVE_GAP;
 		const fitsAbove = above >= bounds.top;

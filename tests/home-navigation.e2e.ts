@@ -45,7 +45,8 @@ for (const embedded of [false, true]) {
 				: `${NOTES_ORIGIN}/?${SHARED_QUERY}`);
 			const canvas = embedded ? page.frameLocator("iframe") : page;
 			await expect(canvas.locator("#board-breadcrumbs")).toHaveText("Company");
-			await expect(canvas.locator("#share-invite-button")).toBeHidden();
+			await expect(canvas.locator("#share-invite-button")).toHaveAttribute("aria-label", "Share board");
+			await expect(canvas.locator("#share-invite-input")).toBeDisabled();
 			const initialNavigations = navigations;
 			const timeOrigin = await canvas.locator("#canvas").evaluate(() => performance.timeOrigin);
 			const home = canvas.getByRole("button", { name: "Go to your Home", exact: true });

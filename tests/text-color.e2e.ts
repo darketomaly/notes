@@ -71,8 +71,8 @@ for (const embedded of [false, true]) {
 		const tooltip = app.getByRole("tooltip");
 		const bold = app.locator("#bold-action");
 		const color = app.locator("#text-color-action");
-		await app.locator("#share-link-button").hover();
-		await expect(tooltip).toHaveText("Copy board link");
+		await app.locator("#board-picker-button").hover();
+		await expect(tooltip).toHaveText("Boards");
 		const sharedStyle = await tooltip.evaluate(element => {
 			const styles = getComputedStyle(element);
 			return [styles.backgroundColor, styles.color, styles.borderColor, styles.borderRadius, styles.fontSize, styles.boxShadow];

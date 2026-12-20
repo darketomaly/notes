@@ -56,6 +56,7 @@ test("the real host preserves deep links, local navigation, saving and refresh",
 			read: policy.allowsFeature("clipboard-read") === true,
 		};
 	})).toEqual({ write: true, read: false });
+	await app.locator("#share-invite-button").click();
 	await app.getByRole("button", { name: "Copy board link", exact: true }).click();
 	await expect(app.locator("#canvas-source-status")).toHaveText("Board Child URL copied to clipboard");
 	expect(await app.evaluate(() => window.notesHostCopiedUrl)).toBe(app.url());
@@ -133,7 +134,8 @@ test.describe("responsive actual host", () => {
 				await app.locator('[data-canvas-action="select"]').tap();
 				await app.locator(".note").tap();
 				await expect(app.locator("[data-selection-count]")).toHaveText("1 selected");
-				await expect(app.locator("#share-invite-button")).toBeHidden();
+				await expect(app.locator("#share-invite-button")).toHaveAttribute("aria-label", "Share board");
+				await expect(app.locator("#share-invite-input")).toBeDisabled();
 				if (sharedRole === "viewer") {
 					await expect(app.locator('[data-canvas-action="actions"]')).toBeDisabled();
 					await expect(app.locator('[data-canvas-action="add"]')).toBeDisabled();

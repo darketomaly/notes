@@ -105,7 +105,7 @@
 		min-width: 44px;
 		min-height: 44px;
 	}
-	.canvas-home-button, .share-link-button, .share-invite-button, .board-picker-button { width: 44px; height: 44px; }
+	.canvas-home-button, .share-invite-button, .board-picker-button { width: 44px; height: 44px; }
 	.breadcrumbs-link, .breadcrumbs-current { display: flex; align-items: center; min-height: 44px; }
 	.share-collaborators-avatar-trigger { width: 44px; height: 44px; }
 	.share-collaborators-item + .share-collaborators-item { margin-left: 0; }

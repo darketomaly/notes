@@ -996,6 +996,9 @@ export function initCanvas(): void {
 		inviteFeedback: dom.shareInviteFeedback,
 		inviteSubmitAction: dom.shareInviteSubmitAction,
 		inviteCancelAction: dom.shareInviteCancelAction,
+		copyLinkButton: dom.shareLinkButton,
+		canOpen: () => !isNavigatingDocument && canViewSharingForCurrentBoard(),
+		canInvite: canManageSharingForCurrentBoard,
 		userSuggestionsClient,
 		onOpen: () => {
 			shareCollaboratorsController.closeRoster();
@@ -1566,6 +1569,7 @@ export function initCanvas(): void {
 		dom.shareToolbar.hidden = !canReadDocument && verifiedDirectoryUserId === null;
 		dom.shareLinkButton.hidden = !canReadDocument;
 		dom.shareLinkButton.disabled = isNavigatingDocument || !canViewSharingForCurrentBoard();
+		shareInviteControls.syncAccess();
 		boardPickerControls?.sync();
 		if (!canReadDocument) {
 			tooltipControls.hide();
@@ -1579,10 +1583,10 @@ export function initCanvas(): void {
 		}
 
 		const canManageSharing = canManageSharingForCurrentBoard();
-		dom.shareInviteButton.hidden = !canManageSharing;
-		dom.shareInviteButton.disabled = !canManageSharing;
+		dom.shareInviteButton.hidden = !canViewSharingForCurrentBoard();
+		dom.shareInviteButton.disabled = isNavigatingDocument || !canViewSharingForCurrentBoard();
+		dom.shareInviteButton.setAttribute("aria-label", canManageSharing ? "Invite collaborators" : "Share board");
 		if (!canManageSharing) {
-			shareInviteControls.close();
 			shareCollaboratorPopoverControls?.close();
 		}
 	}

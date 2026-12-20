@@ -18,6 +18,9 @@ interface CreateShareInviteControlsOptions {
 	inviteFeedback: HTMLElement;
 	inviteSubmitAction: HTMLButtonElement;
 	inviteCancelAction: HTMLButtonElement;
+	copyLinkButton: HTMLButtonElement;
+	canOpen: () => boolean;
+	canInvite: () => boolean;
 	userSuggestionsClient: NotesUserSuggestionsClient;
 	onOpen?: () => void;
 	onInviteSubmit: (invitees: string[]) => void | Promise<void>;
@@ -26,6 +29,7 @@ interface CreateShareInviteControlsOptions {
 interface ShareInviteControls {
 	handleDocumentPointerDown: (target: EventTarget | null) => void;
 	close: () => void;
+	syncAccess: () => void;
 }
 
 export function createShareInviteControls({
@@ -39,6 +43,9 @@ export function createShareInviteControls({
 	inviteFeedback,
 	inviteSubmitAction,
 	inviteCancelAction,
+	copyLinkButton,
+	canOpen,
+	canInvite,
 	userSuggestionsClient,
 	onOpen,
 	onInviteSubmit,
@@ -46,6 +53,9 @@ export function createShareInviteControls({
 	let isOpen = false;
 	let isSubmitting = false;
 	let selectedInvitees: string[] = [];
+	const inviteFields = invitePopover.querySelector<HTMLElement>("[data-share-invite-fields]");
+	const inviteTitle = invitePopover.querySelector<HTMLElement>("#share-invite-title");
+	if (!inviteFields || !inviteTitle) throw new Error("Sharing menu fields are missing.");
 
 	const setFeedback = (message: string, isError: boolean): void => {
 		inviteFeedback.textContent = message;
@@ -76,7 +86,7 @@ export function createShareInviteControls({
 		inviteSuggestions,
 		userSuggestionsClient,
 		getSelectedInvitees: () => selectedInvitees,
-		isEnabled: () => isOpen && !isSubmitting,
+		isEnabled: () => isOpen && !isSubmitting && canOpen() && canInvite(),
 		onSuggestionAccepted: (login) => {
 			selectedInvitees = appendSuggestedInvitee(selectedInvitees, login);
 			renderSelectedInvitees();
@@ -104,12 +114,34 @@ export function createShareInviteControls({
 		clearFeedback();
 	};
 
+	const syncAccess = (): void => {
+		const permitted = canInvite();
+		inviteFields.hidden = !permitted;
+		inviteTitle.textContent = permitted ? "Invite people" : "Share board";
+		inviteInput.disabled = isSubmitting || !permitted;
+		inviteSubmitAction.hidden = !permitted;
+		inviteSubmitAction.disabled = isSubmitting || !permitted;
+		inviteCancelAction.textContent = permitted ? "Cancel" : "Close";
+		if (!permitted) {
+			suggestionsController.clearSuggestionRequest();
+			suggestionsController.hideSuggestions();
+			if (selectedInvitees.length) {
+				selectedInvitees = [];
+				renderSelectedInvitees();
+			}
+			inviteInput.value = "";
+			clearFeedback();
+			if (isOpen && canOpen() && inviteFields.contains(document.activeElement)) {
+				copyLinkButton.focus({ preventScroll: true });
+			}
+		}
+	};
+
 	const setSubmittingState = (submitting: boolean): void => {
 		isSubmitting = submitting;
-		inviteInput.disabled = submitting;
-		inviteSubmitAction.disabled = submitting;
+		syncAccess();
 		inviteCancelAction.disabled = submitting;
-		inviteButton.disabled = submitting;
+		inviteButton.disabled = submitting || !canOpen();
 		if (submitting) {
 			suggestionsController.clearSuggestionRequest();
 			suggestionsController.hideSuggestions();
@@ -117,10 +149,11 @@ export function createShareInviteControls({
 	};
 
 	const open = (): void => {
-		if (isOpen) {
+		if (isOpen || inviteButton.disabled || !canOpen()) {
 			return;
 		}
 		onOpen?.();
+		syncAccess();
 		isOpen = true;
 		invitePopover.hidden = false;
 		inviteButton.setAttribute("aria-expanded", "true");
@@ -128,12 +161,14 @@ export function createShareInviteControls({
 		clearFeedback();
 		suggestionsController.requestSuggestions();
 		queueMicrotask(() => {
-			inviteInput.focus();
+			if (!isOpen || !canOpen()) return;
+			if (canInvite()) inviteInput.focus();
+			else copyLinkButton.focus({ preventScroll: true });
 		});
 	};
 
 	const submit = async (): Promise<void> => {
-		if (isSubmitting) {
+		if (!isOpen || isSubmitting || !canOpen() || !canInvite()) {
 			return;
 		}
 		const merged = mergeInviteRecipients(selectedInvitees, inviteInput.value);
@@ -293,5 +328,6 @@ export function createShareInviteControls({
 			close();
 		},
 		close,
+		syncAccess,
 	};
 }

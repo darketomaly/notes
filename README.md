@@ -18,6 +18,7 @@ Visual note-making canvas app for `notes.darketomaly.com`, with authenticated cl
 
 - Added a top-right share header with a circular **+** invite button and invited-collaborator avatar cluster.
 - Added an invite popover with GitHub-username invite input plus **Invite**/**Cancel** actions.
+- **Copy board link** sits on the left of the popover's bottom row, with **Cancel**/**Invite** grouped on the right, using the same button style, not a separate top-right toolbar button. Owners retain the invite form; readable shared viewers/editors open the same menu as **Share board** with Copy on the left and Close on the right, without invitation permissions. Copy retains the shared modern tooltip, trusted clipboard activation and current-board success/error feedback. Feedback paints above open popovers without intercepting clicks and stays hidden on loading/login/no-access screens.
 - Clicking an autocomplete suggestion inserts a removable username chip inside the input field.
 - Invite input now provides username autocomplete suggestions from backend-proxied public GitHub user search while typing.
 - On local-development origins (loopback and any `192.168.x.x` IPv4 host), invite autocomplete uses local mock GitHub-style suggestions so local builds still show typeahead without cloud auth.

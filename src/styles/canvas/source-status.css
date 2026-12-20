@@ -2,7 +2,7 @@
 	position: absolute;
 	top: 4.1rem;
 	right: 1rem;
-	z-index: 7;
+	z-index: 30;
 	display: inline-flex;
 	align-items: center;
 	gap: 0.42rem;
@@ -23,6 +23,10 @@
 		transform 220ms ease;
 	pointer-events: none;
 	user-select: none;
+}
+
+.canvas-no-access-state:not([hidden]) ~ .canvas-source-status {
+	visibility: hidden;
 }
 
 .canvas-source-status::before {

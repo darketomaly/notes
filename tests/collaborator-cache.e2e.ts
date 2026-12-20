@@ -250,7 +250,8 @@ test("cached collaborator profiles never grant viewers management controls", asy
 	}));
 	await page.goto(`${NOTES_ORIGIN}/?${SHARED_QUERY}`);
 	await expect(page.getByRole("button", { name: "octocat", exact: true })).toHaveCount(2);
-	await expect(page.locator("#share-invite-button")).toBeHidden();
+	await expect(page.locator("#share-invite-button")).toHaveAttribute("aria-label", "Share board");
+	await expect(page.locator("#share-invite-input")).toBeDisabled();
 	await page.getByRole("button", { name: "octocat", exact: true }).first().click();
 	await expect(page.locator("#share-collaborator-popover")).toBeVisible();
 	await expect(page.locator("#share-collaborator-role")).toHaveText("Can edit");

@@ -38,7 +38,7 @@ export function createCanvasSaveStatusController({
 			: conflict ? "Save conflict" : "Save failed";
 		if (label.textContent !== message) label.textContent = message;
 		const error = recoveryError ?? state.error;
-		element.title = state.phase === "idle" ? "" : error instanceof Error ? error.message
+		element.dataset.tooltip = state.phase === "idle" ? "" : error instanceof Error ? error.message
 			: state.dirty ? "Pending changes remain in this page. Refreshing or closing it can lose them."
 			: development ? "Saved to the development store, not the cloud." : "Your changes were acknowledged by the cloud.";
 		retry.hidden = !["failed", "disconnected"].includes(state.phase) || conflict;

@@ -105,7 +105,10 @@ for (const [broadcast, storage] of [
 		const status = page.locator("#canvas-tab-sync-status");
 		await expect(status).toBeVisible();
 		await expect(status).toHaveText("Tab sync unavailable");
-		await expect(status).toHaveAttribute("title", /Cloud saving is unaffected/);
+		await expect(status).toHaveAttribute("data-tooltip", /Cloud saving is unaffected/);
+		await status.hover();
+		await expect(page.getByRole("tooltip")).toHaveText(/Cloud saving is unaffected/);
+		await expect(status).not.toHaveAttribute("title");
 		expect(errors).toBe(1);
 		expect(environment.getVersion()).toBe(3);
 		const count = await page.locator(".note").count();

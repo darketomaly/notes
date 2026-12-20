@@ -43,7 +43,7 @@ export function renderCanvasBreadcrumbs({
 			const current = document.createElement("span");
 			current.className = "breadcrumbs-current";
 			current.textContent = board.title;
-			current.title = board.title;
+			current.dataset.tooltip = board.title;
 			element.appendChild(current);
 			continue;
 		}
@@ -52,7 +52,7 @@ export function renderCanvasBreadcrumbs({
 		link.className = "breadcrumbs-link";
 		link.dataset.boardId = board.id;
 		link.textContent = board.title;
-		link.title = board.title;
+		link.dataset.tooltip = board.title;
 		link.setAttribute("aria-label", `Go to ${board.title}`);
 		link.addEventListener("click", () => {
 			if (board.ancestor) onNavigateAncestor(board.ancestor);

@@ -289,7 +289,11 @@ test("localhost acknowledgements are explicitly local, not cloud Saved", async (
 	await page.locator(".note-editor").fill("Development-only save.");
 	await page.clock.fastForward(500);
 	await expect(statusLabel(page)).toHaveText("Saved locally");
-	await expect(page.locator("#canvas-save-status")).toHaveAttribute("title", "Saved to the development store, not the cloud.");
+	const status = page.locator("#canvas-save-status");
+	await expect(status).toHaveAttribute("data-tooltip", "Saved to the development store, not the cloud.");
+	await status.hover();
+	await expect(page.getByRole("tooltip")).toHaveText("Saved to the development store, not the cloud.");
+	await expect(status).not.toHaveAttribute("title");
 });
 
 for (const mode of ["logged-out", "denied", "viewer"] as const) {

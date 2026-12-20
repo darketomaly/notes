@@ -58,7 +58,7 @@ export function createShareCollaboratorPopoverControls({
 			profileAvatar.hidden = true;
 			profileAvatarFallback.hidden = true;
 			profileUsername.textContent = "";
-			profileUsername.removeAttribute("title");
+			delete profileUsername.dataset.tooltip;
 			accessSummary.textContent = "";
 			accessSources.replaceChildren();
 			feedback.textContent = "";
@@ -71,7 +71,7 @@ export function createShareCollaboratorPopoverControls({
 		else profileAvatar.removeAttribute("src");
 		profileAvatar.alt = `${collaborator.displayName} avatar`;
 		profileUsername.textContent = collaborator.displayName;
-		profileUsername.title = collaborator.displayName;
+		profileUsername.dataset.tooltip = collaborator.displayName;
 		accessSummary.textContent = collaborator.effectiveRole === "editor" ? "Can edit" : "Can view";
 		feedback.textContent = "";
 		accessSources.replaceChildren();

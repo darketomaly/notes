@@ -122,7 +122,7 @@ import { createEditingControls } from "./canvas/editing-controls";
 import { createNoteEditHistoryController } from "./canvas/note-edit-history";
 import { createShareInviteControls } from "./canvas/share-invite-controls";
 import { createShareLinkControls } from "./canvas/share-link-controls";
-import { createShareTooltipControls } from "./canvas/share-tooltips";
+import { createCanvasTooltipControls } from "./canvas/tooltips";
 import { createAccessibleBoardsClient } from "./canvas/boards/client";
 import { collectLiveBoards } from "./canvas/boards/live";
 import { createBoardPickerControls } from "./canvas/board-picker-controls";
@@ -853,7 +853,7 @@ export function initCanvas(): void {
 			?.map((board) => ({ boardId: board.id, boardTitle: board.title })) ?? null,
 	});
 	const boardLinkResolverClient = createNotesBoardLinkResolverClient();
-	const shareTooltipControls = createShareTooltipControls(dom.canvas, dom.shareToolbar);
+	const tooltipControls = createCanvasTooltipControls(dom.canvas);
 	const canStartBoardNavigation = (): boolean => Boolean(verifiedDirectoryUserId) &&
 		hasCompletedInitialPersistenceHydration && !isHydratingPersistenceDocument &&
 		!isNavigatingDocument && !returnToOwnHomeAfterHydration &&
@@ -919,7 +919,7 @@ export function initCanvas(): void {
 		getLiveBoards: getLiveDirectoryBoards,
 		listBoards: accessibleBoardsClient.list,
 		onOpen: () => {
-			shareTooltipControls.hide();
+			tooltipControls.hide();
 			shareInviteControls.close();
 			shareCollaboratorsController.closeRoster();
 			shareCollaboratorPopoverControls?.close();
@@ -953,12 +953,12 @@ export function initCanvas(): void {
 		listCollaborators: (request, options) => shareGrantsClient.listCollaborators(request, options),
 		getRootBoard: () => canvasState.getBoardStack()[0],
 		onCollaborators: (grants) => {
-			shareTooltipControls.hide();
+			tooltipControls.hideWithin(dom.shareCollaborators);
 			shareCollaboratorPopoverControls?.close();
 			shareCollaboratorsController.setCollaborators(grants.map(mapEffectiveCollaborator));
 		},
 		onScopeChange: () => {
-			shareTooltipControls.hide();
+			tooltipControls.hide();
 			shareCollaboratorsController.closeRoster();
 			shareCollaboratorPopoverControls?.close();
 			if (sharingMutationFeedbackScope &&
@@ -1568,7 +1568,7 @@ export function initCanvas(): void {
 		dom.shareLinkButton.disabled = isNavigatingDocument || !canViewSharingForCurrentBoard();
 		boardPickerControls?.sync();
 		if (!canReadDocument) {
-			shareTooltipControls.hide();
+			tooltipControls.hide();
 			dom.shareInviteButton.hidden = true;
 			dom.shareInviteButton.disabled = true;
 			shareInviteControls.close();
@@ -2079,7 +2079,7 @@ export function initCanvas(): void {
 	}
 
 	const chromeLayout = createCanvasChromeLayout(dom.canvas, size => {
-		shareTooltipControls.refresh();
+		tooltipControls.refresh();
 		editingControls?.observeViewportSize(size);
 		textToolbarController.repositionActive();
 		editingControls?.refreshViewport();
@@ -4753,7 +4753,7 @@ export function initCanvas(): void {
 		}
 		urlStateController.dispose();
 		shareLinkControls.dispose();
-		shareTooltipControls.dispose();
+		tooltipControls.dispose();
 		boardPickerControls?.dispose();
 		statusPillController.dispose();
 		saveStatusController.dispose();

@@ -113,6 +113,7 @@ export function createShareCollaboratorsController({
 			avatarTrigger.className = "share-collaborators-avatar-trigger";
 			avatarTrigger.type = "button";
 			avatarTrigger.dataset.principalId = String(collaborator.principalUserId);
+			avatarTrigger.dataset.tooltip = "";
 			avatarTrigger.setAttribute("aria-label", collaborator.displayName);
 			avatarTrigger.setAttribute("aria-haspopup", "dialog");
 
@@ -132,7 +133,7 @@ export function createShareCollaboratorsController({
 			overflowLabel.type = "button";
 			overflowLabel.className = "share-collaborators-overflow";
 			overflowLabel.textContent = `+${hiddenCount}`;
-			overflowLabel.title = `${hiddenCount} more collaborator${hiddenCount === 1 ? "" : "s"}`;
+			overflowLabel.dataset.tooltip = `${hiddenCount} more collaborator${hiddenCount === 1 ? "" : "s"}`;
 			overflowLabel.setAttribute("aria-label", `Show all ${collaborators.length} collaborators`);
 			overflowLabel.setAttribute("aria-controls", "share-roster-popover");
 			overflowLabel.setAttribute("aria-expanded", "false");
@@ -148,6 +149,7 @@ export function createShareCollaboratorsController({
 		rosterTrigger.className = "share-roster-trigger";
 		rosterTrigger.textContent = `People (${collaborators.length})`;
 		rosterTrigger.setAttribute("aria-label", `Show all ${collaborators.length} collaborators`);
+		rosterTrigger.dataset.tooltip = "";
 		rosterTrigger.setAttribute("aria-controls", "share-roster-popover");
 		rosterTrigger.setAttribute("aria-expanded", "false");
 		rosterTrigger.setAttribute("aria-haspopup", "dialog");

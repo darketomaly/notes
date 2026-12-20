@@ -63,6 +63,83 @@ async function saved(page: Page, label: Locator, environment: Awaited<ReturnType
 }
 
 for (const embedded of [false, true]) {
+	test(`formatting and palette tooltips use the shared modern surface without editing (${embedded ? "iframe" : "standalone"})`, async ({ page, context }) => {
+		const { app, editor, environment } = await open(context, page, "Alpha Beta Gamma", embedded);
+		await select(editor, 6, 10, true);
+		const html = await editor.innerHTML();
+		const transform = await app.locator("#canvas-items-layer").evaluate(element => element.style.transform);
+		const tooltip = app.getByRole("tooltip");
+		const bold = app.locator("#bold-action");
+		const color = app.locator("#text-color-action");
+		await app.locator("#share-link-button").hover();
+		await expect(tooltip).toHaveText("Copy board link");
+		const sharedStyle = await tooltip.evaluate(element => {
+			const styles = getComputedStyle(element);
+			return [styles.backgroundColor, styles.color, styles.borderColor, styles.borderRadius, styles.fontSize, styles.boxShadow];
+		});
+		await bold.evaluate(element => element.setAttribute("aria-describedby", "text-color-title"));
+		for (const [button, label] of [[bold, "Bold"], [color, "Text color"]] as const) {
+			await button.hover();
+			await expect(tooltip).toHaveText(label);
+			await expect(tooltip).toHaveAttribute("data-placement", "above");
+			await expect(button).not.toHaveAttribute("title");
+			expect(await tooltip.evaluate(element => element.parentElement?.id)).toBe("canvas");
+			expect(await tooltip.evaluate(element => {
+				const styles = getComputedStyle(element);
+				return [styles.backgroundColor, styles.color, styles.borderColor, styles.borderRadius, styles.fontSize, styles.boxShadow];
+			})).toEqual(sharedStyle);
+			await expect(editor).toBeFocused();
+			expect(await editor.evaluate(() => window.getSelection()?.toString())).toBe("Beta");
+		}
+		await expect(bold).toHaveAttribute("aria-describedby", "text-color-title");
+		await color.click();
+		await expect(tooltip).toBeHidden();
+		const picker = app.locator("#text-color-picker");
+		await expect(picker).toBeVisible();
+		await expect(picker.getByText("Selected text or new typing", { exact: true })).toHaveCount(0);
+		const red = picker.getByRole("menuitemradio", { name: "Red", exact: true });
+		await red.hover();
+		await expect(tooltip).toHaveText("Red");
+		await expect(red).not.toHaveAttribute("title");
+		const tooltipZ = await tooltip.evaluate(element => Number(getComputedStyle(element).zIndex));
+		expect(tooltipZ).toBeGreaterThan(await picker.evaluate(element => Number(getComputedStyle(element).zIndex)));
+		await page.keyboard.press("Escape");
+		await expect(tooltip).toBeHidden();
+		await editor.press("Alt+F10");
+		await expect(tooltip).toHaveText("Bold");
+		await expect(bold).toHaveAttribute("aria-describedby", "text-color-title canvas-tooltip");
+		await page.keyboard.press("Tab");
+		await expect(tooltip).toHaveText("Text color");
+		await page.keyboard.press("Enter");
+		await expect(picker.getByRole("menuitemradio", { name: "Default", exact: true })).toBeFocused();
+		await expect(tooltip).toHaveText("Default");
+		await page.keyboard.press("ArrowRight");
+		await page.keyboard.press("ArrowRight");
+		await expect(tooltip).toHaveText("Red");
+		await page.keyboard.press("Escape");
+		await expect(tooltip).toBeHidden();
+		await expect(editor).toBeFocused();
+		expect(await editor.innerHTML()).toBe(html);
+		expect(await editor.evaluate(() => {
+			const selection = window.getSelection();
+			return { anchor: selection?.anchorOffset, focus: selection?.focusOffset, text: selection?.toString() };
+		})).toEqual({ anchor: 10, focus: 6, text: "Beta" });
+		expect(await app.locator("#canvas-items-layer").evaluate(element => element.style.transform)).toBe(transform);
+		await bold.hover();
+		await expect(tooltip).toHaveText("Bold");
+		await editor.blur();
+		await expect(app.locator("#text-toolbar")).toBeHidden();
+		await expect(tooltip).toBeHidden();
+		await expect(bold).toHaveAttribute("aria-describedby", "text-color-title");
+		await page.clock.runFor(2_500);
+		expect(environment.attempts).toHaveLength(0);
+		const probe = await app.locator("#canvas").evaluate(() => window.notesBaseline);
+		expect(probe.broadcasts).toBe(0);
+		expect(probe.storage).toHaveLength(0);
+	});
+}
+
+for (const embedded of [false, true]) {
 	test(`selected text keeps color, Bold, saving and note history (${embedded ? "iframe" : "standalone"})`, async ({ page, context }) => {
 		const { app, editor, environment } = await open(context, page, "Alpha Beta Gamma", embedded);
 		const color = app.locator("#text-color-action");
@@ -296,10 +373,12 @@ test.describe("compact native text color", () => {
 		await page.keyboard.press("Tab");
 		await page.keyboard.press("Tab");
 		await expect(page.locator("#editing-done-action")).toBeFocused();
+		await expect(page.getByRole("tooltip")).toHaveText("Done editing");
 		await expect(page.locator(".note")).toHaveClass(/is-editing/);
 		await page.keyboard.press("Enter");
 		await expect(page.locator(".note")).not.toHaveClass(/is-editing/);
 		await expect(page.locator("#text-toolbar")).toBeHidden();
+		await expect(page.getByRole("tooltip")).toBeHidden();
 		await page.clock.runFor(500);
 		expect(environment.attempts).toHaveLength(1);
 		await page.locator("#canvas-home-action").press("Control+z");

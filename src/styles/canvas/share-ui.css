@@ -88,55 +88,6 @@
 	place-items: center;
 }
 
-.share-toolbar-tooltip {
-	position: absolute;
-	z-index: 21;
-	pointer-events: none;
-	width: max-content;
-	overflow-wrap: anywhere;
-	padding: 0.2rem 0.45rem;
-	border: 1px solid #3b3d42;
-	border-radius: 0.32rem;
-	background: rgba(15, 17, 22, 0.96);
-	color: #d7dce7;
-	font-size: 0.72rem;
-	letter-spacing: 0.01em;
-	box-shadow: 0 8px 18px rgba(0, 0, 0, 0.38);
-	animation: share-tooltip-fade 140ms ease;
-}
-
-.share-toolbar-tooltip[hidden] {
-	display: none;
-}
-
-.share-toolbar-tooltip::after {
-	content: "";
-	position: absolute;
-	left: var(--share-tooltip-arrow-x);
-	transform: translateX(-50%);
-	border-width: 4px;
-	border-style: solid;
-}
-
-.share-toolbar-tooltip[data-placement="above"]::after {
-	top: 100%;
-	border-color: rgba(15, 17, 22, 0.96) transparent transparent transparent;
-}
-
-.share-toolbar-tooltip[data-placement="below"]::after {
-	bottom: 100%;
-	border-color: transparent transparent rgba(15, 17, 22, 0.96) transparent;
-}
-
-@keyframes share-tooltip-fade {
-	from { opacity: 0; }
-	to { opacity: 1; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-	.share-toolbar-tooltip { animation: none; }
-}
-
 .share-invite-button,
 .share-link-button,
 .board-picker-button {

@@ -8,7 +8,7 @@ export function createCanvasTabSyncStatusController(element: HTMLElement) {
 		element.dataset.status = status;
 		const message = status === "unavailable" ? "Tab sync unavailable" : "Tab sync after saving";
 		if (element.textContent !== message) element.textContent = message;
-		element.title = status === "unavailable"
+		element.dataset.tooltip = status === "unavailable"
 			? "Other tabs may need to be refreshed. Cloud saving is unaffected."
 			: "Other tabs update after a save. Cloud saving is unaffected.";
 	};

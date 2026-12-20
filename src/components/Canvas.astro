@@ -38,7 +38,7 @@ import { TEXT_COLOR_PALETTE } from "../scripts/canvas/text-color-controls";
 				id="canvas-home-action"
 				type="button"
 				aria-label="Go to your Home"
-				title="Go to your Home"
+				data-tooltip="Go to your Home"
 				disabled
 			>
 				<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -55,6 +55,7 @@ import { TEXT_COLOR_PALETTE } from "../scripts/canvas/text-color-controls";
 				id="share-link-button"
 				type="button"
 				aria-label="Copy board link"
+				data-tooltip
 				disabled
 			>
 				<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -67,13 +68,14 @@ import { TEXT_COLOR_PALETTE } from "../scripts/canvas/text-color-controls";
 				id="share-invite-button"
 				type="button"
 				aria-label="Invite collaborators"
+				data-tooltip
 				aria-haspopup="dialog"
 				aria-expanded="false"
 				aria-controls="share-invite-popover"
 			>
 				<span class="share-invite-button-icon" aria-hidden="true">+</span>
 			</button>
-			<button class="board-picker-button" id="board-picker-button" type="button" aria-label="Boards"
+			<button class="board-picker-button" id="board-picker-button" type="button" aria-label="Boards" data-tooltip
 				aria-haspopup="dialog" aria-expanded="false" aria-controls="share-board-picker" hidden disabled>
 				<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
 					stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -85,7 +87,7 @@ import { TEXT_COLOR_PALETTE } from "../scripts/canvas/text-color-controls";
 			</button>
 		</div>
 	</div>
-	<span class="share-toolbar-tooltip" id="share-toolbar-tooltip" role="tooltip" hidden></span>
+	<span class="canvas-tooltip" id="canvas-tooltip" role="tooltip" hidden></span>
 	<section class="board-picker-popover" id="share-board-picker" role="dialog" aria-modal="false"
 		aria-labelledby="board-picker-title" hidden>
 		<div class="board-picker-heading">
@@ -244,11 +246,11 @@ import { TEXT_COLOR_PALETTE } from "../scripts/canvas/text-color-controls";
 				<span class="canvas-save-status-label" role="status" aria-live="polite" aria-atomic="true"></span>
 				<button class="canvas-save-retry" type="button" aria-label="Retry saving notes" hidden>Retry</button>
 				<button class="canvas-save-recover" type="button" aria-label="Download unsaved notes"
-					title="Download a JSON recovery copy. This does not save your notes to the cloud." hidden>Download</button>
+					data-tooltip="Download a JSON recovery copy. This does not save your notes to the cloud." hidden>Download</button>
 			</div>
 		</div>
 		<div class="canvas-bottom-toolbar">
-			<button class="zoom-indicator" id="zoom-indicator" type="button" aria-live="polite">
+			<button class="zoom-indicator" id="zoom-indicator" type="button" aria-live="polite" data-tooltip="Zoom">
 				100%
 			</button>
 		</div>
@@ -257,21 +259,21 @@ import { TEXT_COLOR_PALETTE } from "../scripts/canvas/text-color-controls";
 		<button type="button" id="zoom-reset-action">Reset to 100%</button>
 	</div>
 	<div class="text-toolbar" id="text-toolbar" role="toolbar" aria-label="Text editing controls" aria-keyshortcuts="Alt+F10" hidden>
-		<button type="button" id="bold-action" aria-label="Bold text" title="Bold">
+		<button type="button" id="bold-action" aria-label="Bold text" data-tooltip="Bold">
 			<strong>B</strong>
 		</button>
 		<button type="button" id="text-color-action" class="text-color-action" aria-label="Text color"
-			title="Text color" aria-haspopup="menu" aria-controls="text-color-picker" aria-expanded="false">
+			data-tooltip="Text color" aria-haspopup="menu" aria-controls="text-color-picker" aria-expanded="false">
 			<span class="text-color-icon" aria-hidden="true">A</span>
 			<svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor"
 				stroke-width="1.8" aria-hidden="true"><path d="m4 6 4 4 4-4"></path></svg>
 		</button>
-		<button type="button" id="editing-done-action" aria-label="Done editing" hidden>Done</button>
+		<button type="button" id="editing-done-action" aria-label="Done editing" data-tooltip hidden>Done</button>
 	</div>
 	<div id="text-color-picker" class="text-color-picker" role="menu" aria-labelledby="text-color-title" hidden>
 		<p id="text-color-title" class="text-color-title">Text color</p>
 		<button type="button" class="text-color-default" role="menuitemradio" aria-checked="false"
-			data-text-color="default" tabindex="0">
+			data-text-color="default" data-tooltip="Default" tabindex="0">
 			<span class="text-color-icon" aria-hidden="true">A</span>
 			Default
 			<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -280,7 +282,7 @@ import { TEXT_COLOR_PALETTE } from "../scripts/canvas/text-color-controls";
 		<div class="text-color-grid" role="group" aria-label="Color palette">
 			{TEXT_COLOR_PALETTE.map(color => (
 				<button type="button" class="text-color-swatch" role="menuitemradio" aria-label={color.name}
-					title={color.name} aria-checked="false" data-text-color={color.value} tabindex="-1">
+					data-tooltip={color.name} aria-checked="false" data-text-color={color.value} tabindex="-1">
 					<span style={`--text-color-swatch: ${color.value}`} aria-hidden="true">
 						<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
 							stroke-width="2"><path d="m5 12 4 4L19 6"></path></svg>
@@ -288,7 +290,6 @@ import { TEXT_COLOR_PALETTE } from "../scripts/canvas/text-color-controls";
 				</button>
 			))}
 		</div>
-		<p class="text-color-hint">Selected text or new typing</p>
 	</div>
 	<div class="context-menu" id="context-menu" hidden>
 		<button type="button" id="create-note-action">Create note</button>

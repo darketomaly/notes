@@ -128,7 +128,7 @@ for (const embedded of [false, true]) {
 		await link.press("Tab");
 		await page.keyboard.press("Shift+Tab");
 		await expect(tooltip).toHaveText("Copy board link");
-		await expect(link).toHaveAttribute("aria-describedby", "share-toolbar-tooltip");
+		await expect(link).toHaveAttribute("aria-describedby", "canvas-tooltip");
 		await link.press("Escape");
 		await expect(tooltip).toBeHidden();
 		await expect(link).not.toHaveAttribute("aria-describedby");
@@ -147,6 +147,49 @@ for (const embedded of [false, true]) {
 		expect(environment.attempts).toHaveLength(0);
 	});
 }
+
+test("Home, Invite, Boards, breadcrumbs and collaborator details use modern tooltips instead of native titles", async ({ page, context }) => {
+	const document = createOwnDocument();
+	document.boardPathIds = [OWN_HOME_ID];
+	const environment = await mockBaselineEnvironment(context, document);
+	environment.setGrants(OWN_HOME_ID, Array.from({ length: 6 }, (_, index) => ({
+		grantId: String(index + 1), workspaceId: "default", scopeRootBoardId: OWN_HOME_ID,
+		role: "editor", principalUserId: 100 + index, principalLogin: `baseline-root-${index}`,
+		principalAvatarUrl: null, createdAt: "2026-01-01T00:00:00.000Z",
+		updatedAt: "2026-01-01T00:00:00.000Z", revokedAt: null,
+	})));
+	await page.goto(NOTES_ORIGIN);
+	const tooltip = page.getByRole("tooltip");
+	await expect(page.locator("#share-link-button")).toBeEnabled();
+	for (const [selector, label] of [
+		["#canvas-home-action", "Go to your Home"],
+		["#share-invite-button", "Invite collaborators"],
+		["#board-picker-button", "Boards"],
+		[".breadcrumbs-current", "Home"],
+	] as const) {
+		await page.locator(selector).hover();
+		await expect(tooltip).toHaveText(label);
+		await expectTooltipInside(tooltip);
+		await expect(page.locator(selector)).not.toHaveAttribute("title");
+	}
+	await page.locator(".share-collaborators-overflow").hover();
+	await expect(tooltip).toHaveText("1 more collaborator");
+	await page.locator(".share-collaborators-avatar-trigger").first().click();
+	const username = page.locator("#share-collaborator-username");
+	await expect(username).toHaveText("baseline-root-0");
+	await username.hover();
+	await expect(tooltip).toHaveText("baseline-root-0");
+	await expectTooltipInside(tooltip);
+	await expect(page.locator("#canvas [title]")).toHaveCount(0);
+	await page.keyboard.press("Escape");
+	await expect(tooltip).toBeHidden();
+	await page.locator('[data-item-id="private-group"]').dblclick();
+	await expect(page.locator("#board-breadcrumbs")).toHaveText("Home/Child");
+	await page.locator(".breadcrumbs-link").hover();
+	await expect(tooltip).toHaveText("Home");
+	await expectTooltipInside(tooltip);
+	expect(environment.attempts).toHaveLength(0);
+});
 
 test("focused copy tooltip follows resized frames, safe areas and the visual viewport", async ({ page, context }) => {
 	await page.setViewportSize({ width: 800, height: 600 });
@@ -191,7 +234,7 @@ test("focused copy tooltip follows resized frames, safe areas and the visual vie
 	expect(geometry.rect.left).toBeCloseTo(expectedLeft, 0);
 	expect(geometry.rect.top).toBeCloseTo(anchor.bottom + 14, 1);
 	const arrow = await tooltip.evaluate(element =>
-		parseFloat(getComputedStyle(element).getPropertyValue("--share-tooltip-arrow-x")));
+		parseFloat(getComputedStyle(element).getPropertyValue("--canvas-tooltip-arrow-x")));
 	expect(geometry.rect.left + arrow).toBeCloseTo(anchor.center, 0);
 	expect(environment.getCloudWrites()).toHaveLength(0);
 });

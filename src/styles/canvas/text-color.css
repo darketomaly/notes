@@ -112,11 +112,3 @@
 
 .text-color-picker button svg { visibility: hidden; }
 .text-color-picker button[aria-checked="true"] svg { visibility: visible; }
-
-.text-color-hint {
-	margin: 0;
-	padding: 0 4px;
-	color: #969cab;
-	font-size: 0.7rem;
-	line-height: 1.4;
-}

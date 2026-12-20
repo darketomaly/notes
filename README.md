@@ -26,7 +26,7 @@ Visual note-making canvas app for `notes.darketomaly.com`, with authenticated cl
 - Pressing **Arrow Up/Down** cycles the highlighted suggestion, and **Enter** accepts the highlighted suggestion into the invite chip list.
 - Successful invite submits now call `POST /v1/notes/share/grants` with role `editor`, forwarding resolved internal owner scope when available, and then rehydrate collaborator avatars from backend grant state for the active board scope.
 - Collaborator avatars are now hydrated from backend grant payloads (`principalLogin`, `principalAvatarUrl`) via `GET /v1/notes/share/grants` for readable cloud scopes (owners and shared collaborators).
-- Hovering a collaborator avatar now shows a themed tooltip with the GitHub username.
+- Hovering a collaborator avatar shows the shared custom modern tooltip; all future UI tooltips must use that same component (see the tooltip policy below).
 - Clicking a collaborator avatar opens a share-style profile popover with expanded avatar and username; **Remove access** is shown only when the current user can manage sharing for that scope.
 - Share grant management is owner-scoped in the client (invite/revoke), and invite/list/revoke requests all derive owner scope from internally resolved board context (not URL owner query params).
 - Invite submit outcomes reuse the existing top-right status pill: success shows a green-check message and failures show a red-cross message.
@@ -92,6 +92,12 @@ Deploy the schema-compatible backend first, then rebuild/deploy Notes. Use a dis
 `AGENTS.md` documents current behavior; `Live sync plan.md` is the authoritative roadmap. The obsolete local-saving handoff and the temporary TXT download have been removed after the operator verified the export. The 2E.3 legacy converter was discarded; future live sync starts with explicitly approved fresh content, not an HTML/image import or a permanent compatibility writer.
 
 Cleanup does not reset cloud notes or delete database/bucket data. Current authentication, snapshot saving, tab sync, schema-2 parsing and local-development image support remain active until their live replacements are verified. Backend SQL used to initialize those services is not obsolete migration tooling.
+
+## Tooltip policy (mandatory for all future features)
+
+**Every current and future Notes UI tooltip must use the existing shared custom modern tooltip**, implemented by `src/scripts/canvas/tooltips.ts` and styled by `src/styles/canvas/tooltips.css`. Add `data-tooltip="Tooltip text"` to a trigger, or an empty `data-tooltip` marker to reuse its `aria-label`. Preserve accessible labels and existing ARIA descriptions.
+
+**Never use browser-native tooltips**, including UI `title` attributes, DOM `.title` assignments, `setAttribute("title", ...)` or SVG `<title>` tooltip text. Native tooltips are not an acceptable fallback; do not add a separate tooltip implementation. This rule does not prohibit document/SEO titles (`<head><title>` and `document.title`) or board/item title data.
 
 ## Commands
 

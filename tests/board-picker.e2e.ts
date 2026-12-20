@@ -172,6 +172,56 @@ test("authenticated denied screens can discover boards, retry errors and leave a
 	expect(environment.getCloudWrites()).toHaveLength(0);
 });
 
+for (const viewport of [{ width: 1280, height: 720 }, { width: 320, height: 480 }]) {
+	test(`title-only boards group by owner without result counts at ${viewport.width}px`, async ({ context, page }) => {
+		await page.setViewportSize(viewport);
+		const environment = await mockNotesEnvironment(context, { ownDocument: homeDocument() });
+		const team: WireBoard = {
+			...company, boardId: "team", boardTitle: "Team child", effectiveRole: "editor",
+			ancestors: [{ boardId: company.boardId, boardTitle: company.boardTitle, effectiveRole: "viewer" }],
+		};
+		const design: WireBoard = { ...company, ownerUserId: 99, workspaceId: "design", boardId: "design", boardTitle: "Design", effectiveRole: "editor" };
+		await directory(context, url => {
+			const query = url.searchParams.get("query");
+			if (query) return reply(query === "Team" ? [team] : []);
+			if (url.searchParams.has("cursor")) return reply([{ ...company, boardId: "extra", boardTitle: "Extra" }]);
+			return reply([company, child, design, own, team], "next");
+		});
+		await page.goto(NOTES_ORIGIN);
+		await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
+		await page.locator("#board-picker-button").click();
+		const headings = page.locator("[data-board-picker-list] > h3");
+		await expect(headings).toHaveText(["Your boards", "GitHub user 42's boards", "GitHub user 99's boards"]);
+		await expect(page.locator("[data-board-picker-status]")).toHaveText("");
+		await expect(page.locator("[data-board-picker-status]")).toBeHidden();
+		await expect(page.locator(".board-picker-detail")).toHaveCount(0);
+		await expect(row(page, 42, company.boardId)).toHaveText("Company");
+		await expect(row(page, 42, "team")).toHaveText("Team child");
+		await expect(row(page, 99, "design")).toHaveText("Design");
+		await expect(row(page, 99, "design")).toHaveAttribute("aria-label", "Design, Editor - GitHub user 99 - design, level 1");
+		await expect(row(page, 42, "team")).toHaveAttribute("data-board-depth", "1");
+		const companyHeight = await row(page, 42, company.boardId).evaluate(button => button.getBoundingClientRect().height);
+		if (viewport.width === 320) expect(companyHeight).toBeGreaterThanOrEqual(44);
+		else expect(companyHeight).toBeLessThan(44);
+		await page.getByRole("button", { name: "Load more", exact: true }).click();
+		await expect(row(page, 42, "extra")).toHaveText("Extra");
+		await expect(headings).toHaveText(["Your boards", "GitHub user 42's boards", "GitHub user 99's boards"]);
+		await expect(page.locator("[data-board-picker-status]")).toBeHidden();
+		await page.getByLabel("Search board titles").fill("Team");
+		await expect(headings).toHaveText(["GitHub user 42's boards"]);
+		await expect(page.locator("[data-board-picker-list] button")).toHaveText(["Company", "Team child"]);
+		await expect(row(page, 42, company.boardId)).toHaveAttribute("data-board-context", "true");
+		await expect(page.locator("[data-board-picker-status]")).toBeHidden();
+		await page.getByLabel("Search board titles").fill("Missing");
+		await expect(page.locator("[data-board-picker-status]")).toHaveText("No boards match this search.");
+		await expect(page.locator("[data-board-picker-status]")).toBeVisible();
+		await page.getByLabel("Search board titles").fill("");
+		await row(page, 7, child.boardId).click();
+		await expect(page.locator("#board-breadcrumbs")).toHaveText("Home/Child");
+		expect(environment.getCloudWrites()).toHaveLength(0);
+	});
+}
+
 test("search, pagination, keyboard dismissal and compact scrolling stay native and bounded", async ({ context, page }) => {
 	await page.setViewportSize({ width: 320, height: 480 });
 	const environment = await mockNotesEnvironment(context, { ownDocument: homeDocument() });
@@ -283,14 +333,14 @@ test(`board hierarchy retains readable context, sibling order and transparent sc
 	const sharedRows = page.locator('[data-board-picker-list] button[data-owner-user-id="42"]');
 	await expect(sharedRows.locator(".board-picker-name")).toHaveText(["A Detached", "Z Grandparent", "B Parent", "A Needle child"]);
 	await expect(row(page, 42, "grand")).toHaveAttribute("data-board-context", "true");
-	await expect(row(page, 42, "parent").locator(".board-picker-detail")).toHaveText("Viewer - GitHub user 42");
-	await expect(row(page, 42, "leaf").locator(".board-picker-detail")).toHaveText("Editor - GitHub user 42");
+	await expect(row(page, 42, "parent")).toHaveAttribute("aria-label", "B Parent, Viewer - GitHub user 42, level 2");
+	await expect(row(page, 42, "leaf")).toHaveAttribute("aria-label", "A Needle child, Editor - GitHub user 42, level 3");
 	await page.getByRole("button", { name: "Load more", exact: true }).click();
 	await expect(sharedRows.locator(".board-picker-name")).toHaveText(["A Detached", "Z Grandparent", "A Sibling", "B Parent", "A Needle child"]);
 	await expect(row(page, 42, "grand")).not.toHaveAttribute("data-board-context");
 	await page.getByLabel("Search board titles").fill("Needle");
-	await expect(page.locator("[data-board-picker-status]")).toHaveText("1 matching board.");
 	await expect(sharedRows.locator(".board-picker-name")).toHaveText(["Z Grandparent", "B Parent", "A Needle child"]);
+	await expect(page.locator("[data-board-picker-status]")).toBeHidden();
 	const geometry = await sharedRows.evaluateAll(elements => elements.map(element => ({
 		x: element.getBoundingClientRect().x, height: element.getBoundingClientRect().height,
 		depth: element.getAttribute("data-board-depth"),
@@ -298,7 +348,10 @@ test(`board hierarchy retains readable context, sibling order and transparent sc
 	expect(geometry.map(row => row.depth)).toEqual(["0", "1", "2"]);
 	expect(geometry[1].x - geometry[0].x).toBeCloseTo(14, 0);
 	expect(geometry[2].x - geometry[1].x).toBeCloseTo(14, 0);
-	for (const row of geometry) expect(row.height).toBeGreaterThanOrEqual(44);
+	for (const row of geometry) {
+		if (viewport.width === 320) expect(row.height).toBeGreaterThanOrEqual(44);
+		else expect(row.height).toBeLessThan(44);
+	}
 	const scrollbar = await page.locator("#share-board-picker").evaluate(element => ({
 		colors: getComputedStyle(element).scrollbarColor,
 		track: getComputedStyle(element, "::-webkit-scrollbar-track").backgroundColor,

@@ -48,14 +48,14 @@
 }
 .board-picker-popover button:disabled { opacity: 0.5; cursor: default; }
 [data-board-picker-status] { margin: 0.5rem 0; color: #b7becd; font-size: 0.85rem; overflow-wrap: anywhere; }
+[data-board-picker-status]:empty { margin: 0; }
 [data-board-picker-status][data-tone="error"] { color: #ffb4b4; }
 [data-board-picker-list] h3 { margin: 0.65rem 0 0.3rem; font-size: 0.85rem; color: #b7becd; }
 [data-board-picker-list] ul { list-style: none; padding: 0; margin: 0; }
 [data-board-picker-list] li + li { margin-top: 4px; }
 [data-board-picker-list] li { margin-inline-start: min(calc(var(--board-depth, 0) * var(--board-indent-step)), var(--board-max-indent)); }
 [data-board-picker-list] button { display: block; width: 100%; text-align: left; overflow-wrap: anywhere; }
-.board-picker-name, .board-picker-detail { display: block; }
-.board-picker-detail { margin-top: 2px; color: #b7becd; font-size: 0.78rem; }
+.board-picker-name { display: block; }
 .board-picker-actions { display: flex; gap: 6px; margin-top: 8px; }
 @media (any-pointer: coarse), (max-width: 760px), (max-height: 500px) {
 	.board-picker-popover button, .board-picker-popover input { min-height: 44px; min-width: 44px; }

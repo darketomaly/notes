@@ -123,11 +123,18 @@ export function createBoardPickerControls({
 		const directory = buildBoardDirectory(rows.values(), liveBoards, query);
 		list.replaceChildren();
 		renderedRows = new Map(directory.rows.map(row => [boardIdentity(row.board), row.board]));
-		for (const own of [true, false]) {
-			const group = directory.rows.filter(row => (row.board.ownerUserId === userId) === own);
-			if (!group.length) continue;
+		const groups = new Map<string, typeof directory.rows>();
+		for (const row of directory.rows) {
+			const group = groups.get(row.board.ownerUserId);
+			if (group) group.push(row);
+			else groups.set(row.board.ownerUserId, [row]);
+		}
+		const owners = Array.from(groups).sort(([left], [right]) =>
+			Number(right === userId) - Number(left === userId) || left.localeCompare(right));
+		for (const [ownerId, group] of owners) {
+			const own = ownerId === userId;
 			const heading = document.createElement("h3");
-			heading.textContent = own ? "Your boards" : "Shared with you";
+			heading.textContent = own ? "Your boards" : `GitHub user ${ownerId}'s boards`;
 			list.append(heading);
 			const members = document.createElement("ul");
 			for (const { board, depth, context } of group) {
@@ -144,13 +151,11 @@ export function createBoardPickerControls({
 				const title = document.createElement("span");
 				title.className = "board-picker-name";
 				title.textContent = board.boardTitle;
-				const detail = document.createElement("span");
-				detail.className = "board-picker-detail";
-				detail.textContent = own ? "Your board" :
+				let description = own ? "Your board" :
 					`${board.effectiveRole === "editor" ? "Editor" : board.effectiveRole === "viewer" ? "Viewer" : "Shared board"} - GitHub user ${board.ownerUserId}`;
-				if (board.workspaceId !== "default") detail.textContent += ` - ${board.workspaceId}`;
-				control.setAttribute("aria-label", `${board.boardTitle}, ${detail.textContent}, level ${depth + 1}`);
-				control.append(title, detail);
+				if (board.workspaceId !== "default") description += ` - ${board.workspaceId}`;
+				control.setAttribute("aria-label", `${board.boardTitle}, ${description}, level ${depth + 1}`);
+				control.append(title);
 				item.append(control);
 				members.append(item);
 			}
@@ -183,8 +188,7 @@ export function createBoardPickerControls({
 			loading = false;
 			liveBoards = getLiveBoards();
 			const count = render();
-			message(count ? query.trim() ? `${count} matching board${count === 1 ? "" : "s"}.` :
-				`${count} board${count === 1 ? "" : "s"} shown.` : query.trim() ? "No boards match this search." : "No accessible boards yet.");
+			message(count ? "" : query.trim() ? "No boards match this search." : "No accessible boards yet.");
 			place();
 		} catch (error) {
 			if (controller.signal.aborted || !current(version)) return;

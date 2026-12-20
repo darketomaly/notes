@@ -32,7 +32,8 @@ Zoom Reset shows only the shared button, without an enclosing background, border
 
 - Added a top-right share header with a circular **+** invite button and invited-collaborator avatar cluster.
 - Added an invite popover with GitHub-username invite input plus **Invite**/**Cancel** actions.
-- The Boards popover's **Close** button uses the same reusable component as the Invite footer and Zoom Reset, including compact 44-pixel touch targets; directory rows and pagination keep their existing styles.
+- The Boards popover's **Close** button uses the same reusable component as the Invite footer and Zoom Reset, including compact 44-pixel touch targets; directory rows and pagination retain their separate styling.
+- Boards lists show only titles, with no result count or row subtitles. **Your boards** appears first, followed by one **GitHub user &lt;id&gt;'s boards** section per owner: the directory contract provides IDs, not profile names. Roles, workspaces and hierarchy levels remain in accessible labels and navigation metadata. Desktop rows are shorter; compact targets remain 44 pixels, and loading/error/empty feedback and pagination are unchanged.
 - **Copy board link** sits on the left of the popover's bottom row, with **Cancel**/**Invite** grouped on the right, using the same button style, not a separate top-right toolbar button. Owners retain the invite form; readable shared viewers/editors open the same menu as **Share board** with Copy on the left and Close on the right, without invitation permissions. Copy retains the shared modern tooltip, trusted clipboard activation and current-board success/error feedback. Feedback paints above open popovers without intercepting clicks and stays hidden on loading/login/no-access screens.
 - Clicking an autocomplete suggestion inserts a removable username chip inside the input field.
 - Invite input now provides username autocomplete suggestions from backend-proxied public GitHub user search while typing.

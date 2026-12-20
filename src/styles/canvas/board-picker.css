@@ -32,7 +32,7 @@
 	font: inherit;
 	font-size: 16px;
 }
-.board-picker-popover button {
+.board-picker-popover button:not([data-board-picker-close]) {
 	padding: 6px 10px;
 	border: 1px solid #3b3d42;
 	border-radius: 0.4rem;
@@ -41,8 +41,8 @@
 	font: inherit;
 	cursor: pointer;
 }
-.board-picker-popover button:hover { border-color: #657083; background: #262c36; }
-.board-picker-popover button:focus-visible, .board-picker-popover input:focus-visible {
+.board-picker-popover button:not([data-board-picker-close]):hover { border-color: #657083; background: #262c36; }
+.board-picker-popover button:not([data-board-picker-close]):focus-visible, .board-picker-popover input:focus-visible {
 	outline: 2px solid #7ea6ff;
 	outline-offset: -2px;
 }

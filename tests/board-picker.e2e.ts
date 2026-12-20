@@ -52,6 +52,60 @@ function sharedEnvelope(role: "viewer" | "editor", document = projection()) {
 	};
 }
 
+for (const viewport of [{ width: 1280, height: 720 }, { width: 320, height: 480 }]) {
+	test(`Boards Close matches Invite footer styling at ${viewport.width}px`, async ({ context, page }) => {
+		await page.setViewportSize(viewport);
+		const environment = await mockNotesEnvironment(context, { ownDocument: homeDocument() });
+		await directory(context);
+		await page.goto(NOTES_ORIGIN);
+		await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
+		const appearance = (selector: string) => page.locator(selector).evaluate(async button => {
+			await Promise.all(button.getAnimations().map(animation => animation.finished));
+			const styles = getComputedStyle(button);
+			return {
+				height: button.getBoundingClientRect().height,
+				styles: [styles.padding, styles.borderWidth, styles.borderColor, styles.borderRadius,
+					styles.backgroundColor, styles.color, styles.fontFamily, styles.fontSize,
+					styles.fontWeight, styles.lineHeight, styles.letterSpacing, styles.boxShadow, styles.outline],
+			};
+		});
+		await page.locator("#board-picker-button").click();
+		await expect(page.locator("#share-board-picker")).toBeVisible();
+		const close = page.locator("[data-board-picker-close]");
+		const normal = await appearance("[data-board-picker-close]");
+		await close.hover();
+		const hovered = await appearance("[data-board-picker-close]");
+		await page.mouse.move(0, 0);
+		await page.getByLabel("Search board titles").focus();
+		await page.keyboard.press("Shift+Tab");
+		await expect(close).toBeFocused();
+		const focused = await appearance("[data-board-picker-close]");
+		await close.press("Enter");
+		await expect(page.locator("#share-board-picker")).toBeHidden();
+		await expect(page.locator("#board-picker-button")).toBeFocused();
+		await page.locator("#share-invite-button").click();
+		await expect(page.locator("#share-invite-popover")).toBeVisible();
+		await page.locator("#share-invite-popover").evaluate(async popup => {
+			await Promise.all(popup.getAnimations().map(animation => animation.finished));
+		});
+		const cancel = page.locator("#share-invite-cancel-action");
+		const inviteNormal = await appearance("#share-invite-cancel-action");
+		expect(normal.styles).toEqual(inviteNormal.styles);
+		expect(normal.height).toBeCloseTo(inviteNormal.height, 1);
+		if (viewport.width === 320) expect(normal.height).toBeGreaterThanOrEqual(44);
+		await cancel.hover();
+		expect((await appearance("#share-invite-cancel-action")).styles).toEqual(hovered.styles);
+		await page.mouse.move(0, 0);
+		await page.locator("#share-link-button").focus();
+		await page.keyboard.press("Tab");
+		await expect(cancel).toBeFocused();
+		expect((await appearance("#share-invite-cancel-action")).styles).toEqual(focused.styles);
+		await cancel.press("Enter");
+		await expect(page.locator("#share-invite-popover")).toBeHidden();
+		expect(environment.getCloudWrites()).toHaveLength(0);
+	});
+}
+
 test("authenticated denied screens can discover boards, retry errors and leave an empty list without a shared link", async ({ context, page }) => {
 	const environment = await mockNotesEnvironment(context, { ownDocument: homeDocument() });
 	const requests = await directory(context, (url, index) => index === 0 ? { json: {} } :

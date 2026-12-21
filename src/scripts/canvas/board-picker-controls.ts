@@ -41,6 +41,7 @@ export function createBoardPickerControls({
 	let request: AbortController | null = null;
 	let timer: ReturnType<typeof setTimeout> | null = null;
 	const rows = new Map<string, AccessibleBoard>();
+	const ownerLogins = new Map<string, string | null>();
 	let renderedRows = new Map<string, BoardDirectoryEntry>();
 	let liveBoards: AccessibleBoard[] = [];
 	let nextCursor: string | null = null;
@@ -61,6 +62,7 @@ export function createBoardPickerControls({
 		stopRequest();
 		userId = null;
 		rows.clear();
+		ownerLogins.clear();
 		renderedRows.clear();
 		liveBoards = [];
 		if (document.activeElement instanceof HTMLElement && panel.contains(document.activeElement)) document.activeElement.blur();
@@ -133,8 +135,9 @@ export function createBoardPickerControls({
 			Number(right === userId) - Number(left === userId) || left.localeCompare(right));
 		for (const [ownerId, group] of owners) {
 			const own = ownerId === userId;
+			const ownerLabel = ownerLogins.get(ownerId) ?? `GitHub user ${ownerId}`;
 			const heading = document.createElement("h3");
-			heading.textContent = own ? "Your boards" : `GitHub user ${ownerId}'s boards`;
+			heading.textContent = own ? "Your boards" : `${ownerLabel}'s boards`;
 			list.append(heading);
 			const members = document.createElement("ul");
 			for (const { board, depth, context } of group) {
@@ -152,7 +155,7 @@ export function createBoardPickerControls({
 				title.className = "board-picker-name";
 				title.textContent = board.boardTitle;
 				let description = own ? "Your board" :
-					`${board.effectiveRole === "editor" ? "Editor" : board.effectiveRole === "viewer" ? "Viewer" : "Shared board"} - GitHub user ${board.ownerUserId}`;
+					`${board.effectiveRole === "editor" ? "Editor" : board.effectiveRole === "viewer" ? "Viewer" : "Shared board"} - ${ownerLabel}`;
 				if (board.workspaceId !== "default") description += ` - ${board.workspaceId}`;
 				control.setAttribute("aria-label", `${board.boardTitle}, ${description}, level ${depth + 1}`);
 				control.append(title);
@@ -183,7 +186,10 @@ export function createBoardPickerControls({
 				onProgress: phase => { if (current(version)) message(phase === "retrying" ? "Retrying board list..." : "Loading boards..."); },
 			});
 			if (!current(version) || controller.signal.aborted) return;
-			for (const board of page.boards) rows.set(boardIdentity(board), board);
+			for (const board of page.boards) {
+				rows.set(boardIdentity(board), board);
+				if (board.ownerLogin !== undefined) ownerLogins.set(board.ownerUserId, board.ownerLogin);
+			}
 			nextCursor = page.nextCursor;
 			loading = false;
 			liveBoards = getLiveBoards();
@@ -212,6 +218,7 @@ export function createBoardPickerControls({
 		generation += 1;
 		query = input.value;
 		rows.clear();
+		ownerLogins.clear();
 		nextCursor = null;
 		retry.hidden = true;
 		loading = true;

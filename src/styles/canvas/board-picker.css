@@ -50,7 +50,7 @@
 [data-board-picker-status] { margin: 0.5rem 0; color: #b7becd; font-size: 0.85rem; overflow-wrap: anywhere; }
 [data-board-picker-status]:empty { margin: 0; }
 [data-board-picker-status][data-tone="error"] { color: #ffb4b4; }
-[data-board-picker-list] h3 { margin: 0.65rem 0 0.3rem; font-size: 0.85rem; color: #b7becd; }
+[data-board-picker-list] h3 { margin: 0.65rem 0 0.3rem; font-size: 0.85rem; color: #b7becd; overflow-wrap: anywhere; }
 [data-board-picker-list] ul { list-style: none; padding: 0; margin: 0; }
 [data-board-picker-list] li + li { margin-top: 4px; }
 [data-board-picker-list] li { margin-inline-start: min(calc(var(--board-depth, 0) * var(--board-indent-step)), var(--board-max-indent)); }

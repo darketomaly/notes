@@ -10,6 +10,7 @@ export interface AccessibleBoardAncestor {
 
 export interface AccessibleBoard {
 	ownerUserId: string;
+	ownerLogin?: string | null;
 	workspaceId: string;
 	boardId: string;
 	boardTitle: string;
@@ -48,6 +49,12 @@ export function parseAccessibleBoardsPage(value: unknown, userId: string, limit:
 			ownerUserId, workspaceId: entry.workspaceId, boardId: entry.boardId,
 			boardTitle: entry.boardTitle.trim(), effectiveRole,
 		};
+		if (entry.ownerLogin !== undefined) {
+			if (entry.ownerLogin !== null && (typeof entry.ownerLogin !== "string" ||
+				!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/.test(entry.ownerLogin) ||
+				entry.ownerLogin.includes("--"))) return null;
+			board.ownerLogin = entry.ownerLogin;
+		}
 		if (entry.ancestors !== undefined) {
 			if (!Array.isArray(entry.ancestors)) return null;
 			const seen = new Set([board.boardId]);

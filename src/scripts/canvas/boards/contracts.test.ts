@@ -36,6 +36,16 @@ describe("accessible boards contract", () => {
 		expect(parseAccessibleBoardsPage(page([own, shared]), "7", 1)).toBeNull();
 	});
 
+	it.each(["Octocat", "one-word", "a", "a".repeat(39), null])("retains nullable owner login metadata %s", ownerLogin => {
+		expect(parseAccessibleBoardsPage(page([{ ...shared, ownerLogin }]), "7", 50)?.boards[0])
+			.toEqual({ ...shared, ownerUserId: "42", ownerLogin });
+	});
+
+	it.each(["", " Octocat ", "@Octocat", "-owner", "owner-", "two--dashes", "a".repeat(40), 42, {}])
+		("rejects malformed owner login metadata %s", ownerLogin => {
+			expect(parseAccessibleBoardsPage(page([own, { ...shared, ownerLogin }]), "7", 50)).toBeNull();
+		});
+
 	it("parses ordered readable ancestors with their individual effective roles", () => {
 		const ancestors = [
 			{ boardId: "company", boardTitle: " Company ", effectiveRole: "viewer" },

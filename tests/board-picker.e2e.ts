@@ -177,21 +177,25 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 320, height: 480 
 		await page.setViewportSize(viewport);
 		const environment = await mockNotesEnvironment(context, { ownDocument: homeDocument() });
 		const team: WireBoard = {
-			...company, boardId: "team", boardTitle: "Team child", effectiveRole: "editor",
+			...company, ownerLogin: "Octocat", boardId: "team", boardTitle: "Team child", effectiveRole: "editor",
 			ancestors: [{ boardId: company.boardId, boardTitle: company.boardTitle, effectiveRole: "viewer" }],
 		};
 		const design: WireBoard = { ...company, ownerUserId: 99, workspaceId: "design", boardId: "design", boardTitle: "Design", effectiveRole: "editor" };
-		await directory(context, url => {
+		let ownerLogin = "Octocat";
+		const requests = await directory(context, url => {
 			const query = url.searchParams.get("query");
-			if (query) return reply(query === "Team" ? [team] : []);
-			if (url.searchParams.has("cursor")) return reply([{ ...company, boardId: "extra", boardTitle: "Extra" }]);
-			return reply([company, child, design, own, team], "next");
+			if (query) return reply(query === "Team" ? [{ ...team, ownerLogin }] : []);
+			if (url.searchParams.has("cursor")) {
+				ownerLogin = "Octo-renamed";
+				return reply([{ ...company, ownerLogin, workspaceId: "work", boardId: "extra", boardTitle: "Extra" }]);
+			}
+			return reply([{ ...company, ownerLogin }, child, { ...design, ownerLogin: null }, own, { ...team, ownerLogin }], "next");
 		});
 		await page.goto(NOTES_ORIGIN);
 		await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
 		await page.locator("#board-picker-button").click();
 		const headings = page.locator("[data-board-picker-list] > h3");
-		await expect(headings).toHaveText(["Your boards", "GitHub user 42's boards", "GitHub user 99's boards"]);
+		await expect(headings).toHaveText(["Your boards", "Octocat's boards", "GitHub user 99's boards"]);
 		await expect(page.locator("[data-board-picker-status]")).toHaveText("");
 		await expect(page.locator("[data-board-picker-status]")).toBeHidden();
 		await expect(page.locator(".board-picker-detail")).toHaveCount(0);
@@ -200,17 +204,22 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 320, height: 480 
 		await expect(row(page, 99, "design")).toHaveText("Design");
 		await expect(row(page, 99, "design")).toHaveAttribute("aria-label", "Design, Editor - GitHub user 99 - design, level 1");
 		await expect(row(page, 42, "team")).toHaveAttribute("data-board-depth", "1");
+		await expect(row(page, 42, "team")).toHaveAttribute("aria-label", "Team child, Editor - Octocat, level 2");
+		expect(requests).toHaveLength(1);
 		const companyHeight = await row(page, 42, company.boardId).evaluate(button => button.getBoundingClientRect().height);
 		if (viewport.width === 320) expect(companyHeight).toBeGreaterThanOrEqual(44);
 		else expect(companyHeight).toBeLessThan(44);
 		await page.getByRole("button", { name: "Load more", exact: true }).click();
 		await expect(row(page, 42, "extra")).toHaveText("Extra");
-		await expect(headings).toHaveText(["Your boards", "GitHub user 42's boards", "GitHub user 99's boards"]);
+		await expect(headings).toHaveText(["Your boards", "Octo-renamed's boards", "GitHub user 99's boards"]);
+		await expect(row(page, 42, company.boardId)).toHaveAttribute("aria-label", "Company, Viewer - Octo-renamed, level 1");
+		expect(requests).toHaveLength(2);
 		await expect(page.locator("[data-board-picker-status]")).toBeHidden();
 		await page.getByLabel("Search board titles").fill("Team");
-		await expect(headings).toHaveText(["GitHub user 42's boards"]);
+		await expect(headings).toHaveText(["Octo-renamed's boards"]);
 		await expect(page.locator("[data-board-picker-list] button")).toHaveText(["Company", "Team child"]);
 		await expect(row(page, 42, company.boardId)).toHaveAttribute("data-board-context", "true");
+		await expect(row(page, 42, company.boardId)).toHaveAttribute("aria-label", "Company, Viewer - Octo-renamed, level 1");
 		await expect(page.locator("[data-board-picker-status]")).toBeHidden();
 		await page.getByLabel("Search board titles").fill("Missing");
 		await expect(page.locator("[data-board-picker-status]")).toHaveText("No boards match this search.");
@@ -221,6 +230,53 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 320, height: 480 
 		expect(environment.getCloudWrites()).toHaveLength(0);
 	});
 }
+
+test("malformed owner metadata fails explicitly and retries without separate profile requests", async ({ context, page }) => {
+	const environment = await mockNotesEnvironment(context, { ownDocument: homeDocument() });
+	const requests = await directory(context, (_url, index) => index === 0 ?
+		reply([{ ...company, ownerLogin: "@invalid" }]) : reply([{ ...company, ownerLogin: "Octocat" }]));
+	const unexpected: string[] = [];
+	page.on("request", request => {
+		const url = new URL(request.url());
+		if (url.hostname === "api.github.com" || /\/v1\/.*(?:profile|user-suggestions)/.test(url.pathname)) unexpected.push(url.href);
+	});
+	await page.goto(NOTES_ORIGIN);
+	await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
+	await page.locator("#board-picker-button").click();
+	await expect(page.locator("[data-board-picker-status]")).toHaveText("Could not load boards. Please retry.");
+	await expect(row(page, 42, company.boardId)).toHaveCount(0);
+	await page.getByRole("button", { name: "Retry", exact: true }).click();
+	await expect(page.locator("[data-board-picker-list] > h3")).toHaveText(["Your boards", "Octocat's boards"]);
+	await expect(row(page, 42, company.boardId)).toHaveAttribute("data-owner-user-id", "42");
+	expect(requests).toHaveLength(2);
+	expect(unexpected).toEqual([]);
+	expect(environment.getCloudWrites()).toHaveLength(0);
+});
+
+test("maximum-length owner usernames wrap inside the compact directory", async ({ context, page }) => {
+	await page.setViewportSize({ width: 320, height: 480 });
+	const environment = await mockNotesEnvironment(context, { ownDocument: homeDocument() });
+	const login = "W".repeat(39);
+	const requests = await directory(context, () => reply([{ ...company, ownerLogin: login }]));
+	await page.goto(NOTES_ORIGIN);
+	await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
+	await page.locator("#board-picker-button").click();
+	const heading = page.locator("[data-board-picker-list] > h3").filter({ hasText: `${login}'s boards` });
+	await expect(heading).toBeVisible();
+	const bounds = await heading.evaluate(element => {
+		const range = document.createRange();
+		range.selectNodeContents(element);
+		const rect = element.getBoundingClientRect();
+		return { left: rect.left, right: rect.right, fragments: Array.from(range.getClientRects(), line => ({ left: line.left, right: line.right })) };
+	});
+	expect(bounds.fragments.length).toBeGreaterThan(1);
+	for (const line of bounds.fragments) {
+		expect(line.left).toBeGreaterThanOrEqual(bounds.left - 1);
+		expect(line.right).toBeLessThanOrEqual(bounds.right + 1);
+	}
+	expect(requests).toHaveLength(1);
+	expect(environment.getCloudWrites()).toHaveLength(0);
+});
 
 test("search, pagination, keyboard dismissal and compact scrolling stay native and bounded", async ({ context, page }) => {
 	await page.setViewportSize({ width: 320, height: 480 });
@@ -640,8 +696,9 @@ test("late directory results cannot return after logout or populate another acco
 	const waiting = new Promise<void>(resolve => { started = resolve; });
 	const held = new Promise<void>(resolve => { release = resolve; });
 	await directory(context, async (_url, index) => {
-		if (index === 0) { started(); await held; return reply([own, company]); }
-		return reply([{ ...own, ownerUserId: 8, boardId: "other-home", boardTitle: "Other Home" }]);
+		if (index === 0) { started(); await held; return reply([own, { ...company, ownerLogin: "Previous-user" }]); }
+		return reply([{ ...own, ownerUserId: 8, boardId: "other-home", boardTitle: "Other Home" },
+			{ ...company, ownerLogin: null, effectiveRole: "editor" }]);
 	});
 	await page.goto(NOTES_ORIGIN);
 	await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
@@ -658,7 +715,8 @@ test("late directory results cannot return after logout or populate another acco
 	await expect(page.locator("#board-breadcrumbs")).toHaveText("Other Home");
 	await page.getByRole("button", { name: "Boards", exact: true }).click();
 	await expect(row(page, 8, "other-home")).toBeVisible();
-	await expect(row(page, 42, SHARED_BOARD_ID)).toHaveCount(0);
+	await expect(row(page, 42, SHARED_BOARD_ID)).toHaveAttribute("aria-label", "Company, Editor - GitHub user 42, level 1");
+	await expect(page.locator("[data-board-picker-list] > h3")).toHaveText(["Your boards", "GitHub user 42's boards"]);
 	await expect(row(page, 7, OWN_HOME_ID)).toHaveCount(0);
 });
 

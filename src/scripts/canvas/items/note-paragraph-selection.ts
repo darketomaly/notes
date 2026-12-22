@@ -1,6 +1,6 @@
 import { getNoteCaretRangeFromPoint } from "./note-selection";
 
-const PARAGRAPH_TAGS = new Set(["DIV", "P", "LI", "UL", "OL", "BLOCKQUOTE", "PRE", "H1", "H2", "H3", "H4", "H5", "H6"]);
+export const NOTE_PARAGRAPH_TAGS = new Set(["DIV", "P", "LI", "UL", "OL", "BLOCKQUOTE", "PRE", "H1", "H2", "H3", "H4", "H5", "H6"]);
 let warnedUnavailable = false;
 
 export function getNoteParagraphRangeFromPoint(editor: HTMLElement, x: number, y: number): Range | null {
@@ -33,7 +33,7 @@ export function getNoteParagraphRangeFromPoint(editor: HTMLElement, x: number, y
 						continue;
 					}
 					// Inline formatting stays within a paragraph; block elements delimit it.
-					const block = PARAGRAPH_TAGS.has(child.nodeName);
+					const block = NOTE_PARAGRAPH_TAGS.has(child.nodeName);
 					if (block) boundary(parent, index, child, 0);
 					if (!paragraph) visit(child);
 					if (block && !paragraph) boundary(child, child.childNodes.length, parent, index + 1);

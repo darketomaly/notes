@@ -21,6 +21,9 @@
 }
 
 .note-editor {
+	--note-list-indent: 1.25em;
+	--note-bullet-marker: "-  ";
+
 	position: relative;
 	z-index: 1;
 	width: 100%;
@@ -32,6 +35,15 @@
 	word-break: break-word;
 	overflow: visible;
 	outline: none;
+}
+
+.note-editor :is(ul, ol) {
+	margin-block: 0;
+	padding-inline-start: var(--note-list-indent);
+}
+
+.note-editor ul {
+	list-style-type: var(--note-bullet-marker);
 }
 
 .note-editor:empty::before {

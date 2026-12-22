@@ -3,6 +3,7 @@ import { attachNoteVerticalScrollbar, type NoteVerticalScrollbarControls } from 
 import { attachInlineInputListener } from "./inline-input";
 import { attachNoteSelection } from "./note-selection";
 import { getNoteParagraphRangeFromPoint } from "./note-paragraph-selection";
+import { attachNoteLists } from "./note-lists";
 
 export interface NoteItemRenderDeps {
 	canEditCurrentBoard: () => boolean;
@@ -23,12 +24,14 @@ export interface NoteItemRenderDeps {
 	updateDocumentEdit: (item: NoteItem) => void;
 	finishDocumentEdit: (item: NoteItem) => void;
 	isFormattingTarget: (target: EventTarget | null) => boolean;
+	onListError: (error: Error) => void;
 }
 
 const noteScrollbars = new WeakMap<HTMLElement, NoteVerticalScrollbarControls>();
 const noteEditors = new WeakMap<HTMLElement, (clientX: number, clientY: number) => void>();
 const noteEditFinishes = new WeakMap<HTMLElement, () => void>();
 const noteSelections = new WeakMap<HTMLElement, ReturnType<typeof attachNoteSelection>>();
+const noteLists = new WeakMap<HTMLElement, ReturnType<typeof attachNoteLists>>();
 
 export function finishNoteEditor(editor: HTMLElement): void {
 	noteEditFinishes.get(editor)?.();
@@ -43,6 +46,8 @@ export function disposeNoteItemElement(element: HTMLElement): void {
 	noteScrollbars.delete(element);
 	noteSelections.get(element)?.dispose();
 	noteSelections.delete(element);
+	noteLists.get(element)?.dispose();
+	noteLists.delete(element);
 	noteEditors.delete(element);
 	const editor = element.querySelector<HTMLElement>(".note-editor");
 	if (editor) noteEditFinishes.delete(editor);
@@ -93,6 +98,10 @@ export function createNoteItemElement(
 			noteScrollbarControls.refresh();
 		},
 	});
+	noteLists.set(note, attachNoteLists(editor, {
+		canEdit: () => deps.canEditCurrentBoard() && note.classList.contains("is-editing"),
+		onError: deps.onListError,
+	}));
 
 	const edit = (clientX: number, clientY: number): void => {
 		if (note.classList.contains("is-editing")) {

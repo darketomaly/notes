@@ -3663,6 +3663,10 @@ export function initCanvas(): void {
 		updateDocumentEdit: item => noteEditHistory?.update(item),
 		finishDocumentEdit: item => noteEditHistory?.finish(item),
 		isFormattingTarget: target => textToolbarController.isTargetInsideFormattingControls(target),
+		onListError: error => {
+			console.error("Failed to start a note list.", error);
+			statusPillController.show({ message: error.message, tone: "error", icon: "cross" });
+		},
 	};
 
 	const groupItemRenderDeps: GroupItemRenderDeps = {

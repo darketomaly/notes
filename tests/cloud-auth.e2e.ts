@@ -139,7 +139,16 @@ for (const status of [401, 503]) {
 			status === 401 ? LOGIN_MESSAGE : "Could not load your cloud notes",
 		);
 		await expect(page.locator(".item")).toHaveCount(0);
-		await expect(page.locator("#share-toolbar")).toBeHidden();
+		await expect(page.locator("#share-invite-button")).toBeHidden();
+		await expect(page.locator("#share-invite-popover")).toBeHidden();
+		await expect(page.locator("#share-collaborators")).toBeEmpty();
+		if (status === 401) {
+			await expect(page.locator("#share-toolbar")).toBeHidden();
+			await expect(page.locator("#board-picker-button")).toBeHidden();
+		} else {
+			await expect(page.locator("#board-picker-button")).toBeVisible();
+			await expect(page.locator("#board-picker-button")).toBeEnabled();
+		}
 	});
 }
 

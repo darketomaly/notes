@@ -98,7 +98,7 @@ export async function mockNotesEnvironment(
 	let sessionUserId = 7;
 	let nextSessionGate: RequestGate | null = null;
 	let nextSaveGate: RequestGate | null = null;
-	let nextOwnLoadGate: RequestGate | null = null;
+	let ownLoadGate: RequestGate | null = null;
 	let sharedResolveCount = 0;
 	let sharedDocument = initialSharedDocument ?? createSharedDocument();
 	const documentVersions = { own: 1, shared: 1 };
@@ -265,8 +265,7 @@ export async function mockNotesEnvironment(
 				}
 				expect(url.searchParams.has("ownerUserId")).toBe(false);
 				expect(url.searchParams.has("boardId")).toBe(false);
-				const gate = nextOwnLoadGate;
-				nextOwnLoadGate = null;
+				const gate = ownLoadGate;
 				if (gate) {
 					gate.started();
 					await gate.wait;
@@ -314,10 +313,16 @@ export async function mockNotesEnvironment(
 			nextSaveGate = gate;
 			return controls;
 		},
-		blockNextOwnLoad: () => {
+		blockOwnLoads: () => {
 			const { gate, ...controls } = createRequestGate();
-			nextOwnLoadGate = gate;
-			return controls;
+			ownLoadGate = gate;
+			return {
+				requested: controls.requested,
+				release: () => {
+					if (ownLoadGate === gate) ownLoadGate = null;
+					controls.release();
+				},
+			};
 		},
 	};
 }

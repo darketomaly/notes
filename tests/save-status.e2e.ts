@@ -243,7 +243,7 @@ test("shared-to-own Home shows the original save until acknowledgement, then cle
 	await page.locator(".note").dblclick();
 	await page.locator(".note-editor").fill("Original shared-scope save.");
 	const gate = environment.blockNextSave();
-	const ownLoad = environment.blockNextOwnLoad();
+	const ownLoad = environment.blockOwnLoads();
 	try {
 		await page.locator("#canvas-home-action").click();
 		await gate.requested;

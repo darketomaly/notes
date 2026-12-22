@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { CLOUD_REQUEST_DEADLINE_MS } from "../src/scripts/canvas/cloud-requests";
 import {
 	HOST_ORIGIN,
 	NOTES_ORIGIN,
@@ -125,30 +126,58 @@ for (const saveState of ["pending", "in-flight"] as const) {
 }
 
 test("shared content cannot be edited or saved under the own scope while Home is loading", async ({ page, context }) => {
+	await page.clock.install();
+	await page.addInitScript(() => { Math.random = () => 0.5; });
 	const environment = await mockNotesEnvironment(context, {
 		authenticated: true,
 		ownDocument: createOwnDocument(),
 		sharedRole: "editor",
 	});
+	let ownLoads = 0;
+	page.on("request", request => {
+		const url = new URL(request.url());
+		if (request.method() === "GET" && url.pathname === "/v1/notes/document" &&
+			!url.searchParams.has("ownerUserId")) ownLoads += 1;
+	});
 	await page.goto(`${NOTES_ORIGIN}/?${SHARED_QUERY}`);
 	await expect(page.locator("#board-breadcrumbs")).toHaveText("Company");
-	const gate = environment.blockNextOwnLoad();
-	await page.getByRole("button", { name: "Go to your Home", exact: true }).click();
-	await gate.requested;
-	try {
-		await page.locator(".note").dblclick();
-		await expect(page.locator(".note-editor")).toHaveAttribute("contenteditable", "false");
-		await page.locator("#canvas").dblclick({ position: { x: 700, y: 450 } });
-		await expect(page.locator(".note")).toHaveCount(1);
+	await expect(page.locator(".note-editor")).toHaveText("Shared company note");
+	const note = await page.locator(".note").boundingBox();
+	const canvas = await page.locator("#canvas").boundingBox();
+	if (!note || !canvas) throw new Error("Missing shared note or canvas bounds.");
+	await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1_000)));
+	const gate = environment.blockOwnLoads();
+	const assertLoadingLocked = async (): Promise<void> => {
+		await expect(page.locator("#canvas-no-access-title")).toHaveText("Loading cloud notes");
+		await expect(page.locator("#canvas-no-access-state")).toBeVisible();
+		await expect(page.locator("#canvas-no-access-state")).toHaveAttribute("aria-busy", "true");
+		await expect(page.locator("#canvas-home-action")).toBeDisabled();
+		await expect(page.locator(".item")).toHaveCount(0);
+		await page.mouse.dblclick(note.x + 20, note.y + 20);
+		await page.mouse.dblclick(canvas.x + canvas.width * 0.75, canvas.y + canvas.height * 0.75);
 		await page.mouse.wheel(0, 100);
-		await page.waitForTimeout(600);
+		await page.clock.runFor(600);
+		await expect(page.locator("#canvas-no-access-title")).toHaveText("Loading cloud notes");
+		await expect(page.locator(".item")).toHaveCount(0);
 		expect(environment.getCloudWrites()).toHaveLength(0);
+	};
+	try {
+		await page.getByRole("button", { name: "Go to your Home", exact: true }).click();
+		await gate.requested;
+		await assertLoadingLocked();
+		await page.clock.runFor(CLOUD_REQUEST_DEADLINE_MS);
+		await expect.poll(async () => {
+			if (ownLoads < 2) await page.clock.runFor(1_000);
+			return ownLoads;
+		}).toBeGreaterThanOrEqual(2);
+		await assertLoadingLocked();
 	} finally {
 		gate.release();
 	}
 
 	await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
 	await expect(page.locator("#canvas-home-action")).toBeEnabled();
+	await expect(page.locator(".note-editor")).toHaveText("My private note");
 	await page.locator(".note").dblclick();
 	await expect(page.locator(".note-editor")).toHaveAttribute("contenteditable", "true");
 });

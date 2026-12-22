@@ -3664,7 +3664,7 @@ export function initCanvas(): void {
 		finishDocumentEdit: item => noteEditHistory?.finish(item),
 		isFormattingTarget: target => textToolbarController.isTargetInsideFormattingControls(target),
 		onListError: error => {
-			console.error("Failed to start a note list.", error);
+			console.error("Failed to edit a note list.", error);
 			statusPillController.show({ message: error.message, tone: "error", icon: "cross" });
 		},
 	};

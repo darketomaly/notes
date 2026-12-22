@@ -42,8 +42,18 @@
 	padding-inline-start: var(--note-list-indent);
 }
 
-.note-editor ul {
+.note-editor ul,
+.note-editor li[data-note-list-style="dash"] {
 	list-style-type: var(--note-bullet-marker);
+}
+
+.note-editor li[data-note-list-style="bullet"] {
+	list-style-type: disc;
+}
+
+.note-editor ol:not([type]),
+.note-editor li[data-note-list-style="numbered"] {
+	list-style-type: decimal;
 }
 
 .note-editor:empty::before {

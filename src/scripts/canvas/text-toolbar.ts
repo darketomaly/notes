@@ -1,6 +1,7 @@
 import { type NoteItem } from "./model";
 import { positionCanvasOverlay } from "./overlay-position";
 import { createTextColorControls } from "./text-color-controls";
+import { createTextListControls } from "./text-list-controls";
 import { getNoteCaretRangeFromPoint } from "./items/note-selection";
 
 interface CreateTextToolbarControllerOptions {
@@ -9,6 +10,9 @@ interface CreateTextToolbarControllerOptions {
 	boldAction: HTMLButtonElement;
 	colorAction: HTMLButtonElement;
 	colorPicker: HTMLElement;
+	listAction: HTMLButtonElement;
+	listMenuAction: HTMLButtonElement;
+	listMenu: HTMLElement;
 	canFormat: () => boolean;
 	getScope: () => string | null;
 	finishEditing: (editor: HTMLElement) => void;
@@ -43,6 +47,9 @@ export function createTextToolbarController({
 	boldAction,
 	colorAction,
 	colorPicker,
+	listAction,
+	listMenuAction,
+	listMenu,
 	canFormat,
 	getScope,
 	finishEditing,
@@ -54,9 +61,15 @@ export function createTextToolbarController({
 	const colorControls = createTextColorControls({
 		canvas, toolbar: textToolbar, action: colorAction, picker: colorPicker,
 		getEditor: () => activeRichEditor, getScope, canFormat, onError: onFormatError,
+		onOpen: () => listControls.close(true),
+	});
+	const listControls = createTextListControls({
+		canvas, toolbar: textToolbar, action: listAction, menuAction: listMenuAction, menu: listMenu,
+		getEditor: () => activeRichEditor, getScope, canFormat, onError: onFormatError,
+		onActivate: () => colorControls.close(true),
 	});
 	const isTargetInsideFormattingControls = (target: EventTarget | null): boolean =>
-		target instanceof Node && (textToolbar.contains(target) || colorControls.containsTarget(target));
+		target instanceof Node && (textToolbar.contains(target) || colorControls.containsTarget(target) || listControls.containsTarget(target));
 	const blurActiveEditor = (): void => {
 		if (activeRichEditor) finishEditing(activeRichEditor);
 	};
@@ -88,6 +101,7 @@ export function createTextToolbarController({
 
 	const refreshBoldButtonState = (): void => {
 		colorControls.refresh();
+		listControls.refresh();
 		if (!activeRichEditor || !isSelectionInsideEditor(activeRichEditor)) {
 			boldAction.classList.remove("is-active");
 			return;
@@ -145,6 +159,7 @@ export function createTextToolbarController({
 
 	const hide = (): void => {
 		colorControls.close();
+		listControls.reset();
 		colorAction.style.removeProperty("--text-color-current");
 		textToolbar.hidden = true;
 		activeRichEditor = null;
@@ -240,6 +255,7 @@ export function createTextToolbarController({
 		}
 		activeRichEditor.focus();
 		colorControls.close();
+		listControls.close();
 		const hasSelectedText = hasTextSelectionInEditor(activeRichEditor);
 		document.execCommand("bold");
 		if (!hasSelectedText) {
@@ -291,6 +307,7 @@ export function createTextToolbarController({
 			if (activeRichEditor && !textToolbar.hidden) {
 				positionToolbar(activeRichEditor);
 				colorControls.position();
+				listControls.position();
 			}
 		},
 		hasActiveEditor: () => activeRichEditor !== null,
@@ -308,6 +325,6 @@ export function createTextToolbarController({
 		handleBoldClick,
 		handleSelectionChange,
 		handleDocumentPointerDown,
-		dispose: () => { hide(); events.abort(); colorControls.dispose(); },
+		dispose: () => { hide(); events.abort(); colorControls.dispose(); listControls.dispose(); },
 	};
 }

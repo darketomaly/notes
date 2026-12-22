@@ -1,43 +1,16 @@
 import { isInlineInputComposing } from "./inline-input";
 import { NOTE_PARAGRAPH_TAGS } from "./note-paragraph-selection";
+import { caretElement, listRowAtCaret, NOTE_LIST_FORMATS, type NoteListFormat } from "./note-list-format";
 
-interface ListShortcut {
-	command: "insertUnorderedList" | "insertOrderedList";
-	style: "dash" | "bullet" | "numbered";
-}
-
-const LIST_SHORTCUTS = new Map<string, ListShortcut>([
-	["- ", { command: "insertUnorderedList", style: "dash" }],
-	["\u2022 ", { command: "insertUnorderedList", style: "bullet" }],
-	["1. ", { command: "insertOrderedList", style: "numbered" }],
-]);
+const LIST_SHORTCUTS = new Map<string, NoteListFormat>(NOTE_LIST_FORMATS.map(format => [format.shortcut, format]));
 const MAX_SHORTCUT_LENGTH = Math.max(...Array.from(LIST_SHORTCUTS.keys(), value => value.length));
 const EMBEDDED_CONTENT = "img, svg, hr, video, audio, canvas, input, textarea, button, [contenteditable=false]";
-
-function caretElement(node: Node | null): Element | null {
-	return node instanceof Element ? node : node?.parentElement ?? null;
-}
-
-function listRowAtCaret(caret: Range): HTMLLIElement | null {
-	const row = caretElement(caret.startContainer)?.closest<HTMLLIElement>("li");
-	if (row) return row;
-	if (!(caret.startContainer instanceof Element)) return null;
-	const edgeRow = (node: ChildNode | null, first: boolean): HTMLLIElement | null => {
-		if (node instanceof HTMLLIElement) return node;
-		if (!(node instanceof Element) || !node.matches("ul, ol")) return null;
-		const child = first ? node.firstElementChild : node.lastElementChild;
-		return child instanceof HTMLLIElement ? child : null;
-	};
-	// Empty native lists can expose the caret at the list's boundary rather than inside its row.
-	return edgeRow(caret.startContainer.childNodes.item(caret.startOffset), true) ??
-		edgeRow(caret.startOffset > 0 ? caret.startContainer.childNodes.item(caret.startOffset - 1) : null, false);
-}
 
 function isLineBoundary(node: Node): boolean {
 	return node instanceof Element && (node.tagName === "BR" || NOTE_PARAGRAPH_TAGS.has(node.tagName));
 }
 
-function getShortcut(editor: HTMLElement, caret: Range, input: string): (ListShortcut & { range: Range }) | null {
+function getShortcut(editor: HTMLElement, caret: Range, input: string): (NoteListFormat & { range: Range }) | null {
 	const range = caret.cloneRange();
 	let node = caret.startContainer;
 	let offset = caret.startOffset;

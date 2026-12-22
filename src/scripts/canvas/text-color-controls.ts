@@ -1,5 +1,8 @@
 import { isInlineInputComposing } from "./items/inline-input";
 import { positionCanvasOverlay } from "./overlay-position";
+import {
+	captureFormattingSelection, hasFormattingSelection, restoreFormattingSelection, type FormattingSelection,
+} from "./formatting-selection";
 
 export const TEXT_COLOR_PALETTE = [
 	{ name: "Gray", value: "#cbd5e1" },
@@ -26,7 +29,7 @@ function normalizeColor(value: string): string | null {
 }
 
 export function createTextColorControls({
-	canvas, toolbar, action, picker, getEditor, getScope, canFormat, onError,
+	canvas, toolbar, action, picker, getEditor, getScope, canFormat, onError, onOpen,
 }: {
 	canvas: HTMLElement;
 	toolbar: HTMLElement;
@@ -36,36 +39,26 @@ export function createTextColorControls({
 	getScope: () => string | null;
 	canFormat: () => boolean;
 	onError: (error: Error) => void;
+	onOpen?: () => void;
 }) {
 	const events = new AbortController();
 	const buttons = Array.from(picker.querySelectorAll<HTMLButtonElement>("button[data-text-color]"));
 	if (buttons.length !== TEXT_COLOR_PALETTE.length + 1) throw new Error("Missing text color choices.");
-	let session: { editor: HTMLElement; scope: string; range: Range; backward: boolean } | null = null;
+	let session: FormattingSelection | null = null;
 
 	const containsTarget = (target: EventTarget | null): boolean =>
 		target instanceof Node && picker.contains(target);
 	const isCurrent = (editor: HTMLElement): boolean => editor === getEditor() && editor.isConnected &&
 		editor.isContentEditable && canFormat() && !isInlineInputComposing(editor);
-	const restoreSelection = (current: NonNullable<typeof session>): void => {
-		const selection = window.getSelection();
-		if (!selection) return;
-		const { range, backward } = current;
-		selection.setBaseAndExtent(
-			backward ? range.endContainer : range.startContainer,
-			backward ? range.endOffset : range.startOffset,
-			backward ? range.startContainer : range.endContainer,
-			backward ? range.startOffset : range.endOffset,
-		);
-	};
 	const close = (restore = false): void => {
 		const current = session;
 		session = null;
 		picker.hidden = true;
 		action.setAttribute("aria-expanded", "false");
 		if (restore && current && isCurrent(current.editor) && current.scope === getScope() &&
-			current.editor.contains(current.range.startContainer) && current.editor.contains(current.range.endContainer)) {
+			hasFormattingSelection(current)) {
 			current.editor.focus({ preventScroll: true });
-			restoreSelection(current);
+			restoreFormattingSelection(current);
 		}
 	};
 	const position = (): void => {
@@ -106,16 +99,13 @@ export function createTextColorControls({
 		const editor = getEditor();
 		const scope = getScope();
 		if (!editor || !scope || !isCurrent(editor)) return;
-		const selection = window.getSelection();
-		if (!selection?.rangeCount || !editor.contains(selection.anchorNode) || !editor.contains(selection.focusNode)) {
+		const captured = captureFormattingSelection(editor, scope);
+		if (!captured) {
 			onError(new Error("Select text or place the caret in a note before choosing a color."));
 			return;
 		}
-		const range = selection.getRangeAt(0).cloneRange();
-		session = {
-			editor, scope, range,
-			backward: !range.collapsed && selection.anchorNode === range.endContainer && selection.anchorOffset === range.endOffset,
-		};
+		onOpen?.();
+		session = captured;
 		picker.hidden = false;
 		action.setAttribute("aria-expanded", "true");
 		refresh();
@@ -127,7 +117,7 @@ export function createTextColorControls({
 	const apply = (button: HTMLButtonElement): void => {
 		const current = session;
 		if (!current || !isCurrent(current.editor) || current.scope !== getScope()) { close(); return; }
-		if (!current.editor.contains(current.range.startContainer) || !current.editor.contains(current.range.endContainer)) {
+		if (!hasFormattingSelection(current)) {
 			close();
 			onError(new Error("The selected text is no longer available. Please select it again."));
 			return;
@@ -139,7 +129,7 @@ export function createTextColorControls({
 			return;
 		}
 		current.editor.focus({ preventScroll: true });
-		restoreSelection(current);
+		restoreFormattingSelection(current);
 		if (!document.execCommand("foreColor", false, color)) {
 			onError(new Error("Could not change text color. Please select text and try again."));
 			return;

@@ -1,0 +1,105 @@
+.text-list-control {
+	--text-list-arrow-width: 24px;
+
+	display: flex;
+}
+
+.text-list-control[hidden] { display: none; }
+
+.text-toolbar .text-list-action,
+.text-toolbar .text-list-menu-action {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.text-toolbar .text-list-action { border-radius: 0.4rem 0 0 0.4rem; }
+
+.text-toolbar .text-list-menu-action {
+	position: relative;
+	width: var(--text-list-arrow-width);
+	min-width: var(--text-list-arrow-width);
+	padding: 0;
+	border-radius: 0 0.4rem 0.4rem 0;
+}
+
+.text-list-menu-action::before {
+	content: "";
+	position: absolute;
+	top: 7px;
+	bottom: 7px;
+	left: 0;
+	width: 1px;
+	background: #45464e;
+}
+
+.text-toolbar .text-list-menu-action[aria-expanded="true"] {
+	background: rgba(var(--glow-rgb), 0.2);
+	box-shadow: inset 0 0 0 1px var(--glow-soft);
+}
+
+.text-list-menu {
+	position: absolute;
+	z-index: 26;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	width: 196px;
+	min-width: 0;
+	padding: 8px;
+	overflow: auto;
+	overscroll-behavior: contain;
+	border: 1px solid #45464e;
+	border-radius: 12px;
+	background: linear-gradient(145deg, #292a30, #202126);
+	box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+}
+
+.text-list-menu[hidden] { display: none; }
+
+.text-list-title {
+	margin: 0;
+	padding: 2px 6px 6px;
+	color: #cbd0dc;
+	font-size: 0.75rem;
+	font-weight: 700;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+}
+
+.text-list-menu button {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	flex-shrink: 0;
+	min-height: 44px;
+	border: 1px solid transparent;
+	border-radius: 8px;
+	padding: 0 10px;
+	color: #e5e7ee;
+	background: transparent;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+
+.text-list-menu button:hover,
+.text-list-menu button:focus-visible {
+	outline: 2px solid var(--glow-soft);
+	outline-offset: -2px;
+	background: rgba(255, 255, 255, 0.07);
+}
+
+.text-list-menu button[aria-checked="true"] {
+	border-color: rgba(var(--glow-rgb), 0.7);
+	background: rgba(var(--glow-rgb), 0.12);
+}
+
+.text-list-option-icon { display: inline-flex; align-items: center; gap: 5px; }
+.text-list-option-icon > span { width: 14px; text-align: center; }
+.text-list-check { margin-left: auto; visibility: hidden; }
+.text-list-menu button[aria-checked="true"] .text-list-check { visibility: visible; }
+
+@media (any-pointer: coarse), (max-width: 760px), (max-height: 500px) {
+	.text-list-control { --text-list-arrow-width: 44px; }
+}

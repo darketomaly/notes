@@ -21,6 +21,7 @@
 @import "./canvas/context-menu.css";
 @import "./canvas/text-toolbar.css";
 @import "./canvas/text-color.css";
+@import "./canvas/text-list.css";
 @import "./canvas/touch.css";
 @import "./canvas/chrome.css";
 @import "./canvas/item-commands.css";

@@ -230,6 +230,10 @@ interface DomRefs {
 	boldAction: HTMLButtonElement;
 	textColorAction: HTMLButtonElement;
 	textColorPicker: HTMLElement;
+	textListControl: HTMLElement;
+	textListAction: HTMLButtonElement;
+	textListMenuAction: HTMLButtonElement;
+	textListMenu: HTMLElement;
 	editingDoneAction: HTMLButtonElement;
 }
 
@@ -302,6 +306,10 @@ export function initCanvas(): void {
 	const boldAction = document.getElementById("bold-action");
 	const textColorAction = document.getElementById("text-color-action");
 	const textColorPicker = document.getElementById("text-color-picker");
+	const textListControl = document.getElementById("text-list-control");
+	const textListAction = document.getElementById("text-list-action");
+	const textListMenuAction = document.getElementById("text-list-menu-action");
+	const textListMenu = document.getElementById("text-list-menu");
 	const editingDoneAction = document.getElementById("editing-done-action");
 
 	if (
@@ -366,6 +374,10 @@ export function initCanvas(): void {
 		!(boldAction instanceof HTMLButtonElement) ||
 		!(textColorAction instanceof HTMLButtonElement) ||
 		!(textColorPicker instanceof HTMLElement) ||
+		!(textListControl instanceof HTMLElement) ||
+		!(textListAction instanceof HTMLButtonElement) ||
+		!(textListMenuAction instanceof HTMLButtonElement) ||
+		!(textListMenu instanceof HTMLElement) ||
 		!(editingDoneAction instanceof HTMLButtonElement)
 	) {
 		return;
@@ -437,6 +449,10 @@ export function initCanvas(): void {
 		boldAction,
 		textColorAction,
 		textColorPicker,
+		textListControl,
+		textListAction,
+		textListMenuAction,
+		textListMenu,
 		editingDoneAction,
 	};
 
@@ -517,11 +533,14 @@ export function initCanvas(): void {
 		boldAction: dom.boldAction,
 		colorAction: dom.textColorAction,
 		colorPicker: dom.textColorPicker,
+		listAction: dom.textListAction,
+		listMenuAction: dom.textListMenuAction,
+		listMenu: dom.textListMenu,
 		canFormat: () => canEditCurrentBoard() && !editingControls?.isComposing(),
 		getScope: getInteractionScope,
 		finishEditing: finishInlineEditing,
 		onFormatError: error => {
-			console.error("Failed to change note text color.", error);
+			console.error("Failed to format note text.", error);
 			statusPillController.show({ message: error.message, tone: "error", icon: "cross" });
 		},
 	});
@@ -1998,6 +2017,7 @@ export function initCanvas(): void {
 				element.closest("#share-board-picker") ||
 				element.closest("#text-toolbar") ||
 				element.closest("#text-color-picker") ||
+				element.closest("#text-list-menu") ||
 				element.closest(".toolbar") ||
 				element.closest("#zoom-indicator") ||
 				element.closest("#canvas-tab-sync-status") ||
@@ -2095,6 +2115,8 @@ export function initCanvas(): void {
 	editingControls = createEditingControls({
 		canvas: dom.canvas, toolbar: dom.textToolbar, boldAction: dom.boldAction,
 		colorAction: dom.textColorAction, colorPicker: dom.textColorPicker,
+		listControl: dom.textListControl, listAction: dom.textListAction,
+		listMenuAction: dom.textListMenuAction, listMenu: dom.textListMenu,
 		doneAction: dom.editingDoneAction, camera: cameraControls,
 		finishEditing: finishInlineEditing,
 		getScope: () => canEditCurrentBoard()
@@ -3998,8 +4020,7 @@ export function initCanvas(): void {
 	}, true);
 
 	dom.canvas.addEventListener("dblclick", (event) => {
-		const target = event.target instanceof HTMLElement ? event.target : null;
-		if (isCanvasChromeTarget(target)) {
+		if (isCanvasChromeTarget(event.target)) {
 			return;
 		}
 

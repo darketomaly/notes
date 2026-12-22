@@ -8,6 +8,10 @@ interface EditingControlsOptions {
 	boldAction: HTMLButtonElement;
 	colorAction: HTMLButtonElement;
 	colorPicker: HTMLElement;
+	listControl: HTMLElement;
+	listAction: HTMLButtonElement;
+	listMenuAction: HTMLButtonElement;
+	listMenu: HTMLElement;
 	doneAction: HTMLButtonElement;
 	camera: CameraControls;
 	getScope: () => string | null;
@@ -16,7 +20,8 @@ interface EditingControlsOptions {
 }
 
 export function createEditingControls({
-	canvas, toolbar, boldAction, colorAction, colorPicker, doneAction, camera, getScope, finishEditing, onCompositionChange,
+	canvas, toolbar, boldAction, colorAction, colorPicker, listControl, listAction, listMenuAction, listMenu,
+	doneAction, camera, getScope, finishEditing, onCompositionChange,
 }: EditingControlsOptions) {
 	const footer = canvas.querySelector<HTMLElement>(".canvas-chrome-footer");
 	const home = toolbar.parentElement;
@@ -33,7 +38,7 @@ export function createEditingControls({
 			element.matches(".group-item input:enabled, .organizer-header input:enabled"));
 	const ownsFocus = (editor: HTMLElement): boolean => document.activeElement === editor ||
 		(editor.matches(".note-editor") &&
-			(toolbar.contains(document.activeElement) || colorPicker.contains(document.activeElement)));
+			(toolbar.contains(document.activeElement) || colorPicker.contains(document.activeElement) || listMenu.contains(document.activeElement)));
 	const viewport = createEditingViewport({
 		canvas, footer, toolbar, camera,
 		getEditor: () => mobile.matches && active?.isConnected && ownsFocus(active) && scope === getScope() ? active : null,
@@ -61,6 +66,9 @@ export function createEditingControls({
 		boldAction.disabled = false;
 		colorAction.hidden = false;
 		colorAction.disabled = false;
+		listControl.hidden = false;
+		listAction.disabled = false;
+		listMenuAction.disabled = false;
 		onCompositionChange();
 	};
 	const sync = (): void => {
@@ -87,6 +95,9 @@ export function createEditingControls({
 		boldAction.disabled = isInlineInputComposing(active);
 		colorAction.hidden = !note;
 		colorAction.disabled = isInlineInputComposing(active);
+		listControl.hidden = !note;
+		listAction.disabled = isInlineInputComposing(active);
+		listMenuAction.disabled = isInlineInputComposing(active);
 		toolbar.hidden = !note && !mobile.matches;
 		if (mobile.matches) {
 			if (changed) viewport.start();
@@ -101,7 +112,7 @@ export function createEditingControls({
 	const focusOut = (event: FocusEvent): void => {
 		const next = event.relatedTarget;
 		if (active?.matches(".note-editor") && next instanceof Node &&
-			(active.contains(next) || toolbar.contains(next) || colorPicker.contains(next))) return;
+			(active.contains(next) || toolbar.contains(next) || colorPicker.contains(next) || listMenu.contains(next))) return;
 		queueMicrotask(sync);
 	};
 	document.addEventListener("focusin", sync, { signal: events.signal });

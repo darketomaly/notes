@@ -1,6 +1,7 @@
 ---
 import "../styles/canvas.css";
 import { TEXT_COLOR_PALETTE } from "../scripts/canvas/text-color-controls";
+import { NOTE_LIST_FORMATS } from "../scripts/canvas/items/note-list-format";
 import CanvasActionButton from "./CanvasActionButton.astro";
 ---
 
@@ -266,6 +267,20 @@ import CanvasActionButton from "./CanvasActionButton.astro";
 			<svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor"
 				stroke-width="1.8" aria-hidden="true"><path d="m4 6 4 4 4-4"></path></svg>
 		</button>
+		<div class="text-list-control" id="text-list-control" role="group" aria-label="Lists">
+			<button type="button" id="text-list-action" class="text-list-action" aria-label="Toggle dash list"
+				aria-pressed="false" data-tooltip="Dash list">
+				<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+					stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+					<path d="M9 6h12M9 12h12M9 18h12M3 6h1M3 12h1M3 18h1"></path>
+				</svg>
+			</button>
+			<button type="button" id="text-list-menu-action" class="text-list-menu-action" aria-label="List styles"
+				data-tooltip="List styles" aria-haspopup="menu" aria-controls="text-list-menu" aria-expanded="false">
+				<svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+					stroke-width="1.8" aria-hidden="true"><path d="m4 6 4 4 4-4"></path></svg>
+			</button>
+		</div>
 		<button type="button" id="editing-done-action" aria-label="Done editing" data-tooltip hidden>Done</button>
 	</div>
 	<div id="text-color-picker" class="text-color-picker" role="menu" aria-labelledby="text-color-title" hidden>
@@ -288,6 +303,22 @@ import CanvasActionButton from "./CanvasActionButton.astro";
 				</button>
 			))}
 		</div>
+	</div>
+	<div id="text-list-menu" class="text-list-menu" role="menu" aria-labelledby="text-list-title" hidden>
+		<p id="text-list-title" class="text-list-title">List style</p>
+		{NOTE_LIST_FORMATS.map(format => (
+			<button type="button" role="menuitemradio" aria-checked="false" data-note-list-style={format.style}
+				data-tooltip={`${format.label} list`} tabindex="-1">
+				<span class="text-list-option-icon" aria-hidden="true">
+					<span>{format.marker}</span>
+					<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor"
+						stroke-width="1.5" stroke-linecap="round"><path d="M1 4h16M1 9h16M1 14h16"></path></svg>
+				</span>
+				{format.label}
+				<svg class="text-list-check" width="16" height="16" viewBox="0 0 24 24" fill="none"
+					stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m5 12 4 4L19 6"></path></svg>
+			</button>
+		))}
 	</div>
 	<div class="context-menu" id="context-menu" hidden>
 		<button type="button" id="create-note-action">Create note</button>

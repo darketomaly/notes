@@ -372,6 +372,10 @@ test.describe("compact native text color", () => {
 		await editor.press("Alt+F10");
 		await page.keyboard.press("Tab");
 		await page.keyboard.press("Tab");
+		await expect(page.locator("#text-list-action")).toBeFocused();
+		await page.keyboard.press("Tab");
+		await expect(page.locator("#text-list-menu-action")).toBeFocused();
+		await page.keyboard.press("Tab");
 		await expect(page.locator("#editing-done-action")).toBeFocused();
 		await expect(page.getByRole("tooltip")).toHaveText("Done editing");
 		await expect(page.locator(".note")).toHaveClass(/is-editing/);
@@ -396,7 +400,7 @@ test.describe("compact native text color", () => {
 		await simulateKeyboard(page, 300);
 		await page.clock.runFor(100);
 		await expect(page.locator("#text-toolbar")).toHaveClass(/is-docked/);
-		for (const id of ["bold-action", "text-color-action", "editing-done-action"]) {
+		for (const id of ["bold-action", "text-color-action", "text-list-action", "text-list-menu-action", "editing-done-action"]) {
 			const box = await page.locator(`#${id}`).boundingBox();
 			if (!box) throw new Error("Missing native formatting control.");
 			expect(box.width).toBeGreaterThanOrEqual(44);

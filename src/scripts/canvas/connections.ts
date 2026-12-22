@@ -1,4 +1,14 @@
 import { type Connection, type Point, type SVG_NS } from "./model";
+import { getClosestAnchor, layoutConnections } from "./connection-layout";
+
+function getElementBounds(element: HTMLElement) {
+	return {
+		x: element.offsetLeft,
+		y: element.offsetTop,
+		width: element.offsetWidth,
+		height: element.offsetHeight,
+	};
+}
 
 export function getElementCenter(element: HTMLElement): Point {
 	return {
@@ -8,21 +18,7 @@ export function getElementCenter(element: HTMLElement): Point {
 }
 
 export function getClosestEdgeAnchor(element: HTMLElement, targetPoint: Point): Point {
-	const center = getElementCenter(element);
-	const dx = targetPoint.x - center.x;
-	const dy = targetPoint.y - center.y;
-
-	if (Math.abs(dx) >= Math.abs(dy)) {
-		return {
-			x: dx >= 0 ? element.offsetLeft + element.offsetWidth : element.offsetLeft,
-			y: center.y,
-		};
-	}
-
-	return {
-		x: center.x,
-		y: dy >= 0 ? element.offsetTop + element.offsetHeight : element.offsetTop,
-	};
+	return getClosestAnchor(getElementBounds(element), targetPoint);
 }
 
 interface RenderConnectionsLayerOptions {
@@ -45,23 +41,16 @@ export function renderConnectionsLayer({
 	]));
 	const retained = new Set<SVGLineElement>();
 
-	const filteredConnections = connections.filter(
-		(connection) =>
-			itemElements.has(connection.fromItemId) && itemElements.has(connection.toItemId),
+	const connectedIds = new Set(connections.flatMap(connection => [connection.fromItemId, connection.toItemId]));
+	const bounds = new Map(
+		Array.from(connectedIds).flatMap(id => {
+			const element = itemElements.get(id);
+			return element ? [[id, getElementBounds(element)] as const] : [];
+		}),
 	);
+	const layouts = layoutConnections(connections, bounds);
 
-	for (const connection of filteredConnections) {
-		const fromElement = itemElements.get(connection.fromItemId);
-		const toElement = itemElements.get(connection.toItemId);
-		if (!fromElement || !toElement) {
-			continue;
-		}
-
-		const fromCenter = getElementCenter(fromElement);
-		const toCenter = getElementCenter(toElement);
-		const from = getClosestEdgeAnchor(fromElement, toCenter);
-		const to = getClosestEdgeAnchor(toElement, fromCenter);
-
+	for (const { connection, from, to } of layouts) {
 		for (const hitArea of [true, false]) {
 			const line = existingLines.get(JSON.stringify([connection.id, hitArea])) ?? document.createElementNS(svgNs, "line");
 			const attributes = { x1: String(from.x), y1: String(from.y), x2: String(to.x), y2: String(to.y) };
@@ -77,5 +66,5 @@ export function renderConnectionsLayer({
 	}
 	for (const line of existingLines.values()) if (!retained.has(line)) line.remove();
 
-	return filteredConnections;
+	return layouts.map(layout => layout.connection);
 }

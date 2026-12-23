@@ -21,6 +21,40 @@ function grantFor(boardId: string, login: string): NotesShareGrant {
 	};
 }
 
+for (const compact of [false, true]) {
+	test(`collaborator profile omits role labels and extra bottom space (${compact ? "compact" : "desktop"})`, async ({ page, context }) => {
+		await page.setViewportSize(compact ? { width: 390, height: 844 } : { width: 1280, height: 800 });
+		const environment = await mockBaselineEnvironment(context, createBaselineDocument("workspace"));
+		environment.setGrants(OWN_HOME_ID, [grantFor(OWN_HOME_ID, "octocat")]);
+		await context.route("https://api.darketomaly.com/v1/notes/share/grants/**", (route) =>
+			route.fulfill({ status: 400, json: { error: "invalid_request", message: "Synthetic removal failure." } }));
+		await page.goto(NOTES_ORIGIN);
+		if (compact) await page.getByRole("button", { name: "Show all 1 collaborators", exact: true }).click();
+		await page.getByRole("button", { name: "octocat", exact: true }).click();
+		const popover = page.locator("#share-collaborator-popover");
+		await expect(popover).toBeVisible();
+		await expect(popover).toContainText("Direct access to this board");
+		expect.soft(await popover.getByText(/^Can (edit|view)$/).count()).toBe(0);
+		const spacing = await popover.evaluate(async (element) => {
+			await Promise.all(element.getAnimations().map((animation) => animation.finished));
+			const action = element.querySelector("button");
+			if (!action) throw new Error("Missing collaborator removal action.");
+			const style = getComputedStyle(element);
+			return {
+				bottomGap: element.getBoundingClientRect().bottom - action.getBoundingClientRect().bottom -
+					parseFloat(style.borderBottomWidth),
+				padding: parseFloat(style.paddingBottom),
+			};
+		});
+		expect.soft(spacing.bottomGap).toBeCloseTo(spacing.padding, 0);
+		await page.getByRole("button", { name: "Remove access", exact: true }).click();
+		await expect(popover.getByRole("status")).toHaveText("Could not remove this grant. Try again.");
+		await expect(popover.getByRole("status")).toBeVisible();
+		await expect(page.getByRole("button", { name: "Remove access", exact: true })).toBeEnabled();
+		expect(environment.attempts).toHaveLength(0);
+	});
+}
+
 for (const embedded of [false, true]) {
 	test(`fresh and empty cache hits skip HTTP, stale avatars render before revalidation (${embedded ? "iframe" : "standalone"})`, async ({ page, context }) => {
 		const environment = await mockBaselineEnvironment(context, createBaselineDocument("workspace"));
@@ -254,17 +288,16 @@ test("cached collaborator profiles never grant viewers management controls", asy
 	await expect(page.locator("#share-invite-input")).toBeDisabled();
 	await page.getByRole("button", { name: "octocat", exact: true }).first().click();
 	await expect(page.locator("#share-collaborator-popover")).toBeVisible();
-	await expect(page.locator("#share-collaborator-role")).toHaveText("Can edit");
+	await expect(page.locator(".share-collaborator-access-source")).toHaveCount(2);
 	await expect(page.locator("#share-collaborator-access-sources")).toContainText("Inherited access");
 	await expect(page.locator("#share-collaborator-access-sources a")).toHaveCount(0);
 	await expect(page.locator(".share-collaborator-remove-action")).toHaveCount(0);
 	await page.getByRole("button", { name: "octocat", exact: true }).nth(1).click();
-	await expect(page.locator("#share-collaborator-role")).toHaveText("Can view");
+	await expect(page.locator(".share-collaborator-access-source")).toHaveCount(1);
 	await page.getByRole("button", { name: "GitHub user 903", exact: true }).click();
 	await expect(page.locator("#share-collaborator-profile-avatar")).toBeHidden();
 	await expect(page.locator("#share-collaborator-profile-fallback")).toBeVisible();
 	await expect(page.locator("#share-collaborator-username")).toHaveText("GitHub user 903");
-	await expect(page.locator("#share-collaborator-role")).toHaveText("Can view");
 });
 
 test("owner removes the actual inherited source, retains direct access, and does not retry an acknowledged delete after reload failure", async ({ page, context }) => {
@@ -292,14 +325,15 @@ test("owner removes the actual inherited source, retains direct access, and does
 	await page.locator(childGroup).dblclick();
 	await expect(page.locator(".share-collaborators-avatar")).toHaveCount(1);
 	await page.getByRole("button", { name: "octocat", exact: true }).click();
-	await expect(page.locator("#share-collaborator-role")).toHaveText("Can edit");
+	await expect(page.locator(".share-collaborator-access-source")).toHaveCount(2);
 	await expect(page.locator("#share-collaborator-access-sources")).toContainText('Inherited from "Home"');
 	await expect(page.locator("#share-collaborator-access-sources")).toContainText('affects "Home" and all its subboards');
 	await page.getByRole("button", { name: "Remove inherited access", exact: true }).click();
 	await expect(page.locator("#canvas-source-status")).toHaveText("Grant removed. Other access remains.");
 	await expect(page.locator(".share-collaborators-avatar")).toHaveCount(1);
 	await page.getByRole("button", { name: "octocat", exact: true }).click();
-	await expect(page.locator("#share-collaborator-role")).toHaveText("Can view");
+	await expect(page.locator(".share-collaborator-access-source")).toHaveCount(1);
+	await expect(page.locator("#share-collaborator-access-sources")).toContainText("Direct access to this board");
 	await expect(page.getByRole("button", { name: "Remove inherited access" })).toHaveCount(0);
 	await page.getByRole("button", { name: "Remove access", exact: true }).click();
 	await expect(page.locator("#canvas-source-status")).toContainText("Grant removed, but remaining access could not be checked");

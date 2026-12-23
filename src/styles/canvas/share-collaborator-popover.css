@@ -66,13 +66,6 @@ span.share-collaborator-profile-avatar {
 	white-space: nowrap;
 }
 
-.share-collaborator-access-summary {
-	margin: 0.65rem 0 0;
-	color: #d7dce7;
-	font-size: 0.82rem;
-	font-weight: 600;
-}
-
 .share-collaborator-access-sources {
 	list-style: none;
 	margin: 0.5rem 0 0;
@@ -84,8 +77,16 @@ span.share-collaborator-profile-avatar {
 	padding: 0.6rem 0;
 }
 
+.share-collaborator-access-source:last-child {
+	padding-bottom: 0;
+}
+
+.share-collaborator-popover .share-invite-feedback:empty {
+	min-height: 0;
+	margin: 0;
+}
+
 .share-collaborator-source-label,
-.share-collaborator-source-role,
 .share-collaborator-source-warning {
 	margin: 0;
 	overflow-wrap: anywhere;
@@ -93,7 +94,6 @@ span.share-collaborator-profile-avatar {
 	color: #d7dce7;
 }
 
-.share-collaborator-source-role,
 .share-collaborator-source-warning {
 	margin-top: 0.25rem;
 	color: #aeb6c5;

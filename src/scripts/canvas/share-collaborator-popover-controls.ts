@@ -7,7 +7,6 @@ interface CreateShareCollaboratorPopoverControlsOptions {
 	profileAvatar: HTMLImageElement;
 	profileAvatarFallback: HTMLElement;
 	profileUsername: HTMLElement;
-	accessSummary: HTMLElement;
 	accessSources: HTMLElement;
 	feedback: HTMLElement;
 	canRemoveAccess?: (collaborator: ShareCollaboratorProfile, grant: NotesEffectiveCollaboratorGrant) => boolean;
@@ -26,7 +25,6 @@ export function createShareCollaboratorPopoverControls({
 	profileAvatar,
 	profileAvatarFallback,
 	profileUsername,
-	accessSummary,
 	accessSources,
 	feedback,
 	canRemoveAccess,
@@ -59,7 +57,6 @@ export function createShareCollaboratorPopoverControls({
 			profileAvatarFallback.hidden = true;
 			profileUsername.textContent = "";
 			delete profileUsername.dataset.tooltip;
-			accessSummary.textContent = "";
 			accessSources.replaceChildren();
 			feedback.textContent = "";
 			return;
@@ -72,7 +69,6 @@ export function createShareCollaboratorPopoverControls({
 		profileAvatar.alt = `${collaborator.displayName} avatar`;
 		profileUsername.textContent = collaborator.displayName;
 		profileUsername.dataset.tooltip = collaborator.displayName;
-		accessSummary.textContent = collaborator.effectiveRole === "editor" ? "Can edit" : "Can view";
 		feedback.textContent = "";
 		accessSources.replaceChildren();
 		collaborator.grants.forEach((grant, index) => {
@@ -83,10 +79,7 @@ export function createShareCollaboratorPopoverControls({
 			label.textContent = grant.isInherited
 				? grant.grantingScope ? `Inherited from "${grant.grantingScope.boardTitle}"` : "Inherited access"
 				: "Direct access to this board";
-			const role = document.createElement("p");
-			role.className = "share-collaborator-source-role";
-			role.textContent = grant.role === "editor" ? "Can edit" : "Can view";
-			item.append(label, role);
+			item.append(label);
 			if (canRemove(collaborator, grant) && grant.grantId && grant.grantingScope) {
 				const warning = document.createElement("p");
 				warning.className = "share-collaborator-source-warning";

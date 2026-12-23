@@ -221,7 +221,6 @@ interface DomRefs {
 	shareCollaboratorProfileAvatar: HTMLImageElement;
 	shareCollaboratorProfileFallback: HTMLElement;
 	shareCollaboratorUsername: HTMLElement;
-	shareCollaboratorRole: HTMLElement;
 	shareCollaboratorSources: HTMLElement;
 	shareCollaboratorFeedback: HTMLElement;
 	connectionsCameraLayer: SVGGElement;
@@ -297,7 +296,6 @@ export function initCanvas(): void {
 	const shareCollaboratorProfileAvatar = document.getElementById("share-collaborator-profile-avatar");
 	const shareCollaboratorProfileFallback = document.getElementById("share-collaborator-profile-fallback");
 	const shareCollaboratorUsername = document.getElementById("share-collaborator-username");
-	const shareCollaboratorRole = document.getElementById("share-collaborator-role");
 	const shareCollaboratorSources = document.getElementById("share-collaborator-access-sources");
 	const shareCollaboratorFeedback = document.getElementById("share-collaborator-feedback");
 	const connectionsCameraLayer = document.getElementById("connections-camera-layer");
@@ -365,7 +363,6 @@ export function initCanvas(): void {
 		!(shareCollaboratorProfileAvatar instanceof HTMLImageElement) ||
 		!(shareCollaboratorProfileFallback instanceof HTMLElement) ||
 		!(shareCollaboratorUsername instanceof HTMLElement) ||
-		!(shareCollaboratorRole instanceof HTMLElement) ||
 		!(shareCollaboratorSources instanceof HTMLElement) ||
 		!(shareCollaboratorFeedback instanceof HTMLElement) ||
 		!(connectionsCameraLayer instanceof SVGGElement) ||
@@ -440,7 +437,6 @@ export function initCanvas(): void {
 		shareCollaboratorProfileAvatar,
 		shareCollaboratorProfileFallback,
 		shareCollaboratorUsername,
-		shareCollaboratorRole,
 		shareCollaboratorSources,
 		shareCollaboratorFeedback,
 		connectionsCameraLayer,
@@ -1125,7 +1121,6 @@ export function initCanvas(): void {
 		profileAvatar: dom.shareCollaboratorProfileAvatar,
 		profileAvatarFallback: dom.shareCollaboratorProfileFallback,
 		profileUsername: dom.shareCollaboratorUsername,
-		accessSummary: dom.shareCollaboratorRole,
 		accessSources: dom.shareCollaboratorSources,
 		feedback: dom.shareCollaboratorFeedback,
 		canRemoveAccess: () => canManageSharingForCurrentBoard(),

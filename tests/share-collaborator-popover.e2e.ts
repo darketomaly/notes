@@ -17,7 +17,7 @@ for (const mode of ["sync", "async", "throw", "reject", "held-success", "held-re
 				<img id="avatar" alt="">
 				<span id="fallback" hidden>?</span>
 				<span id="username"></span>
-				<p id="summary"></p><ul id="sources"></ul><p id="feedback"></p>
+				<ul id="sources"></ul><p id="feedback"></p>
 			</div>
 		`);
 		const options = await page.evaluateHandle((mode) => {
@@ -26,18 +26,17 @@ for (const mode of ["sync", "async", "throw", "reject", "held-success", "held-re
 			const profileAvatar = document.querySelector<HTMLImageElement>("#avatar");
 			const profileUsername = document.querySelector<HTMLElement>("#username");
 			const profileAvatarFallback = document.querySelector<HTMLElement>("#fallback");
-			const accessSummary = document.querySelector<HTMLElement>("#summary");
 			const accessSources = document.querySelector<HTMLElement>("#sources");
 			const feedback = document.querySelector<HTMLElement>("#feedback");
 			if (!shareToolbar || !popover || !profileAvatar || !profileUsername ||
-				!profileAvatarFallback || !accessSummary || !accessSources || !feedback) {
+				!profileAvatarFallback || !accessSources || !feedback) {
 				throw new Error("Missing collaborator popover fixture.");
 			}
 			const calls: string[] = [];
 			const pending = Promise.withResolvers<void>();
 			return {
 				shareToolbar, popover, profileAvatar, profileUsername, profileAvatarFallback,
-				accessSummary, accessSources, feedback, calls,
+				accessSources, feedback, calls,
 				settle: () => mode === "held-reject" ? pending.reject(new Error("Late failure.")) : pending.resolve(),
 				onRemoveAccess: (collaborator: { displayName: string }) => {
 					calls.push(collaborator.displayName);

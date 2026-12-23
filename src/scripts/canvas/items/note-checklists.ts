@@ -40,6 +40,7 @@ export function attachNoteChecklists(
 	let frame: number | null = null;
 	let observer: ResizeObserver | null = null;
 	let paragraphRows: Set<Element> | null = null;
+	let renderedRows: HTMLLIElement[] = [];
 	let hasFocusedToggleCheckpoint = false;
 	const allowed = (): boolean => editor.isConnected && canToggle() && !isInlineInputComposing(editor);
 	const syncAccess = (): void => {
@@ -53,7 +54,21 @@ export function attachNoteChecklists(
 	};
 	const render = (): void => {
 		frame = null;
-		const rows = new Set(editor.querySelectorAll<HTMLLIElement>(CHECKLIST_ROWS));
+		const nextRows = [...editor.querySelectorAll<HTMLLIElement>(CHECKLIST_ROWS)];
+		const rows = new Set(nextRows);
+		// History replaces row HTML; retain same-position controls instead of replaying every checked animation.
+		if (nextRows.length === renderedRows.length) {
+			for (const [index, row] of nextRows.entries()) {
+				const previousRow = renderedRows[index];
+				if (!previousRow || rows.has(previousRow) || controls.has(row)) continue;
+				const control = controls.get(previousRow);
+				if (!control) continue;
+				controls.delete(previousRow);
+				controls.set(row, control);
+				rowsByControl.set(control, row);
+			}
+		}
+		renderedRows = nextRows;
 		for (const [row, control] of controls) {
 			if (rows.has(row)) continue;
 			control.remove();

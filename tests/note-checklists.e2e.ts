@@ -236,6 +236,51 @@ test("checked glow and damped punch scale animate without changing the checkbox 
 	expect(unchecked).toEqual({ shadow: "none", tick: "0" });
 });
 
+test("Undo/Redo animates only the changed checkbox after inserting a native list row", async ({ context, page }) => {
+	await page.emulateMedia({ reducedMotion: "no-preference" });
+	const document = fixture();
+	document.rootBoard.items.push({
+		id: "other-note", type: "note", x: 350, y: 350, width: 280, typingBold: false,
+		htmlContent: '<ul><li data-note-list-style="checklist" data-note-checked="true">Other</li></ul>',
+	});
+	const { editor } = await openDocument(context, page, document);
+	await editor.dblclick();
+	await editor.press("Control+Home");
+	await editor.press("End");
+	await editor.press("Enter");
+	await page.keyboard.insertText("Middle");
+	await editor.evaluate(editor => editor.blur());
+	await page.clock.runFor(50);
+	const first = page.getByRole("checkbox", { name: "First", exact: true });
+	await first.check();
+	await page.clock.runFor(50);
+	const feedback = await page.locator("#canvas-items-layer").evaluateHandle(surface => {
+		const labels: string[] = [];
+		for (const type of ["animationstart", "transitionrun"]) {
+			surface.addEventListener(type, event => {
+				if (event.target instanceof HTMLInputElement) labels.push(event.target.getAttribute("aria-label") ?? "");
+			});
+		}
+		return labels;
+	});
+	for (const key of ["Control+z", "Control+Shift+z", "Control+z", "Control+y"]) {
+		await page.locator(".note-checklist-checkbox").evaluateAll(controls => {
+			for (const control of controls) {
+				for (const animation of control.getAnimations({ subtree: true })) animation.finish();
+			}
+		});
+		await feedback.evaluate(labels => { labels.length = 0; });
+		await page.keyboard.press(key);
+		await page.clock.runFor(50);
+		await expect(first).toBeChecked({ checked: key !== "Control+z" });
+		await expect(page.getByRole("checkbox", { name: "Second", exact: true })).toBeChecked();
+		await expect(page.getByRole("checkbox", { name: "Middle", exact: true })).not.toBeChecked();
+		await expect(page.getByRole("checkbox", { name: "Other", exact: true })).toBeChecked();
+		await expect.poll(() => feedback.evaluate(labels => [...new Set(labels)])).toEqual(["First"]);
+	}
+	await feedback.dispose();
+});
+
 test("reduced motion retains the checked glow and immediate checkmark without animation", async ({ context, page }) => {
 	await page.emulateMedia({ reducedMotion: "reduce" });
 	await open(context, page);

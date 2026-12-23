@@ -31,6 +31,106 @@ async function open(context: BrowserContext, page: Page, html = checklist, heigh
 	return { editor, environment };
 }
 
+test("checked fill, border and glow are darker but remain brighter than the original accent", async ({ context, page }) => {
+	const { editor } = await open(context, page);
+	await editor.dblclick();
+	await page.locator("#text-color-action").click();
+	const blue = await page.getByRole("menuitemradio", { name: "Blue", exact: true })
+		.locator("span").evaluate(swatch => getComputedStyle(swatch).backgroundColor);
+	await page.keyboard.press("Escape");
+	const first = page.getByRole("checkbox", { name: "First", exact: true });
+	await first.check();
+	const checked = await first.evaluate(control => {
+		for (const animation of control.getAnimations({ subtree: true })) animation.finish();
+		const styles = getComputedStyle(control);
+		return {
+			fill: styles.backgroundColor, border: styles.borderColor, glow: styles.boxShadow,
+			originalAccent: styles.getPropertyValue("--glow-rgb"),
+		};
+	});
+	const blueChannels = blue.slice(4, -1).split(",").map(Number);
+	const checkedChannels = checked.fill.slice(4, -1).split(",").map(Number);
+	const originalChannels = checked.originalAccent.split(",").map(Number);
+	for (const [index, channel] of checkedChannels.entries()) {
+		expect(channel).toBeLessThan((blueChannels[index] + originalChannels[index]) / 2);
+		expect(channel).toBeGreaterThan(originalChannels[index]);
+	}
+	expect(checked.border).toBe(checked.fill);
+	expect(checked.glow).toContain(checked.fill.slice(4, -1));
+});
+
+test("checked glow and damped punch scale animate without changing the checkbox hit bounds", async ({ context, page }) => {
+	await page.emulateMedia({ reducedMotion: "no-preference" });
+	await open(context, page);
+	const first = page.getByRole("checkbox", { name: "First", exact: true });
+	const bounds = await first.boundingBox();
+	const feedback = await first.evaluateHandle(control => {
+		if (!(control instanceof HTMLInputElement)) throw new Error("Missing checklist checkbox.");
+		const state: { animation: CSSAnimation | null } = { animation: null };
+		const capture = (event: AnimationEvent): void => {
+			if (event.pseudoElement !== "::after" || event.animationName !== "note-checklist-punch") return;
+			const animation = control.getAnimations({ subtree: true }).find(animation =>
+				animation instanceof CSSAnimation && animation.animationName === event.animationName);
+			if (!(animation instanceof CSSAnimation)) return;
+			animation.pause();
+			state.animation = animation;
+			control.removeEventListener("animationstart", capture);
+		};
+		control.addEventListener("animationstart", capture);
+		return state;
+	});
+	await first.check();
+	await page.clock.runFor(50);
+	await expect.poll(() => feedback.evaluate(state => state.animation !== null)).toBe(true);
+	const feedbackSamples = await first.evaluate((control, state) => {
+		const animation = state.animation;
+		const duration = animation?.effect?.getComputedTiming().duration;
+		if (!animation || typeof duration !== "number" || duration <= 0) throw new Error("Missing checkmark animation.");
+		const samples = [0, 0.25, 0.5, 0.75, 1].map(progress => {
+			animation.currentTime = duration * progress;
+			const matrix = new DOMMatrix(getComputedStyle(control, "::after").transform);
+			const { x, y, width, height } = control.getBoundingClientRect();
+			return { scale: Math.hypot(matrix.a, matrix.b), bounds: { x, y, width, height } };
+		});
+		for (const animation of control.getAnimations({ subtree: true })) animation.finish();
+		return { samples, shadow: getComputedStyle(control).boxShadow };
+	}, feedback);
+	await feedback.dispose();
+	const [start, punch, recoil, rebound, end] = feedbackSamples.samples;
+	expect(start.scale).toBeCloseTo(1);
+	expect(punch.scale).toBeGreaterThan(1);
+	expect(recoil.scale).toBeLessThan(1);
+	expect(1 - recoil.scale).toBeLessThan(punch.scale - 1);
+	expect(rebound.scale).toBeGreaterThan(1);
+	expect(rebound.scale - 1).toBeLessThan(1 - recoil.scale);
+	expect(end.scale).toBeCloseTo(1);
+	expect(feedbackSamples.shadow).not.toBe("none");
+	for (const sample of feedbackSamples.samples) expect(sample.bounds).toEqual(bounds);
+	await first.uncheck();
+	const unchecked = await first.evaluate(control => {
+		for (const animation of control.getAnimations({ subtree: true })) animation.finish();
+		return { shadow: getComputedStyle(control).boxShadow, tick: getComputedStyle(control, "::after").opacity };
+	});
+	expect(unchecked).toEqual({ shadow: "none", tick: "0" });
+});
+
+test("reduced motion retains the checked glow and immediate checkmark without animation", async ({ context, page }) => {
+	await page.emulateMedia({ reducedMotion: "reduce" });
+	await open(context, page);
+	const first = page.getByRole("checkbox", { name: "First", exact: true });
+	for (const checked of [true, false]) {
+		await first.setChecked(checked);
+		const styles = await first.evaluate(control => ({
+			animations: control.getAnimations({ subtree: true }).length,
+			shadow: getComputedStyle(control).boxShadow,
+			tick: getComputedStyle(control, "::after").opacity,
+		}));
+		expect(styles.animations).toBe(0);
+		expect(styles.tick).toBe(checked ? "1" : "0");
+		expect(styles.shadow === "none").toBe(!checked);
+	}
+});
+
 test("checkboxes check/uncheck without editing, save only row state and support canvas Undo/Redo/reload", async ({ context, page }) => {
 	const { editor, environment } = await open(context, page);
 	const first = page.getByRole("checkbox", { name: "First", exact: true });

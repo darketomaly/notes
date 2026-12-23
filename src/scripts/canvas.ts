@@ -121,6 +121,7 @@ import { createCanvasRecoveryDocument, downloadCanvasRecoveryDocument } from "./
 import { createTextToolbarController } from "./canvas/text-toolbar";
 import { createEditingControls } from "./canvas/editing-controls";
 import { createNoteEditHistoryController } from "./canvas/note-edit-history";
+import { createNoteGrowthReflow } from "./canvas/note-growth";
 import { createShareInviteControls } from "./canvas/share-invite-controls";
 import { createShareLinkControls } from "./canvas/share-link-controls";
 import { createCanvasTooltipControls } from "./canvas/tooltips";
@@ -3668,12 +3669,31 @@ export function initCanvas(): void {
 		});
 	}
 
+	const noteGrowth = createNoteGrowthReflow({
+		getBoard: currentBoard,
+		getScope: () => canEditCurrentBoard() ? getInteractionScope() : null,
+		getSize: item => {
+			const element = itemElements.get(item.id);
+			return element ? { width: element.offsetWidth, height: element.offsetHeight } : getItemFallbackSize(item);
+		},
+		moveItem: (item, y) => {
+			noteEditHistory?.trackItemMove(item);
+			item.y = y;
+			const element = itemElements.get(item.id);
+			if (element) element.style.top = `${y}px`;
+			scrollbarsControls.scheduleRefresh();
+		},
+	});
+
 	const noteItemRenderDeps: NoteItemRenderDeps = {
 		canEditCurrentBoard,
 		canToggleChecklist: () => canEditCurrentBoard() && !editingControls?.isComposing() &&
 			!selectionMode?.isActive() && !connectionDraft && activeHistoryTransactions.size === 0,
 		normalizeRichEditorContent,
-		reflowContainingOrganizer,
+		reflowNote: item => {
+			reflowContainingOrganizer(item);
+			noteGrowth.reflow(item);
+		},
 		renderConnections,
 		refreshConnectionPreview,
 		positionTextToolbar,
@@ -3685,9 +3705,15 @@ export function initCanvas(): void {
 		hideTextToolbar,
 		notifyDocumentInput,
 		flushDocumentInput,
-		beginDocumentEdit: item => noteEditHistory?.begin(item),
+		beginDocumentEdit: item => {
+			noteEditHistory?.begin(item);
+			noteGrowth.begin(item);
+		},
 		updateDocumentEdit: item => noteEditHistory?.update(item),
-		finishDocumentEdit: item => noteEditHistory?.finish(item),
+		finishDocumentEdit: item => {
+			noteEditHistory?.finish(item);
+			noteGrowth.finish(item);
+		},
 		isFormattingTarget: target => textToolbarController.isTargetInsideFormattingControls(target),
 		onListError: error => {
 			console.error("Failed to edit a note list.", error);
@@ -3836,6 +3862,7 @@ export function initCanvas(): void {
 		if (connectionDraft && (connectionDraft.scope !== getInteractionScope() ||
 			!currentBoard().items.some(item => item.id === connectionDraft?.fixedItemId && canConnectItem(item)))) clearConnectionPreview();
 		noteEditHistory?.sync();
+		noteGrowth.sync();
 		touchControls?.syncScope();
 		editingControls?.sync();
 		const canReadCurrentBoard = ensureCurrentBoardReadable();
@@ -4798,6 +4825,7 @@ export function initCanvas(): void {
 		editingControls?.dispose();
 		textToolbarController.dispose();
 		noteEditHistory?.reset();
+		noteGrowth.reset();
 		shareCollaboratorsController.dispose();
 		assetRendering?.reset();
 		shareCollaboratorsDataController.reset();

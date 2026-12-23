@@ -166,6 +166,69 @@ describe("createCanvasStateController", () => {
 		expect(state.currentBoard().items).toMatchObject([{ htmlContent: "After" }, { htmlContent: "Applied peer edit" }]);
 	});
 
+	it("undoes all cascaded moves with the note edit, retaining unrelated current content", () => {
+		const root = createBoard("Home");
+		root.items.push(
+			{ id: "note", type: "note", x: 0, y: 0, htmlContent: "Before", typingBold: false },
+			{ id: "below", type: "note", x: 0, y: 70, htmlContent: "Below", typingBold: false },
+			{ id: "last", type: "note", x: 0, y: 140, htmlContent: "Last", typingBold: false },
+		);
+		const state = createCanvasStateController({ initialRootBoard: root, selectedItemIds: new Set() });
+		const edits = createNoteEditHistoryController({ state, getScope: () => "own", onChange: vi.fn() });
+		const [note, below, last] = root.items;
+		if (note.type !== "note" || below.type !== "note") throw new Error("Missing notes.");
+		edits.begin(note);
+		for (const item of [below, last]) {
+			edits.trackItemMove(item);
+			item.y += 80;
+			edits.trackItemMove(item);
+			item.y += 20;
+		}
+		note.htmlContent = "After";
+		below.htmlContent = "Unrelated current content";
+		edits.update(note);
+		expect(edits.hasChanges()).toBe(true);
+		edits.finish(note);
+		expect(state.getRevision()).toBe(0);
+		state.undoHistory();
+		expect(root.items).toMatchObject([
+			{ htmlContent: "Before" }, { y: 70, htmlContent: "Unrelated current content" }, { y: 140 },
+		]);
+		expect(state.canUndoHistory()).toBe(false);
+		state.redoHistory();
+		expect(root.items).toMatchObject([{ htmlContent: "After" }, { y: 170 }, { y: 240 }]);
+	});
+
+	it("keeps pushed positions undoable when native text undo returns to the initial HTML", () => {
+		const root = createBoard("Home");
+		root.items.push(
+			{ id: "note", type: "note", x: 0, y: 0, htmlContent: "Before", typingBold: false },
+			{ id: "below", type: "note", x: 0, y: 70, htmlContent: "Below", typingBold: false },
+		);
+		const state = createCanvasStateController({ initialRootBoard: root, selectedItemIds: new Set() });
+		const edits = createNoteEditHistoryController({ state, getScope: () => "own", onChange: vi.fn() });
+		const [note, below] = root.items;
+		if (note.type !== "note") throw new Error("Missing note.");
+		edits.begin(note);
+		edits.trackItemMove(below);
+		below.y = 150;
+		edits.update(note);
+		expect(edits.hasChanges()).toBe(true);
+		edits.checkpoint();
+		expect(edits.hasChanges()).toBe(false);
+		edits.trackItemMove(below);
+		below.y = 200;
+		edits.update(note);
+		edits.finish(note);
+		state.undoHistory();
+		expect(below.y).toBe(150);
+		state.undoHistory();
+		expect(below.y).toBe(70);
+		state.redoHistory();
+		state.redoHistory();
+		expect(below.y).toBe(200);
+	});
+
 	it("does not record unchanged or removed notes and invalidates redo only for a completed new edit", () => {
 		const root = createBoard("Home");
 		root.items.push({ id: "note", type: "note", x: 0, y: 0, htmlContent: "Before", typingBold: false });

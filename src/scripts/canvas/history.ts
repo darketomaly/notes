@@ -1,7 +1,9 @@
 import { createCanvasDocumentSnapshot } from "./document";
 import { type Board, type CanvasItem, type NoteItem } from "./model";
 
-export type CanvasNoteHistoryContent = Pick<NoteItem, "htmlContent" | "typingBold">;
+export type CanvasNoteHistoryContent = Pick<NoteItem, "htmlContent" | "typingBold"> & {
+	displacedItemYs?: ReadonlyMap<string, number>;
+};
 
 export interface CanvasHistoryLiveState {
 	rootBoard: Board;
@@ -114,14 +116,24 @@ export function createCanvasHistoryController({
 
 	const recordNoteEdit = (boardId: string, noteId: string, content: CanvasNoteHistoryContent): boolean => {
 		const live = getLiveState();
-		const note = findNote(live.rootBoard, boardId, noteId);
-		if (!note || (note.htmlContent === content.htmlContent && note.typingBold === content.typingBold)) return false;
+		const path = resolveBoardPathById(live.rootBoard, boardId);
+		const board = path?.[path.length - 1];
+		const note = board?.items.find((item): item is NoteItem => item.id === noteId && item.type === "note");
+		const moved = board?.items.some(item => content.displacedItemYs?.has(item.id) &&
+			content.displacedItemYs.get(item.id) !== item.y);
+		if (!note || (!moved && note.htmlContent === content.htmlContent && note.typingBold === content.typingBold)) return false;
 		const after = snapshotFromLiveState(live);
 		const before = cloneSnapshot(after);
-		const previousNote = findNote(before.rootBoard, boardId, noteId);
-		if (!previousNote) throw new Error("The edited note is missing from its normalized history snapshot.");
+		const previousPath = resolveBoardPathById(before.rootBoard, boardId);
+		const previousBoard = previousPath?.[previousPath.length - 1];
+		const previousNote = previousBoard?.items.find((item): item is NoteItem => item.id === noteId && item.type === "note");
+		if (!previousBoard || !previousNote) throw new Error("The edited note is missing from its normalized history snapshot.");
 		previousNote.htmlContent = content.htmlContent;
 		previousNote.typingBold = content.typingBold;
+		for (const item of previousBoard.items) {
+			const y = content.displacedItemYs?.get(item.id);
+			if (y !== undefined) item.y = y;
+		}
 		pushEntry(before, after);
 		return true;
 	};
@@ -165,12 +177,6 @@ export function createCanvasHistoryController({
 			pendingTransactions.clear();
 		},
 	};
-}
-
-function findNote(rootBoard: Board, boardId: string, noteId: string): NoteItem | undefined {
-	const path = resolveBoardPathById(rootBoard, boardId);
-	const board = path && path[path.length - 1];
-	return board?.items.find((item): item is NoteItem => item.id === noteId && item.type === "note");
 }
 
 function trimToMaxEntries(entries: CanvasHistoryEntry[], maxEntries: number): void {

@@ -376,6 +376,54 @@ test.describe("native mobile editing", () => {
 
 test.describe("desktop editing layout transitions", () => {
 	test.use({ viewport: { width: 1200, height: 900 }, isMobile: false, hasTouch: false });
+	for (const locked of [false, true]) {
+		test(`${locked ? "locked-height scrolling never pushes" : "native text undo leaves displacement for canvas undo"} in nearby notes`, async ({ context, page }) => {
+			const fixture = createBaselineDocument();
+			fixture.rootBoard.items = [
+				{ id: "growing", type: "note", x: 50, y: 120, width: 240, height: locked ? 90 : undefined, htmlContent: "Short", typingBold: false },
+				{ id: "below", type: "note", x: 50, y: 230, width: 240, htmlContent: "Below", typingBold: false },
+			];
+			const environment = await mockBaselineEnvironment(context, fixture);
+			await page.clock.install();
+			await page.goto(NOTES_ORIGIN);
+			await expect(page.locator(".item")).toHaveCount(2);
+			await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1_000)));
+			const note = page.locator('[data-item-id="growing"]');
+			const editor = note.locator(".note-editor");
+			const below = page.locator('[data-item-id="below"]');
+			const readY = () => below.evaluate(element => parseFloat(element.style.top));
+			const initialY = await readY();
+			await note.dblclick();
+			await editor.press("Control+End");
+			expect(await editor.evaluate(() => document.execCommand("insertHTML", false, "<div>Additional line</div>".repeat(8)))).toBe(true);
+			const pushedY = await readY();
+			if (locked) {
+				expect(pushedY).toBe(initialY);
+				expect(await note.evaluate(element => {
+					if (!(element instanceof HTMLElement)) throw new Error("Missing locked note.");
+					return element.offsetHeight;
+				})).toBe(90);
+				expect(await editor.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true);
+			} else expect(pushedY).toBeGreaterThan(initialY);
+			await editor.press("Control+z");
+			await expect(editor).toHaveText("Short");
+			expect(await readY()).toBe(pushedY);
+			if (locked) {
+				await editor.blur();
+				await expect(page.locator('[data-canvas-action="undo"]')).toBeDisabled();
+			} else {
+				await page.locator("#canvas-home-action").press("Control+z");
+				await expect(editor).toHaveText("Short");
+				expect(await readY()).toBe(initialY);
+				await page.locator("#canvas-home-action").press("Control+Shift+z");
+				await expect(editor).toHaveText("Short");
+				expect(await readY()).toBe(pushedY);
+			}
+			await page.clock.runFor(450);
+			await expect.poll(() => environment.getDocument().rootBoard.items.find(item => item.id === "below")?.y).toBe(pushedY);
+		});
+	}
+
 	test("a focused desktop editor retains its baseline across height-only compact transitions", async ({ context, page }) => {
 		const environment = await openEditors(context, page);
 		const before = await view(page);
@@ -408,6 +456,93 @@ for (const profile of [
 ]) {
 	test.describe(`note editing history ${profile.name}`, () => {
 		test.use({ viewport: profile.viewport, isMobile: profile.isMobile, hasTouch: profile.hasTouch });
+		for (const zoom of [0.5, 1, 2]) {
+			test(`auto-growing notes push branched chains and organizers with saved undo/redo at ${zoom * 100}%`, async ({ context, page }) => {
+				const fixture = createBaselineDocument();
+				fixture.camera = { x: 0, y: 0, zoom };
+				fixture.rootBoard.items = [
+					{ id: "growing", type: "note", x: 20, y: 100, width: 240, htmlContent: "Short", typingBold: false },
+					{ id: "left", type: "note", x: 20, y: 160, width: 170, htmlContent: "Left", typingBold: false },
+					{ id: "right", type: "note", x: 210, y: 160, width: 170, htmlContent: "Right", typingBold: false },
+					{ id: "bridge", type: "note", x: 110, y: 225, width: 240, htmlContent: "Bridge", typingBold: false },
+					{ id: "pushed-organizer", type: "organizer", x: 20, y: 290, width: 240, height: 120, title: "Organizer" },
+					{ id: "pushed-child", type: "note", x: 30, y: 338, width: 220, htmlContent: "Child", typingBold: false, parentOrganizerId: "pushed-organizer" },
+					{ id: "beside", type: "note", x: 500, y: 160, width: 170, htmlContent: "Beside", typingBold: false },
+					{ id: "above", type: "note", x: 20, y: 40, width: 170, htmlContent: "Above", typingBold: false },
+				];
+				fixture.rootBoard.connections = [{ id: "growth-edge", fromItemId: "growing", toItemId: "bridge" }];
+				const environment = await mockBaselineEnvironment(context, fixture);
+				await page.clock.install();
+				await page.goto(NOTES_ORIGIN);
+				await expect(page.locator(".item")).toHaveCount(8);
+				await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1_000)));
+				const layout = () => page.locator(".item").evaluateAll(elements => Object.fromEntries(elements.map(element => {
+					if (!(element instanceof HTMLElement)) throw new Error("Missing item geometry.");
+					return [element.dataset.itemId, {
+						x: parseFloat(element.style.left), y: parseFloat(element.style.top),
+						width: element.offsetWidth, height: element.offsetHeight,
+					}];
+				})));
+				const before = await layout();
+				const note = page.locator('[data-item-id="growing"]');
+				const editor = note.locator(".note-editor");
+				const original = await editor.elementHandle();
+				const edge = page.locator(".connection-line");
+				const initialEdge = await edge.getAttribute("y2");
+				if (profile.hasTouch) {
+					await note.tap();
+					await page.clock.runFor(100);
+					await note.tap();
+				} else await note.dblclick();
+				await expect(editor).toBeFocused();
+				await editor.press("Control+End");
+				// Insert real native line breaks rather than replacing editor HTML.
+				for (let line = 0; line < 8; line++) {
+					await editor.press("Enter");
+					await page.keyboard.insertText(`Growing line ${line}`);
+				}
+				await expect(editor).toBeFocused();
+				expect(await editor.evaluate((element, original) => element === original, original)).toBe(true);
+				const grown = await layout();
+				const gap = (upper: string, lower: string) => grown[lower].y - grown[upper].y - grown[upper].height;
+				expect(gap("growing", "left")).toBeGreaterThanOrEqual(12);
+				expect(gap("growing", "right")).toBeGreaterThanOrEqual(12);
+				expect(gap("left", "bridge")).toBeGreaterThanOrEqual(12);
+				expect(gap("right", "bridge")).toBeGreaterThanOrEqual(12);
+				expect(gap("bridge", "pushed-organizer")).toBeGreaterThanOrEqual(12);
+				for (const id of ["left", "right", "bridge", "pushed-organizer", "pushed-child"]) {
+					expect(grown[id].y).toBeGreaterThan(before[id].y);
+					expect(grown[id].x).toBe(before[id].x);
+				}
+				expect(grown["pushed-child"].y - grown["pushed-organizer"].y)
+					.toBe(before["pushed-child"].y - before["pushed-organizer"].y);
+				expect(grown.beside).toEqual(before.beside);
+				expect(grown.above).toEqual(before.above);
+				expect(await edge.getAttribute("y2")).not.toBe(initialEdge);
+				expect(await page.locator(".connection-hit-area").getAttribute("y2")).toBe(await edge.getAttribute("y2"));
+				await page.clock.runFor(450);
+				await expect.poll(() => environment.getDocument().rootBoard.items.find(item => item.id === "bridge")?.y).toBe(grown.bridge.y);
+				expect(environment.getDocument().camera).toEqual(fixture.camera);
+				await editor.blur();
+				const html = await editor.innerHTML();
+				await page.locator('[data-canvas-action="undo"]').click();
+				await expect(editor).toHaveText("Short");
+				expect(await layout()).toEqual(before);
+				await expect(page.locator('[data-canvas-action="undo"]')).toBeDisabled();
+				await page.clock.runFor(450);
+				await expect.poll(() => environment.getDocument().rootBoard.items.find(item => item.id === "bridge")?.y).toBe(before.bridge.y);
+				await page.locator('[data-canvas-action="redo"]').click();
+				expect(await editor.innerHTML()).toBe(html);
+				expect(await layout()).toEqual(grown);
+				await page.clock.runFor(450);
+				await expect.poll(() => environment.getDocument().rootBoard.items.find(item => item.id === "bridge")?.y).toBe(grown.bridge.y);
+				await page.reload();
+				await expect(page.locator(".item")).toHaveCount(8);
+				expect(await layout()).toEqual(grown);
+				expect(await editor.innerHTML()).toBe(html);
+			});
+		}
+
 		test("pasted new-note content survives edit and creation undo/redo plus reload", async ({ context, page }) => {
 			const environment = await openEditors(context, page, "Original");
 			await page.locator('[data-canvas-action="add"]').click();
@@ -473,17 +608,20 @@ for (const profile of [
 				{ id: "edit-organizer", type: "organizer", title: "Organizer", x: 50, y: 180, width: 260, height: 160 },
 				{ id: "edited-child", type: "note", x: 60, y: 230, width: 220, htmlContent: "Short", typingBold: false, parentOrganizerId: "edit-organizer" },
 				{ id: "following-child", type: "note", x: 60, y: 300, width: 220, htmlContent: "Following", typingBold: false, parentOrganizerId: "edit-organizer" },
+				{ id: "outside-organizer", type: "note", x: 50, y: 360, width: 220, htmlContent: "Outside", typingBold: false },
 			];
 			const environment = await mockBaselineEnvironment(context, fixture);
 			await page.clock.install();
 			await page.goto(NOTES_ORIGIN);
-			await expect(page.locator(".item")).toHaveCount(3);
+			await expect(page.locator(".item")).toHaveCount(4);
 			await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1_000)));
 			const layout = () => page.evaluate(() => {
 				const organizer = document.querySelector<HTMLElement>(".organizer-item");
 				const following = document.querySelectorAll<HTMLElement>(".note")[1];
 				if (!organizer || !following) throw new Error("Missing contained-note layout.");
-				return { height: parseFloat(organizer.style.height), y: parseFloat(following.style.top) };
+				const outside = document.querySelector<HTMLElement>('[data-item-id="outside-organizer"]');
+				if (!outside) throw new Error("Missing external note.");
+				return { height: parseFloat(organizer.style.height), y: parseFloat(following.style.top), outsideY: parseFloat(outside.style.top) };
 			});
 			const before = await layout();
 			const note = page.locator(".note").first();
@@ -497,7 +635,9 @@ for (const profile of [
 			await editor.fill("Tall line\n".repeat(10));
 			await editor.blur();
 			await expect.poll(() => environment.attempts.map(attempt => attempt.outcome)).toEqual(["committed"]);
-			expect((await layout()).height).toBeGreaterThan(before.height);
+			const grown = await layout();
+			expect(grown.height).toBeGreaterThan(before.height);
+			expect(grown.outsideY).toBeGreaterThanOrEqual(180 + grown.height + 12);
 			await page.locator('[data-canvas-action="undo"]').click();
 			await expect(editor).toHaveText("Short");
 			expect(await layout()).toEqual(before);
@@ -505,6 +645,7 @@ for (const profile of [
 			await expect.poll(() => ({
 				height: environment.getDocument().rootBoard.items.find(item => item.type === "organizer")?.height,
 				y: environment.getDocument().rootBoard.items.find(item => item.id === "following-child")?.y,
+				outsideY: environment.getDocument().rootBoard.items.find(item => item.id === "outside-organizer")?.y,
 			})).toEqual(before);
 		});
 	});

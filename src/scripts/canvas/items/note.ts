@@ -10,7 +10,7 @@ export interface NoteItemRenderDeps {
 	canEditCurrentBoard: () => boolean;
 	canToggleChecklist: () => boolean;
 	normalizeRichEditorContent: (editor: HTMLElement) => void;
-	reflowContainingOrganizer: (item: NoteItem) => void;
+	reflowNote: (item: NoteItem) => void;
 	renderConnections: () => void;
 	refreshConnectionPreview: () => void;
 	positionTextToolbar: (editor: HTMLElement) => void;
@@ -89,7 +89,7 @@ export function createNoteItemElement(
 		const changed = item.htmlContent !== editor.innerHTML || lastInputTypingBold !== item.typingBold;
 		item.htmlContent = editor.innerHTML;
 		lastInputTypingBold = item.typingBold;
-		deps.reflowContainingOrganizer(item);
+		deps.reflowNote(item);
 		if (changed) {
 			deps.updateDocumentEdit(item);
 			deps.notifyDocumentInput();
@@ -168,7 +168,7 @@ export function createNoteItemElement(
 			deps.updateDocumentEdit(item);
 			deps.notifyDocumentInput();
 		}
-		deps.reflowContainingOrganizer(item);
+		deps.reflowNote(item);
 		deps.finishDocumentEdit(item);
 		deps.clearBrowserSelection();
 		deps.hideTextToolbar();

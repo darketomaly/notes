@@ -3714,6 +3714,9 @@ export function initCanvas(): void {
 			noteEditHistory?.finish(item);
 			noteGrowth.finish(item);
 		},
+		hasDocumentEditTextChanges: () => Boolean(noteEditHistory?.hasTextChanges()),
+		undoHistory,
+		redoHistory,
 		isFormattingTarget: target => textToolbarController.isTargetInsideFormattingControls(target),
 		onListError: error => {
 			console.error("Failed to edit a note list.", error);

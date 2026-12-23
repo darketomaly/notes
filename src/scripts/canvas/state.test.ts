@@ -210,10 +210,16 @@ describe("createCanvasStateController", () => {
 		const [note, below] = root.items;
 		if (note.type !== "note") throw new Error("Missing note.");
 		edits.begin(note);
+		note.htmlContent = "After";
 		edits.trackItemMove(below);
 		below.y = 150;
 		edits.update(note);
 		expect(edits.hasChanges()).toBe(true);
+		expect(edits.hasTextChanges()).toBe(true);
+		note.htmlContent = "Before";
+		edits.update(note);
+		expect(edits.hasChanges()).toBe(true);
+		expect(edits.hasTextChanges()).toBe(false);
 		edits.checkpoint();
 		expect(edits.hasChanges()).toBe(false);
 		edits.trackItemMove(below);

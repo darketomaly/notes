@@ -18,10 +18,8 @@ function fixture(html = checklist, height?: number) {
 	return document;
 }
 
-async function open(context: BrowserContext, page: Page, html = checklist, height?: number, zoom = 1) {
+async function openDocument(context: BrowserContext, page: Page, document: ReturnType<typeof fixture>) {
 	await page.clock.install();
-	const document = fixture(html, height);
-	document.camera = { x: 0, y: 0, zoom };
 	const environment = await mockBaselineEnvironment(context, document);
 	await page.goto(NOTES_ORIGIN);
 	const editor = page.locator('[data-item-id="check-note"] .note-editor');
@@ -30,6 +28,130 @@ async function open(context: BrowserContext, page: Page, html = checklist, heigh
 	await page.clock.runFor(50);
 	return { editor, environment };
 }
+
+async function open(context: BrowserContext, page: Page, html = checklist, height?: number, zoom = 1) {
+	const document = fixture(html, height);
+	document.camera = { x: 0, y: 0, zoom };
+	return openDocument(context, page, document);
+}
+
+test("checklist interaction: dragging a note does not dim another note's disabled checks", async ({ context, page }) => {
+	const document = fixture();
+	document.rootBoard.items.push({
+		id: "other-note", type: "note", x: 350, y: 350, width: 280, typingBold: false,
+		htmlContent: '<ul><li data-note-list-style="checklist" data-note-checked="true">Other</li></ul>',
+	});
+	const { environment } = await openDocument(context, page, document);
+	const note = page.locator('[data-item-id="check-note"]');
+	const other = page.getByRole("checkbox", { name: "Other", exact: true });
+	const opacity = await other.evaluate(control => getComputedStyle(control).opacity);
+	const start = await note.boundingBox();
+	if (!start) throw new Error("Missing draggable checklist note.");
+	await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
+	await page.mouse.down();
+	try {
+		await page.mouse.move(start.x + start.width / 2 + 90, start.y + start.height / 2 + 40, { steps: 6 });
+		await page.clock.runFor(50);
+		const moved = await note.boundingBox();
+		if (!moved) throw new Error("Missing dragged checklist note.");
+		expect(moved.x).toBeGreaterThan(start.x + 30);
+		await expect(other).toBeDisabled();
+		await expect(other).toHaveCSS("opacity", opacity);
+		await other.evaluate(control => {
+			if (!(control instanceof HTMLInputElement)) throw new Error("Missing unrelated checkbox.");
+			control.checked = false;
+			control.dispatchEvent(new Event("change", { bubbles: true }));
+		});
+		await expect(other).toBeChecked();
+		expect(environment.attempts).toHaveLength(0);
+	} finally {
+		await page.mouse.up();
+	}
+	await page.clock.runFor(50);
+	await expect(other).toBeEnabled();
+	await expect(other).toHaveCSS("opacity", opacity);
+});
+
+test("checklist interaction: checkbox-focused shortcuts undo and redo both completion directions", async ({ context, page }) => {
+	const { editor, environment } = await open(context, page);
+	const first = page.getByRole("checkbox", { name: "First", exact: true });
+	await first.check();
+	await expect(first).toBeFocused();
+	for (const key of ["Control+z", "Control+Shift+z", "Control+z", "Control+y"]) {
+		await page.keyboard.press(key);
+		await page.clock.runFor(50);
+		await expect(first).toBeChecked({ checked: key !== "Control+z" });
+	}
+	await first.uncheck();
+	await page.keyboard.press("Meta+z");
+	await page.clock.runFor(50);
+	await expect(first).toBeChecked();
+	await page.keyboard.press("Meta+Shift+z");
+	await page.clock.runFor(450);
+	await expect(first).not.toBeChecked();
+	await expect(page.locator(".canvas-save-status-label")).toHaveText("Saved");
+	expect(environment.getDocument().rootBoard.items[0]).toMatchObject({ htmlContent: await editor.innerHTML() });
+});
+
+test("checklist interaction: immediate focused-text Undo reverts the check before preceding text", async ({ context, page }) => {
+	const { editor } = await open(context, page);
+	await editor.dblclick();
+	await editor.press("Control+Home");
+	await editor.pressSequentially("New ");
+	await page.clock.runFor(50);
+	await page.getByRole("checkbox", { name: "New First", exact: true }).check();
+	await expect(editor).toBeFocused();
+	await page.keyboard.insertText("More ");
+	await page.keyboard.press("Control+z");
+	await page.clock.runFor(50);
+	await expect(page.getByRole("checkbox", { name: "New First", exact: true })).toBeChecked();
+	await expect(editor).toBeFocused();
+	await page.keyboard.press("Control+z");
+	await page.clock.runFor(50);
+	await expect(editor.locator("li").first()).not.toHaveAttribute("data-note-checked", "true");
+	await expect(editor.locator("li").first()).toHaveText("New First");
+	await page.keyboard.press("Control+Shift+z");
+	await page.clock.runFor(50);
+	await expect(page.getByRole("checkbox", { name: "New First", exact: true })).toBeChecked();
+	await editor.dblclick();
+	await page.getByRole("checkbox", { name: "New First", exact: true }).uncheck();
+	await expect(editor).toBeFocused();
+	await page.keyboard.press("Control+z");
+	await page.clock.runFor(50);
+	await expect(page.getByRole("checkbox", { name: "New First", exact: true })).toBeChecked();
+	await page.keyboard.press("Control+Shift+z");
+	await page.clock.runFor(50);
+	await expect(page.getByRole("checkbox", { name: "New First", exact: true })).not.toBeChecked();
+});
+
+test("checklist interaction: native text Undo leaves pushed notes and completion reachable by canvas Undo", async ({ context, page }) => {
+	const document = fixture();
+	document.rootBoard.items.push({
+		id: "below-note", type: "note", x: 30, y: 300, width: 280, typingBold: false, htmlContent: "Below",
+	});
+	const { editor } = await openDocument(context, page, document);
+	const below = page.locator('[data-item-id="below-note"]');
+	const belowY = () => below.evaluate(note => note.getBoundingClientRect().top);
+	const initialY = await belowY();
+	await editor.dblclick();
+	await editor.press("Control+Home");
+	await page.getByRole("checkbox", { name: "First", exact: true }).check();
+	await page.keyboard.insertText("More ".repeat(100));
+	await page.clock.runFor(50);
+	expect(await belowY()).toBeGreaterThan(initialY);
+	await page.keyboard.press("Control+z");
+	await page.clock.runFor(50);
+	await expect(editor.locator("li").first()).toHaveText("First");
+	await expect(editor).toBeFocused();
+	expect(await belowY()).toBeGreaterThan(initialY);
+	await page.keyboard.press("Control+z");
+	await page.clock.runFor(50);
+	expect(await belowY()).toBe(initialY);
+	await expect(page.getByRole("checkbox", { name: "First", exact: true })).toBeChecked();
+	await page.keyboard.press("Control+z");
+	await page.clock.runFor(50);
+	await expect(page.getByRole("checkbox", { name: "First", exact: true })).not.toBeChecked();
+});
 
 test("checked fill, border and glow are darker but remain brighter than the original accent", async ({ context, page }) => {
 	const { editor } = await open(context, page);
@@ -391,6 +513,7 @@ test("viewer checks are visible and disabled and reject synthetic changes", asyn
 	await page.goto(`${NOTES_ORIGIN}/?${SHARED_QUERY}`);
 	const box = page.getByRole("checkbox", { name: "First", exact: true });
 	await expect(box).toBeDisabled();
+	await expect(box).toHaveCSS("opacity", "0.65");
 	await box.evaluate(element => {
 		if (!(element instanceof HTMLInputElement)) throw new Error("Missing checkbox.");
 		element.checked = true;
@@ -465,8 +588,20 @@ test.describe("touch checklists", () => {
 		expect(await page.locator("#canvas-items-layer").getAttribute("style")).toBe(transform);
 		expect(await page.locator(".note").getAttribute("style")).toBe(geometry);
 		expect(environment.attempts).toHaveLength(1);
+		await page.locator('[data-canvas-action="undo"]').tap();
+		await page.clock.runFor(50);
+		await expect(first).not.toBeChecked();
+		await page.locator('[data-canvas-action="redo"]').tap();
+		await page.clock.runFor(50);
+		await expect(first).toBeChecked();
 		await first.focus();
 		await page.keyboard.press("Space");
+		await expect(first).not.toBeChecked();
+		await page.locator('[data-canvas-action="undo"]').tap();
+		await page.clock.runFor(50);
+		await expect(first).toBeChecked();
+		await page.locator('[data-canvas-action="redo"]').tap();
+		await page.clock.runFor(50);
 		await expect(first).not.toBeChecked();
 	});
 

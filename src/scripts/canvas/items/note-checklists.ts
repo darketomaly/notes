@@ -5,6 +5,7 @@ const CHECKLIST_ROWS = 'li[data-note-list-style="checklist"]';
 interface NoteChecklistControls {
 	refresh: () => void;
 	syncAccess: () => void;
+	resetHistoryCheckpoint: () => void;
 	dispose: () => void;
 }
 
@@ -22,9 +23,13 @@ export function syncNoteChecklistAccess(): void {
 export function attachNoteChecklists(
 	note: HTMLElement,
 	editor: HTMLElement,
-	{ canToggle, onToggle }: {
+	{ canEdit, canToggle, hasPendingEdit, onToggle, undo, redo }: {
+		canEdit: () => boolean;
 		canToggle: () => boolean;
+		hasPendingEdit: () => boolean;
 		onToggle: (row: HTMLLIElement, checked: boolean) => void;
+		undo: () => boolean;
+		redo: () => boolean;
 	},
 ): NoteChecklistControls {
 	const events = new AbortController();
@@ -35,10 +40,16 @@ export function attachNoteChecklists(
 	let frame: number | null = null;
 	let observer: ResizeObserver | null = null;
 	let paragraphRows: Set<Element> | null = null;
+	let hasFocusedToggleCheckpoint = false;
 	const allowed = (): boolean => editor.isConnected && canToggle() && !isInlineInputComposing(editor);
 	const syncAccess = (): void => {
 		const disabled = !allowed();
-		for (const control of controls.values()) control.disabled = disabled;
+		const readOnly = !canEdit();
+		if (disabled) hasFocusedToggleCheckpoint = false;
+		for (const control of controls.values()) {
+			control.disabled = disabled;
+			control.classList.toggle("is-readonly", readOnly);
+		}
 	};
 	const render = (): void => {
 		frame = null;
@@ -80,7 +91,6 @@ export function attachNoteChecklists(
 				surface.appendChild(control);
 			}
 			control.checked = row.dataset.noteChecked === "true";
-			control.disabled = !allowed();
 			control.setAttribute("aria-label", row.textContent?.trim() || "Checklist item");
 			const rect = row.getBoundingClientRect();
 			const styles = getComputedStyle(row);
@@ -98,6 +108,7 @@ export function attachNoteChecklists(
 			control.style.top = `${(firstLine.top - bounds.top) / scale + (firstLine.height / scale - fontSize) / 2}px`;
 			control.hidden = firstLine.bottom <= bounds.top || firstLine.top >= bounds.bottom;
 		}
+		syncAccess();
 	};
 	const refresh = (): void => {
 		if (frame === null && (controls.size || editor.querySelector(CHECKLIST_ROWS))) frame = requestAnimationFrame(render);
@@ -119,6 +130,7 @@ export function attachNoteChecklists(
 	editor.addEventListener("scroll", refresh, { passive: true, signal: events.signal });
 	for (const name of ["compositionstart", "compositionend"] as const) {
 		editor.addEventListener(name, () => {
+			hasFocusedToggleCheckpoint = false;
 			syncAccess();
 			refresh();
 		}, { signal: events.signal });
@@ -129,7 +141,27 @@ export function attachNoteChecklists(
 			if (!allowed() || editor.ownerDocument.activeElement === editor) event.preventDefault();
 		}, { signal: events.signal });
 	}
-	for (const name of ["click", "dblclick", "contextmenu", "keydown", "keyup"]) {
+	const handleHistoryKey = (event: KeyboardEvent): void => {
+		if (!allowed() || event.isComposing || event.altKey || !(event.ctrlKey || event.metaKey)) return;
+		const key = event.key.toLowerCase();
+		const action = key === "z" ? (event.shiftKey ? redo : undo)
+			: key === "y" && event.ctrlKey && !event.metaKey && !event.shiftKey ? redo : null;
+		if (!action) return;
+		event.preventDefault();
+		event.stopPropagation();
+		hasFocusedToggleCheckpoint = false;
+		action();
+	};
+	editor.addEventListener("keydown", event => {
+		if (hasFocusedToggleCheckpoint && !hasPendingEdit() && !event.shiftKey && event.key.toLowerCase() === "z") {
+			handleHistoryKey(event);
+		}
+	}, { signal: events.signal });
+	surface.addEventListener("keydown", event => {
+		event.stopPropagation();
+		handleHistoryKey(event);
+	}, { signal: events.signal });
+	for (const name of ["click", "dblclick", "contextmenu", "keyup"]) {
 		surface.addEventListener(name, event => event.stopPropagation(), { signal: events.signal });
 	}
 	surface.addEventListener("change", event => {
@@ -139,14 +171,19 @@ export function attachNoteChecklists(
 		if (!row || !editor.contains(row) || !row.matches(CHECKLIST_ROWS)) return;
 		if (!allowed()) {
 			control.checked = row.dataset.noteChecked === "true";
-			control.disabled = true;
+			syncAccess();
 			return;
 		}
-		onToggle(row, control.checked);
+		const checked = control.checked;
+		const previousChecked = row.dataset.noteChecked === "true";
+		onToggle(row, checked);
+		hasFocusedToggleCheckpoint = checked !== previousChecked && (row.dataset.noteChecked === "true") === checked &&
+			editor.ownerDocument.activeElement === editor && editor.isContentEditable;
 		refresh();
 	}, { signal: events.signal });
 	const controller = {
 		refresh, syncAccess,
+		resetHistoryCheckpoint: (): void => { hasFocusedToggleCheckpoint = false; },
 		dispose: (): void => {
 			events.abort();
 			observer?.disconnect();

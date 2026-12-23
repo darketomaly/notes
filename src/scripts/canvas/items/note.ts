@@ -25,6 +25,9 @@ export interface NoteItemRenderDeps {
 	beginDocumentEdit: (item: NoteItem) => void;
 	updateDocumentEdit: (item: NoteItem) => void;
 	finishDocumentEdit: (item: NoteItem) => void;
+	hasDocumentEditTextChanges: () => boolean;
+	undoHistory: () => boolean;
+	redoHistory: () => boolean;
 	isFormattingTarget: (target: EventTarget | null) => boolean;
 	onListError: (error: Error) => void;
 }
@@ -102,7 +105,11 @@ export function createNoteItemElement(
 		checklistControls.refresh();
 	};
 	const checklistControls = attachNoteChecklists(note, editor, {
+		canEdit: deps.canEditCurrentBoard,
 		canToggle: deps.canToggleChecklist,
+		hasPendingEdit: deps.hasDocumentEditTextChanges,
+		undo: deps.undoHistory,
+		redo: deps.redoHistory,
 		onToggle: (row, checked) => {
 			const keepEditing = note.classList.contains("is-editing") && editor.ownerDocument.activeElement === editor;
 			// Checkpoint text history without blurring the native editor.
@@ -158,6 +165,7 @@ export function createNoteItemElement(
 
 	const finish = (): void => {
 		if (!note.classList.contains("is-editing")) return;
+		checklistControls.resetHistoryCheckpoint();
 		deps.normalizeRichEditorContent(editor);
 		editor.contentEditable = "false";
 		note.classList.remove("is-editing");

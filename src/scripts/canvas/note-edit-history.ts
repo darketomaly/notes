@@ -62,5 +62,7 @@ export function createNoteEditHistoryController({ state, getScope, onChange }: N
 		sync: (): void => { if (pending && !isCurrent()) reset(); },
 		hasActive: (): boolean => pending !== null,
 		hasChanges: (): boolean => pending?.changed ?? false,
+		hasTextChanges: (): boolean => pending !== null &&
+			(pending.before.htmlContent !== pending.item.htmlContent || pending.before.typingBold !== pending.item.typingBold),
 	};
 }

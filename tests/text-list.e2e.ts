@@ -11,6 +11,7 @@ const formats = [
 	{ style: "dash", label: "Dash", tag: "ul", marker: '"-  "' },
 	{ style: "bullet", label: "Bullet", tag: "ul", marker: "disc" },
 	{ style: "numbered", label: "Numbered", tag: "ol", marker: "decimal" },
+	{ style: "checklist", label: "Checklist", tag: "ul", marker: "none" },
 ];
 
 async function open(context: BrowserContext, page: Page, html = "Alpha Beta Gamma", embedded = false) {
@@ -123,8 +124,10 @@ for (const { style, label, tag, marker } of formats) {
 	});
 }
 
-for (const [index, format] of formats.entries()) {
-	const next = formats[(index + 1) % formats.length];
+for (const [format, next] of [
+	[formats[0], formats[1]], [formats[1], formats[2]], [formats[2], formats[0]],
+	[formats[2], formats[3]], [formats[3], formats[0]],
+]) {
 	test(`${format.label} to ${next.label} changes only the selected row and retains native undo`, async ({ page, context }) => {
 		const html = `<${format.tag}>${["First", "Second", "Third"].map(text =>
 			`<li data-note-list-style="${format.style}">${text}</li>`).join("")}</${format.tag}>`;
@@ -200,7 +203,8 @@ test("keyboard list application retains editing until formatting focus leaves, t
 	await page.keyboard.press("Tab");
 	await page.keyboard.press("Tab");
 	await page.keyboard.press("Enter");
-	await page.keyboard.press("End");
+	await page.keyboard.press("ArrowDown");
+	await page.keyboard.press("ArrowDown");
 	await page.keyboard.press("Enter");
 	await expect(editor.locator("ol > li")).toHaveText(["Alpha Beta Gamma"]);
 	await expect(editor).toBeFocused();
@@ -233,6 +237,9 @@ for (const embedded of [false, true]) {
 		await page.keyboard.press("ArrowDown");
 		await expect(app.getByRole("menuitemradio", { name: "Dash", exact: true })).toBeFocused();
 		await page.keyboard.press("End");
+		await expect(app.getByRole("menuitemradio", { name: "Checklist", exact: true })).toBeFocused();
+		await expect(app.getByRole("tooltip")).toHaveText("Checklist");
+		await page.keyboard.press("ArrowUp");
 		await expect(app.getByRole("menuitemradio", { name: "Numbered", exact: true })).toBeFocused();
 		await expect(app.getByRole("tooltip")).toHaveText("Numbered list");
 		await page.keyboard.press("ArrowUp");
@@ -254,7 +261,7 @@ for (const embedded of [false, true]) {
 		await page.keyboard.press("Escape");
 		await expect(editor).toBeFocused();
 		await expect(app.locator(".note")).toHaveClass(/is-editing/);
-		expect(await app.locator("#canvas [title]")).toHaveCount(0);
+		await expect(app.locator("#canvas [title]")).toHaveCount(0);
 		await page.clock.runFor(2_500);
 		expect(environment.attempts).toHaveLength(0);
 	});

@@ -4,9 +4,11 @@ import { attachInlineInputListener } from "./inline-input";
 import { attachNoteSelection } from "./note-selection";
 import { getNoteParagraphRangeFromPoint } from "./note-paragraph-selection";
 import { attachNoteLists } from "./note-lists";
+import { attachNoteChecklists } from "./note-checklists";
 
 export interface NoteItemRenderDeps {
 	canEditCurrentBoard: () => boolean;
+	canToggleChecklist: () => boolean;
 	normalizeRichEditorContent: (editor: HTMLElement) => void;
 	reflowContainingOrganizer: (item: NoteItem) => void;
 	renderConnections: () => void;
@@ -32,6 +34,7 @@ const noteEditors = new WeakMap<HTMLElement, (clientX: number, clientY: number) 
 const noteEditFinishes = new WeakMap<HTMLElement, () => void>();
 const noteSelections = new WeakMap<HTMLElement, ReturnType<typeof attachNoteSelection>>();
 const noteLists = new WeakMap<HTMLElement, ReturnType<typeof attachNoteLists>>();
+const noteChecklists = new WeakMap<HTMLElement, ReturnType<typeof attachNoteChecklists>>();
 
 export function finishNoteEditor(editor: HTMLElement): void {
 	noteEditFinishes.get(editor)?.();
@@ -48,6 +51,8 @@ export function disposeNoteItemElement(element: HTMLElement): void {
 	noteSelections.delete(element);
 	noteLists.get(element)?.dispose();
 	noteLists.delete(element);
+	noteChecklists.get(element)?.dispose();
+	noteChecklists.delete(element);
 	noteEditors.delete(element);
 	const editor = element.querySelector<HTMLElement>(".note-editor");
 	if (editor) noteEditFinishes.delete(editor);
@@ -79,24 +84,47 @@ export function createNoteItemElement(
 	const noteScrollbarControls = attachNoteVerticalScrollbar(note, editor);
 	noteScrollbars.set(note, noteScrollbarControls);
 	let lastInputTypingBold = item.typingBold;
+	const updateContent = (): void => {
+		deps.normalizeRichEditorContent(editor);
+		const changed = item.htmlContent !== editor.innerHTML || lastInputTypingBold !== item.typingBold;
+		item.htmlContent = editor.innerHTML;
+		lastInputTypingBold = item.typingBold;
+		deps.reflowContainingOrganizer(item);
+		if (changed) {
+			deps.updateDocumentEdit(item);
+			deps.notifyDocumentInput();
+		}
+		deps.renderConnections();
+		deps.refreshConnectionPreview();
+		deps.positionTextToolbar(editor);
+		deps.refreshBoldButtonState();
+		noteScrollbarControls.refresh();
+		checklistControls.refresh();
+	};
+	const checklistControls = attachNoteChecklists(note, editor, {
+		canToggle: deps.canToggleChecklist,
+		onToggle: (row, checked) => {
+			const keepEditing = note.classList.contains("is-editing") && editor.ownerDocument.activeElement === editor;
+			// Checkpoint text history without blurring the native editor.
+			if (keepEditing) deps.finishDocumentEdit(item);
+			else {
+				editor.blur();
+				finish();
+			}
+			if (!deps.canToggleChecklist() || !editor.contains(row)) return;
+			deps.beginDocumentEdit(item);
+			if (checked) row.dataset.noteChecked = "true";
+			else row.removeAttribute("data-note-checked");
+			updateContent();
+			deps.finishDocumentEdit(item);
+			if (keepEditing) deps.beginDocumentEdit(item);
+			deps.flushDocumentInput();
+		},
+	});
+	noteChecklists.set(note, checklistControls);
 	const inputControls = attachInlineInputListener(editor, {
 		canEdit: () => deps.canEditCurrentBoard() && note.classList.contains("is-editing"),
-		onInput: () => {
-			deps.normalizeRichEditorContent(editor);
-			const changed = item.htmlContent !== editor.innerHTML || lastInputTypingBold !== item.typingBold;
-			item.htmlContent = editor.innerHTML;
-			lastInputTypingBold = item.typingBold;
-			deps.reflowContainingOrganizer(item);
-			if (changed) {
-				deps.updateDocumentEdit(item);
-				deps.notifyDocumentInput();
-			}
-			deps.renderConnections();
-			deps.refreshConnectionPreview();
-			deps.positionTextToolbar(editor);
-			deps.refreshBoldButtonState();
-			noteScrollbarControls.refresh();
-		},
+		onInput: updateContent,
 	});
 	noteLists.set(note, attachNoteLists(editor, {
 		canEdit: () => deps.canEditCurrentBoard() && note.classList.contains("is-editing"),

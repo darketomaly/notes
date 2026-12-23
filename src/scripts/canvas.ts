@@ -68,6 +68,7 @@ import { createCanvasChromeLayout } from "./canvas/chrome-layout";
 import { createCanvasItemRendering } from "./canvas/item-rendering";
 import { createCanvasRemoteContentController } from "./canvas/remote-content";
 import { updateCanvasItemPresentation } from "./canvas/items/presentation";
+import { syncNoteChecklistAccess } from "./canvas/items/note-checklists";
 import { createCameraControls } from "./canvas/interactions/camera-controls";
 import {
 	createCanvasScrollbarsControls,
@@ -1216,6 +1217,7 @@ export function initCanvas(): void {
 		}
 		const token = canvasState.beginHistoryTransaction();
 		activeHistoryTransactions.add(token);
+		syncNoteChecklistAccess();
 		chromeControls?.refresh();
 		boardPickerControls?.sync();
 		return token;
@@ -1224,6 +1226,7 @@ export function initCanvas(): void {
 	function commitHistoryTransaction(transactionToken: number | null): void {
 		canvasState.commitHistoryTransaction(transactionToken);
 		if (transactionToken !== null) activeHistoryTransactions.delete(transactionToken);
+		syncNoteChecklistAccess();
 		chromeControls?.refresh();
 		boardPickerControls?.sync();
 		scheduleDeferredRemoteFlushIfIdle();
@@ -1232,6 +1235,7 @@ export function initCanvas(): void {
 	function cancelHistoryTransaction(transactionToken: number | null): void {
 		canvasState.cancelHistoryTransaction(transactionToken);
 		if (transactionToken !== null) activeHistoryTransactions.delete(transactionToken);
+		syncNoteChecklistAccess();
 		chromeControls?.refresh();
 		boardPickerControls?.sync();
 		scheduleDeferredRemoteFlushIfIdle();
@@ -1934,6 +1938,7 @@ export function initCanvas(): void {
 			boardPickerControls?.sync();
 		}
 		const changed = permissionsController.setAccessState(state);
+		syncNoteChecklistAccess();
 		if (!changed) {
 			syncShareUiAccessState();
 			return;
@@ -2122,12 +2127,12 @@ export function initCanvas(): void {
 		getScope: () => canEditCurrentBoard()
 			? JSON.stringify([getTabSyncScopeKey(), canvasState.getBoardStack()[0].id, currentBoard().id])
 			: null,
-		onCompositionChange: () => { chromeControls?.refresh(); boardPickerControls?.sync(); },
+		onCompositionChange: () => { chromeControls?.refresh(); boardPickerControls?.sync(); syncNoteChecklistAccess(); },
 	});
 	selectionMode = createCanvasSelectionMode({
 		canvas: dom.canvas, selection: selectionControls, itemElements,
 		getScope: getInteractionScope, viewportToWorldPoint,
-		onChange: () => chromeControls?.refresh(),
+		onChange: () => { chromeControls?.refresh(); syncNoteChecklistAccess(); },
 	});
 	chromeControls = createCanvasChromeControls({
 		canvas: dom.canvas,
@@ -2412,6 +2417,7 @@ export function initCanvas(): void {
 		}
 		selectionMode?.exit();
 		connectionDraft = { fixedItemId: itemId, scope };
+		syncNoteChecklistAccess();
 		const status = dom.canvas.querySelector<HTMLElement>("[data-connection-status]");
 		if (status) status.hidden = false;
 		const sourceElement = itemElements.get(itemId);
@@ -2555,6 +2561,7 @@ export function initCanvas(): void {
 
 	function clearConnectionPreview(): void {
 		connectionDraft = null;
+		syncNoteChecklistAccess();
 		connectionPreviewMousePoint = null;
 		dom.connectionPreview.style.display = "none";
 		dom.connectionPreview.setAttribute("visibility", "hidden");
@@ -3668,6 +3675,8 @@ export function initCanvas(): void {
 
 	const noteItemRenderDeps: NoteItemRenderDeps = {
 		canEditCurrentBoard,
+		canToggleChecklist: () => canEditCurrentBoard() && !editingControls?.isComposing() &&
+			!selectionMode?.isActive() && !connectionDraft && activeHistoryTransactions.size === 0,
 		normalizeRichEditorContent,
 		reflowContainingOrganizer,
 		renderConnections,

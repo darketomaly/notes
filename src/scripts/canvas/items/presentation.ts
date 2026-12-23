@@ -1,5 +1,6 @@
 import { GROUP_WIDTH, NOTE_WIDTH, type CanvasItem } from "../model";
 import { refreshImageResizeHandleContrast } from "./image";
+import { refreshNoteChecklists } from "./note-checklists";
 
 export function updateCanvasItemPresentation(element: HTMLElement, item: CanvasItem): void {
 	element.style.left = `${item.x}px`;
@@ -13,6 +14,7 @@ export function updateCanvasItemPresentation(element: HTMLElement, item: CanvasI
 		if (editor instanceof HTMLElement && editor.innerHTML !== item.htmlContent && !element.classList.contains("is-editing")) {
 			editor.innerHTML = item.htmlContent;
 		}
+		refreshNoteChecklists(element);
 	} else if (item.type === "group") {
 		element.style.width = `${item.width ?? GROUP_WIDTH}px`;
 		const input = element.querySelector("input");

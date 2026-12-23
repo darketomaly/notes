@@ -4,6 +4,7 @@ export const NOTE_LIST_FORMATS = [
 	{ style: "dash", label: "Dash", marker: "-", shortcut: "- ", command: "insertUnorderedList" },
 	{ style: "bullet", label: "Bullet", marker: "\u2022", shortcut: "\u2022 ", command: "insertUnorderedList" },
 	{ style: "numbered", label: "Numbered", marker: "1.", shortcut: "1. ", command: "insertOrderedList" },
+	{ style: "checklist", label: "Checklist", marker: "\u2610", shortcut: null, command: "insertUnorderedList" },
 ] as const;
 
 export type NoteListFormat = typeof NOTE_LIST_FORMATS[number];

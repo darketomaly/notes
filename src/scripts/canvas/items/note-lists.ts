@@ -2,7 +2,9 @@ import { isInlineInputComposing } from "./inline-input";
 import { NOTE_PARAGRAPH_TAGS } from "./note-paragraph-selection";
 import { caretElement, listRowAtCaret, NOTE_LIST_FORMATS, type NoteListFormat } from "./note-list-format";
 
-const LIST_SHORTCUTS = new Map<string, NoteListFormat>(NOTE_LIST_FORMATS.map(format => [format.shortcut, format]));
+const LIST_SHORTCUTS = new Map<string, NoteListFormat>(
+	NOTE_LIST_FORMATS.filter(format => format.shortcut !== null).map(format => [format.shortcut, format]),
+);
 const MAX_SHORTCUT_LENGTH = Math.max(...Array.from(LIST_SHORTCUTS.keys(), value => value.length));
 const EMBEDDED_CONTENT = "img, svg, hr, video, audio, canvas, input, textarea, button, [contenteditable=false]";
 

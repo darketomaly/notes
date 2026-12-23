@@ -62,8 +62,9 @@ export function createTextListControls({
 		if (!format) throw new Error("Unknown selected list style.");
 		action.classList.toggle("is-active", current !== null);
 		action.setAttribute("aria-pressed", String(current !== null));
-		action.setAttribute("aria-label", `Toggle ${format.label.toLowerCase()} list`);
-		action.dataset.tooltip = `${format.label} list`;
+		const label = format.style === "checklist" ? format.label : `${format.label} list`;
+		action.setAttribute("aria-label", `Toggle ${label.toLowerCase()}`);
+		action.dataset.tooltip = label;
 		for (const button of buttons) button.setAttribute("aria-checked", String(button.dataset.noteListStyle === preferred));
 	};
 	const capture = (): FormattingSelection | null => {

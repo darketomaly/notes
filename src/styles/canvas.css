@@ -15,6 +15,7 @@
 @import "./canvas/connections.css";
 @import "./canvas/items/shared.css";
 @import "./canvas/items/note.css";
+@import "./canvas/items/note-checklists.css";
 @import "./canvas/items/group.css";
 @import "./canvas/items/organizer.css";
 @import "./canvas/items/image.css";

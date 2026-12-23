@@ -200,7 +200,7 @@ test("item menus retain Move to without the unrequested actions or zoom steps", 
 	await expect(panel(page).getByRole("button", { name: "Group: Child", exact: true })).toBeVisible();
 	await panel(page).getByRole("button", { name: "Close item actions" }).tap();
 	await page.locator("#zoom-indicator").tap();
-	await expect(page.locator("#zoom-menu button")).toHaveText(["Reset to 100%"]);
+	await expect(page.locator("#zoom-menu button")).toHaveText(["Reset to 100%", "Center screen"]);
 	await page.clock.runFor(2_500);
 	expect(environment.attempts).toHaveLength(0);
 });

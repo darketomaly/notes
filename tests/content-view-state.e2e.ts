@@ -56,6 +56,131 @@ async function panCamera(page: Page, app: Page | Frame, x: number, y: number) {
 }
 
 for (const embedded of [false, true]) {
+	for (const zoom of [0.5, 1, 2]) {
+		test(`Center screen finds the central rendered item without changing zoom or content (${embedded ? "iframe" : "standalone"}, ${zoom * 100}%)`, async ({ page, context }) => {
+			const initialDocument = createOwnDocument();
+			initialDocument.boardPathIds = [OWN_HOME_ID];
+			initialDocument.camera = { x: 3400, y: 2700, zoom };
+			initialDocument.selectedItemIds = ["left"];
+			initialDocument.rootBoard.items = [
+				{ id: "left", type: "note", x: -1000, y: -900, width: 240, height: 100,
+					htmlContent: "Left edge", typingBold: false },
+				{ id: "central", type: "note", x: 1000, y: 500, width: 600,
+					htmlContent: Array.from({ length: 24 }, (_, index) => `<div>Central row ${index + 1}</div>`).join(""),
+					typingBold: false },
+				{ id: "right", type: "group", x: 3450, y: 2456, width: 150, title: "Nested board",
+					board: { id: "nested", title: "Nested board", connections: [], items: [
+						{ id: "nested-note", type: "note", x: 1_000_000, y: 1_000_000,
+							htmlContent: "Not on the current board", typingBold: false },
+					] } },
+			];
+			const environment = await mockBaselineEnvironment(context, initialDocument);
+			await installBaselineProbe(context);
+			await page.clock.install();
+			await page.goto(embedded ? `${HOST_ORIGIN}/tools/note` : NOTES_ORIGIN);
+			let app = getApp(page, embedded);
+			await expect(app.locator("#board-breadcrumbs")).toHaveText("Home");
+			const target = app.locator('[data-item-id="central"]');
+			const point = await target.evaluate(element => {
+				if (!(element instanceof HTMLElement)) throw new Error("Missing central note.");
+				return { x: element.offsetLeft + element.offsetWidth / 2,
+					y: element.offsetTop + element.offsetHeight / 2 };
+			});
+			const viewport = await app.locator("#canvas").evaluate(element => ({
+				x: element.clientWidth / 2, y: element.clientHeight / 2,
+			}));
+			await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1_000)));
+			await app.locator("#canvas").hover({ position: { x: 700, y: 400 } });
+			await page.mouse.wheel(80, 120);
+			await app.locator("#zoom-indicator").click();
+			const center = app.getByRole("button", { name: "Center screen", exact: true });
+			if (zoom === 1) {
+				await app.locator("#zoom-reset-action").focus();
+				await page.keyboard.press("Tab");
+				await expect(center).toBeFocused();
+				await page.keyboard.press("Enter");
+			} else {
+				await center.click();
+			}
+			await expect(app.locator("#zoom-menu")).toBeHidden();
+			const expectedCamera = { x: viewport.x - point.x * zoom, y: viewport.y - point.y * zoom, zoom };
+			await expectCamera(app, expectedCamera);
+			await page.clock.runFor(2_500);
+			await expectCamera(app, expectedCamera);
+			await expect(app.locator('[data-item-id="left"]')).toHaveClass(/is-selected/);
+			await expect(app.locator(".item")).toHaveCount(3);
+			await expect(app.locator("#canvas-save-status")).toBeHidden();
+			expect(environment.attempts).toHaveLength(0);
+			expect(environment.getDocument()).toEqual(initialDocument);
+			const probe = await readBaselineProbe(app);
+			expect(probe.broadcasts).toBe(0);
+			expect(probe.storage).toHaveLength(0);
+			await page.reload();
+			app = getApp(page, embedded);
+			await expect(app.locator("#board-breadcrumbs")).toHaveText("Home");
+			await expectCamera(app, expectedCamera);
+			expect(environment.attempts).toHaveLength(0);
+		});
+	}
+}
+
+test("Center screen leaves an empty board's camera unchanged", async ({ page, context }) => {
+	const document = createOwnDocument();
+	document.boardPathIds = [OWN_HOME_ID];
+	document.rootBoard.items = [];
+	document.camera = { x: -450, y: 300, zoom: 0.75 };
+	const environment = await mockBaselineEnvironment(context, document);
+	await installBaselineProbe(context);
+	await page.clock.install();
+	await page.goto(NOTES_ORIGIN);
+	await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
+	await page.locator("#zoom-indicator").click();
+	await page.getByRole("button", { name: "Center screen", exact: true }).click();
+	await expect(page.locator("#zoom-menu")).toBeHidden();
+	await expectCamera(page, document.camera);
+	await page.clock.runFor(2_500);
+	expect(environment.attempts).toHaveLength(0);
+	expect((await readBaselineProbe(page)).broadcasts).toBe(0);
+});
+
+test.describe("touch viewer centering", () => {
+	test.use({ viewport: { width: 320, height: 480 }, hasTouch: true, isMobile: true });
+
+	test("Center screen remains reachable and view-only without edit access", async ({ page, context }) => {
+		const environment = await mockNotesEnvironment(context, { sharedRole: "viewer" });
+		await installBaselineProbe(context);
+		await page.clock.install();
+		await page.goto(`${NOTES_ORIGIN}/?${SHARED_QUERY}`);
+		await expect(page.locator("#board-breadcrumbs")).toHaveText("Company");
+		await page.locator("#zoom-indicator").tap();
+		const center = page.getByRole("button", { name: "Center screen", exact: true });
+		const bounds = await center.boundingBox();
+		if (!bounds) throw new Error("Missing Center screen button.");
+		expect(bounds.width).toBeGreaterThanOrEqual(44);
+		expect(bounds.height).toBeGreaterThanOrEqual(44);
+		expect(bounds.x).toBeGreaterThanOrEqual(0);
+		expect(bounds.y).toBeGreaterThanOrEqual(0);
+		expect(bounds.x + bounds.width).toBeLessThanOrEqual(320);
+		expect(bounds.y + bounds.height).toBeLessThanOrEqual(480);
+		await center.tap();
+		await expect(page.locator("#zoom-menu")).toBeHidden();
+		const alignment = await page.locator('[data-item-id="shared-note"]').evaluate(element => {
+			const canvas = document.getElementById("canvas")?.getBoundingClientRect();
+			if (!canvas) throw new Error("Missing canvas.");
+			const note = element.getBoundingClientRect();
+			return { x: note.x + note.width / 2 - canvas.x - canvas.width / 2,
+				y: note.y + note.height / 2 - canvas.y - canvas.height / 2 };
+		});
+		expect(alignment.x).toBeCloseTo(0, 3);
+		expect(alignment.y).toBeCloseTo(0, 3);
+		await expect(page.locator("#zoom-indicator")).toHaveText("100%");
+		await page.clock.runFor(2_500);
+		expect(environment.getCloudWrites()).toHaveLength(0);
+		expect((await readBaselineProbe(page)).broadcasts).toBe(0);
+	});
+});
+
+for (const embedded of [false, true]) {
 	test(`view-only navigation, selection, pan, zoom and URL messages never save or broadcast (${embedded ? "iframe" : "standalone"})`, async ({ page, context }) => {
 		const initialDocument = createBaselineDocument("workspace");
 		const environment = await mockBaselineEnvironment(context, initialDocument);

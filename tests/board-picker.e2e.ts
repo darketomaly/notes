@@ -123,18 +123,30 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 320, height: 480 
 		await expect(zoomMenu).toHaveCSS("box-shadow", "none");
 		const zoomBounds = await zoomMenu.evaluate(menu => {
 			const action = menu.querySelector("#zoom-reset-action");
-			if (!action) throw new Error("Missing zoom reset action.");
+			const center = menu.querySelector("#zoom-center-action");
+			if (!action || !center) throw new Error("Missing zoom actions.");
 			const bounds = (element: Element) => {
 				const { x, y, width, height } = element.getBoundingClientRect();
 				return { x, y, width, height };
 			};
-			return { menu: bounds(menu), action: bounds(action) };
+			return { menu: bounds(menu), action: bounds(action), center: bounds(center) };
 		});
-		expect(zoomBounds.menu).toEqual(zoomBounds.action);
+		expect(zoomBounds.action.x).toBe(zoomBounds.menu.x);
+		expect(zoomBounds.action.y).toBe(zoomBounds.menu.y);
+		expect(zoomBounds.action.width).toBe(zoomBounds.menu.width);
+		expect(zoomBounds.center.x).toBe(zoomBounds.menu.x);
+		expect(zoomBounds.center.width).toBe(zoomBounds.menu.width);
+		expect(zoomBounds.center.y).toBeGreaterThan(zoomBounds.action.y + zoomBounds.action.height);
+		expect(zoomBounds.menu.height).toBeCloseTo(
+			zoomBounds.center.y + zoomBounds.center.height - zoomBounds.menu.y, 3,
+		);
 		const reset = page.locator("#zoom-reset-action");
 		const resetNormal = await appearance("#zoom-reset-action");
 		expect(resetNormal.styles).toEqual(inviteNormal.styles);
 		expect(resetNormal.height).toBeCloseTo(inviteNormal.height, 1);
+		const centerNormal = await appearance("#zoom-center-action");
+		expect(centerNormal.styles).toEqual(inviteNormal.styles);
+		expect(centerNormal.height).toBeCloseTo(inviteNormal.height, 1);
 		await reset.hover();
 		expect((await appearance("#zoom-reset-action")).styles).toEqual(hovered.styles);
 		await page.mouse.move(0, 0);

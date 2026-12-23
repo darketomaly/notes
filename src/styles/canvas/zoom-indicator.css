@@ -34,6 +34,10 @@
 	box-shadow: none;
 }
 
+#zoom-menu .canvas-action-button + .canvas-action-button {
+	margin-top: 0.35rem;
+}
+
 @media (any-pointer: coarse) {
 	.zoom-indicator,
 	#zoom-menu button {

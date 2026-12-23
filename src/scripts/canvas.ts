@@ -184,6 +184,7 @@ interface DomRefs {
 	saveStatus: HTMLElement;
 	zoomMenu: HTMLElement;
 	zoomResetAction: HTMLButtonElement;
+	zoomCenterAction: HTMLButtonElement;
 	contextMenu: HTMLElement;
 	createNoteAction: HTMLButtonElement;
 	createGroupAction: HTMLButtonElement;
@@ -258,6 +259,7 @@ export function initCanvas(): void {
 	const saveStatus = document.getElementById("canvas-save-status");
 	const zoomMenu = document.getElementById("zoom-menu");
 	const zoomResetAction = document.getElementById("zoom-reset-action");
+	const zoomCenterAction = document.getElementById("zoom-center-action");
 	const contextMenu = document.getElementById("context-menu");
 	const createNoteAction = document.getElementById("create-note-action");
 	const createGroupAction = document.getElementById("create-group-action");
@@ -325,6 +327,7 @@ export function initCanvas(): void {
 		!(saveStatus instanceof HTMLElement) ||
 		!(zoomMenu instanceof HTMLElement) ||
 		!(zoomResetAction instanceof HTMLButtonElement) ||
+		!(zoomCenterAction instanceof HTMLButtonElement) ||
 		!(contextMenu instanceof HTMLElement) ||
 		!(createNoteAction instanceof HTMLButtonElement) ||
 		!(createGroupAction instanceof HTMLButtonElement) ||
@@ -400,6 +403,7 @@ export function initCanvas(): void {
 		saveStatus,
 		zoomMenu,
 		zoomResetAction,
+		zoomCenterAction,
 		contextMenu,
 		createNoteAction,
 		createGroupAction,
@@ -852,6 +856,7 @@ export function initCanvas(): void {
 		zoomIndicator: dom.zoomIndicator,
 		zoomMenu: dom.zoomMenu,
 		cameraControls,
+		getItemElements: () => getInteractionScope() ? itemElements.values() : [],
 	});
 	zoomIndicatorControlsRef = zoomIndicatorControls;
 	const statusPillController = createCanvasStatusPillController({
@@ -4160,6 +4165,10 @@ export function initCanvas(): void {
 
 	dom.zoomResetAction.addEventListener("click", (event) => {
 		zoomIndicatorControls.handleResetClick(event);
+	});
+
+	dom.zoomCenterAction.addEventListener("click", (event) => {
+		zoomIndicatorControls.handleCenterClick(event);
 	});
 
 	dom.verticalScrollbar.addEventListener("pointerdown", (event) => {

@@ -70,6 +70,7 @@ import { createCanvasRemoteContentController } from "./canvas/remote-content";
 import { updateCanvasItemPresentation } from "./canvas/items/presentation";
 import { syncNoteChecklistAccess } from "./canvas/items/note-checklists";
 import { createCameraControls } from "./canvas/interactions/camera-controls";
+import { createCanvasCursorControls } from "./canvas/interactions/cursor-controls";
 import {
 	createCanvasScrollbarsControls,
 	type CanvasScrollbarsControls,
@@ -526,6 +527,7 @@ export function initCanvas(): void {
 	let scrollbarsControlsRef: CanvasScrollbarsControls | null = null;
 	let zoomIndicatorControlsRef: ReturnType<typeof createZoomIndicatorControls> | null = null;
 	let touchControls: ReturnType<typeof createCanvasTouchControls> | null = null;
+	const cursorControls = createCanvasCursorControls(dom.canvas);
 	let editingControls: ReturnType<typeof createEditingControls> | null = null;
 	let noteEditHistory: ReturnType<typeof createNoteEditHistoryController> | null = null;
 	const finishInlineEditing = (editor: HTMLElement): void => { editor.blur(); finishNoteEditor(editor); };
@@ -670,6 +672,7 @@ export function initCanvas(): void {
 			cameraControls.setState(remembered ? { ...camera, ...remembered } : camera);
 		},
 		onDidNavigate: () => {
+			cursorControls.reset();
 			boardPickerControls?.close();
 			selectionMode?.exit();
 			itemCommandControls?.close();
@@ -3109,7 +3112,7 @@ export function initCanvas(): void {
 			dragHistoryToken = null;
 		};
 
-		interact(element).draggable({
+		interact(element).styleCursor(false).draggable({
 			ignoreFrom:
 				"input, textarea, [contenteditable='true'], .item-resize-handle",
 			listeners: {
@@ -3619,7 +3622,7 @@ export function initCanvas(): void {
 	function makeResizableNote(element: HTMLElement, item: NoteItem): void {
 		let resizeHistoryToken: number | null = null;
 
-		interact(element).resizable({
+		interact(element).styleCursor(false).resizable({
 			edges: { right: ".item-resize-handle", bottom: ".item-resize-handle" },
 			listeners: {
 				start(event) {
@@ -3648,7 +3651,7 @@ export function initCanvas(): void {
 	function makeResizableImage(element: HTMLElement, item: ImageItem): void {
 		let resizeHistoryToken: number | null = null;
 
-		interact(element).resizable({
+		interact(element).styleCursor(false).resizable({
 			edges: { right: ".item-resize-handle", bottom: ".item-resize-handle" },
 			listeners: {
 				start(event) {
@@ -3763,6 +3766,7 @@ export function initCanvas(): void {
 		remove: id => {
 			const element = itemElements.get(id);
 			if (!element) return;
+			cursorControls.releaseElement(element);
 			interact(element).unset();
 			disposeNoteItemElement(element);
 			element.remove();
@@ -3880,6 +3884,7 @@ export function initCanvas(): void {
 		syncCanvasSaveUiAccess();
 		shareCollaboratorsController.closeRoster();
 		if (!canReadCurrentBoard) {
+			cursorControls.reset();
 			renderedScopeKey = null;
 			closeContextMenu();
 			hideTextToolbar();
@@ -3913,7 +3918,10 @@ export function initCanvas(): void {
 			return;
 		}
 		const scopeKey = JSON.stringify([getTabSyncScopeKey(), currentBoard().id, canEditCurrentBoard()]);
-		if (renderedScopeKey !== null && scopeKey !== renderedScopeKey) itemRendering.reset();
+		if (renderedScopeKey !== null && scopeKey !== renderedScopeKey) {
+			cursorControls.reset();
+			itemRendering.reset();
+		}
 		renderedScopeKey = scopeKey;
 		closeContextMenu();
 		if (!hasActiveInlineEditor()) hideTextToolbar();
@@ -4818,6 +4826,7 @@ export function initCanvas(): void {
 	window.addEventListener("pagehide", (event) => {
 		cameraSession.flush();
 		if (event.persisted) return;
+		cursorControls.dispose();
 		touchControls?.dispose();
 		if (authStateRefreshIntervalHandle !== null) {
 			clearInterval(authStateRefreshIntervalHandle);

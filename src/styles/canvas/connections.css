@@ -30,7 +30,7 @@
 	stroke: transparent;
 	stroke-width: 16;
 	stroke-linecap: round;
-	cursor: pointer;
+	cursor: var(--canvas-cursor-click, pointer);
 	pointer-events: stroke;
 }
 
@@ -41,7 +41,7 @@
 }
 
 .canvas.is-connection-hovering {
-	cursor: pointer;
+	cursor: var(--canvas-cursor-click, pointer);
 }
 
 @media (any-pointer: coarse) {

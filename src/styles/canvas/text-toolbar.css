@@ -29,7 +29,7 @@
 	font-size: 1rem;
 	color: #cfd3db;
 	background: transparent;
-	cursor: pointer;
+	cursor: var(--canvas-cursor-click, pointer);
 	transition:
 		color 140ms ease,
 		background-color 140ms ease,
@@ -37,7 +37,7 @@
 }
 
 .text-toolbar button[hidden] { display: none; }
-.text-toolbar button:disabled { opacity: 0.45; cursor: default; }
+.text-toolbar button:disabled { opacity: 0.45; cursor: var(--canvas-cursor-default, default); }
 .text-toolbar.is-docked { position: static; flex-shrink: 0; animation: none; }
 .canvas-editing-short .canvas-action-toolbar, .canvas-editing-condensed .canvas-action-toolbar { display: none; }
 .canvas-editing-keyboard .share-toolbar, .canvas-editing-short .canvas-top-chrome { display: none; }

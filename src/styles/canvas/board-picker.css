@@ -39,14 +39,14 @@
 	background: #1a1d23;
 	color: #f3f6ff;
 	font: inherit;
-	cursor: pointer;
+	cursor: var(--canvas-cursor-click, pointer);
 }
 .board-picker-popover button:not(.canvas-action-button):hover { border-color: #657083; background: #262c36; }
 .board-picker-popover button:not(.canvas-action-button):focus-visible, .board-picker-popover input:focus-visible {
 	outline: 2px solid #7ea6ff;
 	outline-offset: -2px;
 }
-.board-picker-popover button:disabled { opacity: 0.5; cursor: default; }
+.board-picker-popover button:disabled { opacity: 0.5; cursor: var(--canvas-cursor-default, default); }
 [data-board-picker-status] { margin: 0.5rem 0; color: #b7becd; font-size: 0.85rem; overflow-wrap: anywhere; }
 [data-board-picker-status]:empty { margin: 0; }
 [data-board-picker-status][data-tone="error"] { color: #ffb4b4; }

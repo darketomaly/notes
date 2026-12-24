@@ -80,7 +80,7 @@
 	background: transparent;
 	font: inherit;
 	text-align: left;
-	cursor: pointer;
+	cursor: var(--canvas-cursor-click, pointer);
 }
 
 .text-list-menu button:hover,

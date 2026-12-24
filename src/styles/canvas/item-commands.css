@@ -24,8 +24,8 @@
 	background: #303238;
 	color: inherit;
 }
-.item-command-panel button { cursor: pointer; }
-.item-command-panel button:disabled { opacity: 0.45; cursor: default; }
+.item-command-panel button { cursor: var(--canvas-cursor-click, pointer); }
+.item-command-panel button:disabled { opacity: 0.45; cursor: var(--canvas-cursor-default, default); }
 .item-command-panel [data-command-body] > button { display: block; width: 100%; margin-top: 6px; text-align: left; }
 .item-command-panel [data-command-error] { color: #ffb6b6; }
 .canvas-mode-status { max-width: 100%; box-sizing: border-box; padding: 4px 8px; border: 1px solid #494b52; border-radius: 6px; background: #232323; }

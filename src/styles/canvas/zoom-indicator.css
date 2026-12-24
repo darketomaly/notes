@@ -15,7 +15,7 @@
 	line-height: 1.2;
 	letter-spacing: 0.015em;
 	text-align: center;
-	cursor: pointer;
+	cursor: var(--canvas-cursor-click, pointer);
 	user-select: none;
 	touch-action: manipulation;
 }

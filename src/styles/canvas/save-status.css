@@ -67,7 +67,7 @@
 	background: transparent;
 	color: inherit;
 	font: inherit;
-	cursor: pointer;
+	cursor: var(--canvas-cursor-click, pointer);
 	padding: 0.1rem;
 	text-decoration: underline;
 	text-underline-offset: 0.15rem;
@@ -75,7 +75,7 @@
 
 .canvas-save-status button:disabled {
 	opacity: 0.5;
-	cursor: default;
+	cursor: var(--canvas-cursor-default, default);
 }
 
 .canvas-save-status button:focus-visible {

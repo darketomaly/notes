@@ -19,7 +19,7 @@
 	text-align: left;
 	color: #f1f1f1;
 	background: transparent;
-	cursor: pointer;
+	cursor: var(--canvas-cursor-click, pointer);
 	transition:
 		background-color 140ms ease,
 		box-shadow 140ms ease;

@@ -66,7 +66,7 @@
 	color: #e5e7ee;
 	background: transparent;
 	font: inherit;
-	cursor: pointer;
+	cursor: var(--canvas-cursor-click, pointer);
 }
 
 .text-color-picker button:hover,

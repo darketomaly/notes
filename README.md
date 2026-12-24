@@ -14,6 +14,16 @@ Visual note-making canvas app for `notes.darketomaly.com`, with authenticated cl
   - optimistic-concurrency conflict envelopes (`error: "version_conflict"`).
 - Scoped access payloads drive internal client-side mutation guards (read-only viewers cannot mutate canvas state).
 
+## Custom cursors
+
+The supplied source is retained in `assets/cursors/spritesheet.png`; `public/cursors/` contains seven transparent 24 x 24 crops, uniformly reduced directly from the registered 32-pixel artwork to 75% of its original displayed size, between the earlier 16- and 32-pixel sizes. Hotspots scale proportionally to whole pixels. `src/styles/canvas/cursors.css` defines their hotspots and native CSS fallbacks. Reuse `--canvas-cursor-default`, `--canvas-cursor-click`, `--canvas-cursor-scrollbar`, `--canvas-cursor-resize` and `--canvas-cursor-move` for matching UI; `cursor-controls.ts` keeps primary mouse holds stable until release/cancellation without taking over interaction behavior. Text editing, touch, Select and loading cursors remain native. Browser-native scrollbars may ignore custom cursor styling.
+
+Hover/held hand pairs share their scale, wrist baseline, cuff pixels and hotspot. Pressing bends the fingers without shifting the wrist; held hotspots retain the hover anchor rather than following the curled fingertip. Do not independently resize or reposition the shorter held artwork.
+
+The page head preloads both held PNGs so their downloads start before the first press. Controls are not blocked while images load; slow or failed delivery retains the native cursor fallback.
+
+Chromium-based browsers also reject a custom cursor whose full image would extend outside the visual viewport, despite its computed CSS value. Fine-pointer canvas scrollbars use a 24-pixel DPR-scaled cursor-safe inset matching the images, with chrome clearance measured from their actual tracks. Coarse-only and note-internal scrollbar layouts are unchanged. The outermost viewport edges still use the browser's fallback; no overlay or browser-boundary bypass is added.
+
 ## Reusable action buttons
 
 Use `src/components/CanvasActionButton.astro` for the approved action-button style rather than copying feature CSS. It imports `src/styles/canvas/action-button.css` automatically, defaults to `type="button"`, accepts native button attributes and layout classes, and supports slotted text/icons and `variant="primary"`. Invite footer actions, Boards Close and Zoom Reset share it; compact/coarse-pointer targets remain at least 44 x 44. Use `data-tooltip=""` for accessible-label fallback on Astro components, not a bare boolean marker.

@@ -8,7 +8,7 @@
 	letter-spacing: 0.015em;
 	color: #e6ebf7;
 	background: rgba(255, 255, 255, 0.03);
-	cursor: pointer;
+	cursor: var(--canvas-cursor-click, pointer);
 	transition:
 		background-color 140ms ease,
 		border-color 140ms ease,
@@ -16,6 +16,8 @@
 }
 
 .canvas-action-button[hidden] { display: none; }
+
+.canvas-action-button:disabled { cursor: var(--canvas-cursor-default, default); }
 
 .canvas-action-button:hover,
 .canvas-action-button:focus-visible {

@@ -49,12 +49,12 @@
 
 .organizer-header input:disabled {
 	opacity: 1;
-	cursor: move;
+	cursor: var(--canvas-cursor-move, move);
 	pointer-events: none;
 }
 
 .organizer-item.is-editing {
-	cursor: default;
+	cursor: var(--canvas-cursor-default, default);
 }
 
 .organizer-item.is-editing .organizer-header input {

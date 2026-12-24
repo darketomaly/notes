@@ -54,7 +54,7 @@
 	border-radius: 999px;
 	padding: 0;
 	background: transparent;
-	cursor: pointer;
+	cursor: var(--canvas-cursor-click, pointer);
 }
 
 .share-collaborators-avatar-trigger:focus-visible {
@@ -101,7 +101,7 @@
 	background: rgba(255, 255, 255, 0.04);
 	color: #f3f6ff;
 	font: inherit;
-	cursor: pointer;
+	cursor: var(--canvas-cursor-click, pointer);
 	transition:
 		border-color 140ms ease,
 		background-color 140ms ease,
@@ -140,7 +140,7 @@
 .share-invite-button:disabled,
 .board-picker-button:disabled {
 	opacity: 0.5;
-	cursor: default;
+	cursor: var(--canvas-cursor-default, default);
 }
 
 .share-invite-popover {
@@ -250,7 +250,7 @@
 	line-height: 1;
 	color: #e6ebf7;
 	background: rgba(255, 255, 255, 0.06);
-	cursor: pointer;
+	cursor: var(--canvas-cursor-click, pointer);
 	transition:
 		border-color 140ms ease,
 		background-color 140ms ease;
@@ -318,7 +318,7 @@
 	font: inherit;
 	font-size: 0.82rem;
 	text-align: left;
-	cursor: pointer;
+	cursor: var(--canvas-cursor-click, pointer);
 	transition: background-color 140ms ease;
 }
 

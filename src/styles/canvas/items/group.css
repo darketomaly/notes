@@ -86,12 +86,12 @@
 
 .group-item input:disabled {
 	opacity: 1;
-	cursor: move;
+	cursor: var(--canvas-cursor-move, move);
 	pointer-events: none;
 }
 
 .group-item.is-editing {
-	cursor: default;
+	cursor: var(--canvas-cursor-default, default);
 }
 
 .group-item.is-editing input {

@@ -41,12 +41,12 @@
 	background: #363636;
 	color: inherit;
 	font: inherit;
-	cursor: pointer;
+	cursor: var(--canvas-cursor-click, pointer);
 }
 
 .canvas-asset-upload button:disabled {
 	opacity: 0.5;
-	cursor: default;
+	cursor: var(--canvas-cursor-default, default);
 }
 
 .asset-read-feedback {

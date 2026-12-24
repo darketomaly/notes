@@ -62,14 +62,14 @@
 }
 
 .note-editor[contenteditable="false"] {
-	cursor: move;
+	cursor: var(--canvas-cursor-move, move);
 	pointer-events: auto;
 	user-select: none;
 	-webkit-user-select: none;
 }
 
 .note.is-editing {
-	cursor: default;
+	cursor: var(--canvas-cursor-default, default);
 }
 
 .note.is-editing .note-editor {

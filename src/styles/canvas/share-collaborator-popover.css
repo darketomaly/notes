@@ -111,7 +111,7 @@ span.share-collaborator-profile-avatar {
 	letter-spacing: 0.015em;
 	color: #ffd5db;
 	background: rgba(179, 71, 84, 0.2);
-	cursor: pointer;
+	cursor: var(--canvas-cursor-click, pointer);
 	transition:
 		background-color 140ms ease,
 		border-color 140ms ease,
@@ -128,6 +128,6 @@ span.share-collaborator-profile-avatar {
 
 .share-collaborator-remove-action:disabled {
 	opacity: 0.56;
-	cursor: default;
+	cursor: var(--canvas-cursor-default, default);
 	box-shadow: none;
 }

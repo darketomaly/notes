@@ -53,15 +53,15 @@
 	background: #232323;
 	color: #f3f6ff;
 	font: inherit;
-	cursor: pointer;
+	cursor: var(--canvas-cursor-click, pointer);
 }
-.canvas-action-toolbar button:disabled { opacity: 0.45; cursor: default; }
+.canvas-action-toolbar button:disabled { opacity: 0.45; cursor: var(--canvas-cursor-default, default); }
 .canvas-action-toolbar button:focus-visible, .share-roster-trigger:focus-visible, .share-roster-popover button:focus-visible {
 	outline: 2px solid #7ea6ff;
 	outline-offset: -2px;
 }
 .share-roster-trigger { display: none; }
-.share-collaborators-overflow { cursor: pointer; }
+.share-collaborators-overflow { cursor: var(--canvas-cursor-click, pointer); }
 .share-roster-popover {
 	position: absolute;
 	z-index: 22;

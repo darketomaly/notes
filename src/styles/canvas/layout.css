@@ -21,7 +21,7 @@
 
 .canvas.is-middle-panning,
 .canvas.is-middle-panning * {
-	cursor: grabbing !important;
+	cursor: var(--canvas-cursor-scrollbar-held, grabbing) !important;
 }
 
 .toolbar {
@@ -50,7 +50,7 @@
 	border-radius: 0.25rem;
 	background: transparent;
 	color: #e2e2e2;
-	cursor: pointer;
+	cursor: var(--canvas-cursor-click, pointer);
 	transition: color 140ms ease, background 140ms ease;
 }
 
@@ -89,7 +89,7 @@
 	font: inherit;
 	color: #e2e2e2;
 	background: transparent;
-	cursor: pointer;
+	cursor: var(--canvas-cursor-click, pointer);
 	text-decoration: none;
 	transition:
 		color 140ms ease,

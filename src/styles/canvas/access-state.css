@@ -49,7 +49,7 @@
 	font-size: 0.78rem;
 	font-weight: 600;
 	letter-spacing: 0.02em;
-	cursor: pointer;
+	cursor: var(--canvas-cursor-click, pointer);
 }
 
 .canvas-no-access-home-action[hidden] {

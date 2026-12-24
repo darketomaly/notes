@@ -75,7 +75,7 @@ export function defineCanvasTheme({ id, label, colors, cursors }: CanvasThemeDef
 
 export type CanvasTheme = ReturnType<typeof defineCanvasTheme>;
 
-const CURRENT_CURSORS = {
+const BLUE_CURSORS = {
 	size: 24,
 	normal: { image: "/cursors/normal.png", hotspot: [5, 2] },
 	click: { image: "/cursors/click.png", heldImage: "/cursors/click-held.png", hotspot: [8, 2] },
@@ -97,7 +97,7 @@ export const DEFAULT_CANVAS_THEME = defineCanvasTheme({
 		accessHoverBorder: "#5f79ad",
 		accessHoverBackground: "#263248",
 	},
-	cursors: CURRENT_CURSORS,
+	cursors: BLUE_CURSORS,
 });
 
 export const PINK_CANVAS_THEME = defineCanvasTheme({
@@ -113,7 +113,17 @@ export const PINK_CANVAS_THEME = defineCanvasTheme({
 		accessHoverBorder: "#a85c87",
 		accessHoverBackground: "#482638",
 	},
-	cursors: { ...CURRENT_CURSORS },
+	cursors: {
+		size: 24,
+		normal: { image: "/cursors/pink/normal.png", hotspot: [5, 2] },
+		click: { image: "/cursors/pink/click.png", heldImage: "/cursors/pink/click-held.png", hotspot: [9, 2] },
+		scrollbar: {
+			image: "/cursors/pink/scrollbar-hover.png",
+			heldImage: "/cursors/pink/scrollbar-held.png", hotspot: [12, 16],
+		},
+		resize: { image: "/cursors/pink/resize.png", hotspot: [12, 12] },
+		move: { image: "/cursors/pink/move.png", hotspot: [12, 12] },
+	},
 });
 
 export const CANVAS_THEMES: readonly CanvasTheme[] = [DEFAULT_CANVAS_THEME, PINK_CANVAS_THEME];

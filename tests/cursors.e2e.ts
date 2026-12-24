@@ -1,13 +1,14 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { mockBaselineEnvironment } from "./fixtures/baseline-environment";
+import { readCanvasCursorAssets } from "./fixtures/canvas-theme";
 import { createOwnDocument, HOST_ORIGIN, NOTES_ORIGIN, OWN_HOME_ID } from "./fixtures/notes-environment";
 import { contact, touchSession } from "./fixtures/touch-input";
 
 const CURSOR_IMAGE_SIZE = 24;
 const HAND_WRIST_TOP = 20;
 
-function cursor(name: string, fallback: string): RegExp {
-	return new RegExp(`/cursors/${name}\\.png.* ${fallback}$`);
+function cursor(name: string, fallback: string, theme = "blue"): RegExp {
+	return new RegExp(`/cursors/${theme === "pink" ? "pink/" : ""}${name}\\.png.* ${fallback}$`);
 }
 
 function cursorDocument(zoom = 1) {
@@ -46,7 +47,7 @@ async function pressAtCenter(page: Page, element: Locator) {
 	return point;
 }
 
-async function readHandCursor(element: Locator) {
+async function readHandCursor(element: Locator, wristTop = HAND_WRIST_TOP) {
 	return element.evaluate(async (trigger, wristTop) => {
 		const match = /url\(["']?([^"')]+)["']?\)\s+(\d+)\s+(\d+)/.exec(getComputedStyle(trigger).cursor);
 		if (!match) throw new Error("Missing native hand cursor URL/hotspot.");
@@ -66,7 +67,7 @@ async function readHandCursor(element: Locator) {
 			},
 			pose: Array.from(context.getImageData(0, 0, surface.width, wristTop).data),
 		};
-	}, HAND_WRIST_TOP);
+	}, wristTop);
 }
 
 test("transparent cursor assets, clickable holds and cancellation stay native and view-only", async ({ page, context }) => {
@@ -77,29 +78,7 @@ test("transparent cursor assets, clickable holds and cancellation stay native an
 	const zoom = page.locator("#zoom-indicator");
 	await expect(canvas).toHaveCSS("cursor", cursor("normal", "default"));
 
-	const assets = await canvas.evaluate(async element => {
-		const style = getComputedStyle(element);
-		return Promise.all(["default", "click", "click-held", "scrollbar", "scrollbar-held", "resize", "move"].map(async name => {
-			const value = style.getPropertyValue(`--canvas-cursor-${name}`);
-			const match = /url\(["']?([^"')]+)["']?\)\s+(\d+)\s+(\d+)/.exec(value);
-			if (!match) throw new Error(`Missing cursor URL/hotspot: ${name}.`);
-			const image = new Image();
-			image.src = match[1];
-			await image.decode();
-			const surface = document.createElement("canvas");
-			surface.width = image.naturalWidth;
-			surface.height = image.naturalHeight;
-			const context = surface.getContext("2d");
-			if (!context) throw new Error("Missing cursor image context.");
-			context.drawImage(image, 0, 0);
-			return {
-				name, hotspotX: Number(match[2]), hotspotY: Number(match[3]),
-				width: image.naturalWidth, height: image.naturalHeight,
-				cornerAlpha: context.getImageData(0, 0, 1, 1).data[3],
-				hotspotAlpha: context.getImageData(Number(match[2]), Number(match[3]), 1, 1).data[3],
-			};
-		}));
-	});
+	const assets = await readCanvasCursorAssets(canvas);
 	for (const asset of assets) {
 		expect(asset).toMatchObject({ width: CURSOR_IMAGE_SIZE, height: CURSOR_IMAGE_SIZE, cornerAlpha: 0 });
 		expect(asset.hotspotX).toBeGreaterThanOrEqual(0);
@@ -141,13 +120,15 @@ test("transparent cursor assets, clickable holds and cancellation stay native an
 	expect(environment.attempts).toHaveLength(0);
 });
 
-for (const { selector, held, asset } of [
-	{ selector: "#zoom-indicator", held: "click", asset: "click-held" },
-	{ selector: "#canvas-vertical-scrollbar-thumb", held: "scrollbar", asset: "scrollbar-held" },
+for (const { selector, held, asset, theme, wristTop } of [
+	{ selector: "#zoom-indicator", held: "click", asset: "click-held", theme: "blue", wristTop: HAND_WRIST_TOP },
+	{ selector: "#canvas-vertical-scrollbar-thumb", held: "scrollbar", asset: "scrollbar-held", theme: "blue", wristTop: HAND_WRIST_TOP },
+	{ selector: "#zoom-indicator", held: "click", asset: "click-held", theme: "pink", wristTop: 18 },
+	{ selector: "#canvas-vertical-scrollbar-thumb", held: "scrollbar", asset: "scrollbar-held", theme: "pink", wristTop: 18 },
 ]) {
-	test(`${held} hand image is loaded before the first primary press`, async ({ page, context }) => {
+	test(`${theme} ${held} hand image is loaded before the first primary press`, async ({ page, context }) => {
 		const environment = await mockBaselineEnvironment(context, cursorDocument());
-		const path = `/cursors/${asset}.png`;
+		const path = `/cursors/${theme === "pink" ? "pink/" : ""}${asset}.png`;
 		let requests = 0;
 		let releaseImage = () => {};
 		const imageGate = new Promise<void>(resolve => { releaseImage = resolve; });
@@ -159,6 +140,8 @@ for (const { selector, held, asset } of [
 		try {
 			await page.goto(NOTES_ORIGIN, { waitUntil: "domcontentloaded" });
 			await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
+			if (theme === "pink") await page.keyboard.press("Space");
+			await expect(page.locator("#canvas")).toHaveAttribute("data-canvas-theme", theme);
 			await expect.poll(() => requests).toBe(1);
 			const loaded = page.waitForResponse(response => new URL(response.url()).pathname === path);
 			releaseImage();
@@ -174,7 +157,7 @@ for (const { selector, held, asset } of [
 			await target.hover();
 			await page.mouse.down();
 			await expect(page.locator("#canvas")).toHaveAttribute("data-cursor-held", held);
-			await expect(target).toHaveCSS("cursor", cursor(asset, held === "click" ? "pointer" : "grabbing"));
+			await expect(target).toHaveCSS("cursor", cursor(asset, held === "click" ? "pointer" : "grabbing", theme));
 			expect(requests).toBe(1);
 			await page.mouse.up();
 			await expect(page.locator("#canvas")).not.toHaveAttribute("data-cursor-held", /./);
@@ -184,21 +167,23 @@ for (const { selector, held, asset } of [
 		}
 	});
 
-	test(`${held} hand holds retain pixel-identical wrists without moving the pointer`, async ({ page, context }) => {
+	test(`${theme} ${held} hand holds retain pixel-identical wrists without moving the pointer`, async ({ page, context }) => {
 		const environment = await mockBaselineEnvironment(context, cursorDocument());
 		await page.goto(NOTES_ORIGIN);
 		await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
+		if (theme === "pink") await page.keyboard.press("Space");
+		await expect(page.locator("#canvas")).toHaveAttribute("data-canvas-theme", theme);
 		const target = page.locator(selector);
 		await target.hover();
-		const hover = await readHandCursor(target);
+		const hover = await readHandCursor(target, wristTop);
 		await page.mouse.down();
 		await expect(page.locator("#canvas")).toHaveAttribute("data-cursor-held", held);
-		const pressed = await readHandCursor(target);
+		const pressed = await readHandCursor(target, wristTop);
 		expect(pressed.wrist).toEqual(hover.wrist);
 		expect(pressed.pose).not.toEqual(hover.pose);
 		await page.mouse.up();
 		await expect(page.locator("#canvas")).not.toHaveAttribute("data-cursor-held", /./);
-		expect(await readHandCursor(target)).toEqual(hover);
+		expect(await readHandCursor(target, wristTop)).toEqual(hover);
 		expect(environment.attempts).toHaveLength(0);
 	});
 }

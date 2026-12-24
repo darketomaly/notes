@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { createCanvasThemeControls } from "../src/scripts/canvas/theme-controls";
 import { DEFAULT_CANVAS_THEME, defineCanvasTheme } from "../src/scripts/canvas/themes";
 import { mockBaselineEnvironment } from "./fixtures/baseline-environment";
-import { createTestCanvasTheme } from "./fixtures/canvas-theme";
+import { createTestCanvasTheme, readCanvasCursorAssets } from "./fixtures/canvas-theme";
 import { installBaselineProbe } from "./fixtures/baseline-probe";
 import {
 	createOwnDocument, mockNotesEnvironment, NOTES_ORIGIN, OWN_HOME_ID, SHARED_BOARD_ID, SHARED_QUERY,
@@ -56,7 +56,7 @@ async function createCursorPng(page: Page, size: number) {
 	return Buffer.from(png, "base64");
 }
 
-test("Space cycles production Blue and Pink without changing cursors, neutral surfaces or content", async ({ page, context }) => {
+test("Space switches production cursor artwork with Blue and Pink without changing neutral surfaces or content", async ({ page, context }) => {
 	const environment = await mockBaselineEnvironment(context, themeDocument());
 	await installBaselineProbe(context);
 	await page.goto(NOTES_ORIGIN);
@@ -65,11 +65,7 @@ test("Space cycles production Blue and Pink without changing cursors, neutral su
 	const note = page.locator('[data-item-id="theme-note"]');
 	const original = await note.evaluateHandle(element => element);
 	const before = await neutralPresentation(canvas);
-	const cursors = await canvas.evaluate(element => {
-		const style = getComputedStyle(element);
-		return ["default", "click", "click-held", "scrollbar", "scrollbar-held", "resize", "move"]
-			.map(role => style.getPropertyValue(`--canvas-cursor-${role}`));
-	});
+	const cursors = await readCanvasCursorAssets(canvas);
 	const preloads = await page.locator("link[data-canvas-cursor-preload]").evaluateAll(links =>
 		links.map(link => link.getAttribute("href")));
 	await page.keyboard.press("Space");
@@ -79,15 +75,28 @@ test("Space cycles production Blue and Pink without changing cursors, neutral su
 	await expect(note.locator(".note-checklist-checkbox")).toHaveCSS("background-color", "rgb(161, 59, 117)");
 	expect(await neutralPresentation(canvas)).toEqual(before);
 	expect(await note.evaluate((element, previous) => element === previous, original)).toBe(true);
-	expect(await canvas.evaluate(element => {
-		const style = getComputedStyle(element);
-		return ["default", "click", "click-held", "scrollbar", "scrollbar-held", "resize", "move"]
-			.map(role => style.getPropertyValue(`--canvas-cursor-${role}`));
-	})).toEqual(cursors);
+	for (const asset of await readCanvasCursorAssets(canvas)) {
+		const filename = asset.name === "default" ? "normal" : asset.name === "scrollbar" ? "scrollbar-hover" : asset.name;
+		expect(asset.path).toBe(`/cursors/pink/${filename}.png`);
+		expect(asset).toMatchObject({ width: 24, height: 24, borderAlpha: 0 });
+		expect(asset.opaquePixels).toBeGreaterThan(50);
+		expect(asset.pinkPixels).toBeGreaterThan(0);
+		expect(asset.hotspotX).toBeGreaterThanOrEqual(0);
+		expect(asset.hotspotX).toBeLessThan(24);
+		expect(asset.hotspotY).toBeGreaterThanOrEqual(0);
+		expect(asset.hotspotY).toBeLessThan(24);
+		if (!asset.name.endsWith("-held")) expect(asset.hotspotAlpha).toBeGreaterThan(0);
+	}
+	await expect(canvas).toHaveCSS("cursor", /\/cursors\/pink\/normal\.png.* 5 2, default$/);
 	expect(await page.locator("link[data-canvas-cursor-preload]").evaluateAll(links =>
-		links.map(link => link.getAttribute("href")))).toEqual(preloads);
+		links.map(link => link.getAttribute("href")))).toEqual([
+		"/cursors/pink/click-held.png", "/cursors/pink/scrollbar-held.png",
+	]);
 	await page.keyboard.down("Space");
 	await expect(canvas).toHaveAttribute("data-canvas-theme", "blue");
+	expect(await readCanvasCursorAssets(canvas)).toEqual(cursors);
+	expect(await page.locator("link[data-canvas-cursor-preload]").evaluateAll(links =>
+		links.map(link => link.getAttribute("href")))).toEqual(preloads);
 	await page.keyboard.down("Space");
 	await expect(canvas).toHaveAttribute("data-canvas-theme", "blue");
 	await page.keyboard.up("Space");

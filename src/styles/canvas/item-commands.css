@@ -32,7 +32,7 @@
 .canvas-mode-status span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .canvas-feedback-stack:has(.canvas-mode-status:not([hidden])) { display: flex; flex-direction: column; gap: 4px; }
 .canvas-feedback-stack:has(.canvas-mode-status:not([hidden])) .canvas-save-status { margin-left: 0; }
-.canvas-action-toolbar button[aria-pressed="true"] { border-color: #8eb3ff; background: #344667; }
+.canvas-action-toolbar button[aria-pressed="true"] { border-color: var(--canvas-active-border); background: var(--canvas-active-background); }
 .canvas.is-selecting .item:not(.is-editing), .canvas.is-selecting .note-editor:not([contenteditable="true"]) { cursor: crosshair; }
 @media (any-pointer: coarse), (max-width: 760px), (max-height: 500px) {
 	.canvas-action-toolbar { flex-wrap: wrap; }

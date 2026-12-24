@@ -10,7 +10,6 @@
 }
 
 .note-checklist-checkbox {
-	--checklist-checked-rgb: 53, 103, 158;
 	--checklist-feedback-duration: 160ms;
 	--checklist-feedback-easing: cubic-bezier(0.2, 0.8, 0.2, 1.3);
 	--checklist-punch-duration: 320ms;

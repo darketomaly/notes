@@ -52,6 +52,59 @@ function sharedEnvelope(role: "viewer" | "editor", document = projection()) {
 	};
 }
 
+for (const theme of ["blue", "pink"]) {
+	for (const width of [1280, 320]) {
+		test(`Boards rows match collaboration menu surfaces in ${theme} at ${width}px`, async ({ context, page }) => {
+			await page.setViewportSize({ width, height: 720 });
+			const environment = await mockNotesEnvironment(context, { ownDocument: homeDocument() });
+			const requests = await directory(context);
+			await page.goto(NOTES_ORIGIN);
+			await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
+			if (theme === "pink") await page.keyboard.press("Space");
+			await expect(page.locator("#canvas")).toHaveAttribute("data-canvas-theme", theme);
+			const appearance = (selector: string) => page.locator(selector).evaluate(async element => {
+				await Promise.all(element.getAnimations().map(animation => animation.finished));
+				const style = getComputedStyle(element);
+				return {
+					background: style.backgroundColor, border: style.borderColor,
+					radius: style.borderRadius, shadow: style.boxShadow, color: style.color,
+				};
+			});
+			await page.locator("#board-picker-button").click();
+			await expect(row(page, 42, SHARED_BOARD_ID)).toBeVisible();
+			const selector = `#share-board-picker button[data-board-id="${OWN_HOME_ID}"]`;
+			const normal = await appearance(selector);
+			expect(normal.background).toBe("rgba(255, 255, 255, 0.03)");
+			const panel = await appearance("#share-board-picker");
+			const target = row(page, 7, OWN_HOME_ID);
+			expect(await target.evaluate(element => getComputedStyle(element).fontSize)).toBe("16px");
+			if (width === 320) expect((await target.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+			await target.hover();
+			const hover = await appearance(selector);
+			expect(hover.background).toBe("rgba(255, 255, 255, 0.08)");
+			await page.mouse.move(0, 0);
+			await page.getByLabel("Search board titles").focus();
+			await page.keyboard.press("Tab");
+			await expect(target).toBeFocused();
+			const focus = await appearance(selector);
+			await page.locator("[data-board-picker-close]").click();
+			await page.locator("#share-invite-button").click();
+			await expect(page.locator("#share-invite-popover")).toBeVisible();
+			expect(await appearance("#share-invite-popover")).toEqual(panel);
+			expect(await appearance("#share-invite-cancel-action")).toEqual(normal);
+			await page.locator("#share-invite-cancel-action").hover();
+			expect(await appearance("#share-invite-cancel-action")).toEqual(hover);
+			await page.mouse.move(0, 0);
+			await page.locator("#share-link-button").focus();
+			await page.keyboard.press("Tab");
+			await expect(page.locator("#share-invite-cancel-action")).toBeFocused();
+			expect(await appearance("#share-invite-cancel-action")).toEqual(focus);
+			expect(requests).toHaveLength(1);
+			expect(environment.getCloudWrites()).toHaveLength(0);
+		});
+	}
+}
+
 for (const viewport of [{ width: 1280, height: 720 }, { width: 320, height: 480 }]) {
 	test(`shared action buttons match across Boards, Invite and Zoom at ${viewport.width}px`, async ({ context, page }) => {
 		await page.setViewportSize(viewport);
@@ -106,7 +159,7 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 320, height: 480 
 		expect((await appearance("#share-invite-cancel-action")).styles).toEqual(focused.styles);
 		await cancel.press("Enter");
 		await expect(page.locator("#share-invite-popover")).toBeHidden();
-		await page.locator("#canvas").hover({ position: { x: 80, y: 360 } });
+		await page.locator("#canvas").hover({ position: { x: 80, y: viewport.height / 2 } });
 		await page.keyboard.down("Control");
 		try {
 			await page.mouse.wheel(0, -120);

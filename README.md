@@ -14,9 +14,19 @@ Visual note-making canvas app for `notes.darketomaly.com`, with authenticated cl
   - optimistic-concurrency conflict envelopes (`error: "version_conflict"`).
 - Scoped access payloads drive internal client-side mutation guards (read-only viewers cannot mutate canvas state).
 
+## Highlight and cursor themes
+
+`src/scripts/canvas/themes.ts` is the single typed theme registry. Each `defineCanvasTheme(...)` entry supplies its label, highlight colors and cursor images/size/hotspots; add a future theme there and place its PNGs in `public\cursors\`, without changing feature styles or preload markup. All seven images share the declared square size; hover/held hand pairs share their hotspot and should retain registered wrists.
+
+**Blue** and **Pink** are registered. Press **Space** on the canvas to cycle between them; held-key repeats and modified Space presses do not cycle, and editors, checkboxes, buttons, links, search and other chrome keep their native Space behavior. Blue remains the startup default; the choice lasts only in the open page. Both themes currently use the same 24-pixel cursors, with separate theme configuration slots ready for different artwork.
+
+Glow, selected/hovered borders, connection lines, scrollbar gradients, focus rings, active-mode accents, progress and darker checklist completion follow the theme. Backgrounds and gray surfaces, native text-color choices/saved text, and success/error/warning colors remain fixed.
+
+`Canvas.astro` and the page head use the same default definition for initial styles and held-image preloads. `theme-controls.ts` provides `setTheme(theme)` for a future runtime picker and `cycleTheme(themes)` for the temporary Space shortcut, updating only scoped CSS properties, preload URLs and DPR-safe scrollbar spacing while requesting existing chrome reflow. No dropdown or stored preference is introduced. Derived tokens live in `src/styles/canvas/themes.css`; interaction cursor rules remain in `cursors.css`.
+
 ## Custom cursors
 
-The supplied source is retained in `assets/cursors/spritesheet.png`; `public/cursors/` contains seven transparent 24 x 24 crops, uniformly reduced directly from the registered 32-pixel artwork to 75% of its original displayed size, between the earlier 16- and 32-pixel sizes. Hotspots scale proportionally to whole pixels. `src/styles/canvas/cursors.css` defines their hotspots and native CSS fallbacks. Reuse `--canvas-cursor-default`, `--canvas-cursor-click`, `--canvas-cursor-scrollbar`, `--canvas-cursor-resize` and `--canvas-cursor-move` for matching UI; `cursor-controls.ts` keeps primary mouse holds stable until release/cancellation without taking over interaction behavior. Text editing, touch, Select and loading cursors remain native. Browser-native scrollbars may ignore custom cursor styling.
+The supplied source is retained in `assets/cursors/spritesheet.png`; `public/cursors/` contains seven transparent 24 x 24 crops, uniformly reduced directly from the registered 32-pixel artwork to 75% of its original displayed size, between the earlier 16- and 32-pixel sizes. Hotspots scale proportionally to whole pixels. The theme registry defines their hotspots and native CSS fallbacks. Reuse `--canvas-cursor-default`, `--canvas-cursor-click`, `--canvas-cursor-scrollbar`, `--canvas-cursor-resize` and `--canvas-cursor-move` for matching UI; `cursor-controls.ts` keeps primary mouse holds stable until release/cancellation without taking over interaction behavior. Text editing, touch, Select and loading cursors remain native. Browser-native scrollbars may ignore custom cursor styling.
 
 Hover/held hand pairs share their scale, wrist baseline, cuff pixels and hotspot. Pressing bends the fingers without shifting the wrist; held hotspots retain the hover anchor rather than following the curled fingertip. Do not independently resize or reposition the shorter held artwork.
 
@@ -26,7 +36,7 @@ Chromium-based browsers also reject a custom cursor whose full image would exten
 
 ## Reusable action buttons
 
-Use `src/components/CanvasActionButton.astro` for the approved action-button style rather than copying feature CSS. It imports `src/styles/canvas/action-button.css` automatically, defaults to `type="button"`, accepts native button attributes and layout classes, and supports slotted text/icons and `variant="primary"`. Invite footer actions, Boards Close and Zoom Reset share it; compact/coarse-pointer targets remain at least 44 x 44. Use `data-tooltip=""` for accessible-label fallback on Astro components, not a bare boolean marker.
+Use `src/components/CanvasActionButton.astro` for the approved action-button style rather than copying feature CSS. It imports `src/styles/canvas/action-button.css` automatically, defaults to `type="button"`, accepts native button attributes and layout classes, and supports slotted text/icons and `variant="primary"`. Invite footer actions, Boards Close/Retry/Load more and Zoom Reset share it; compact/coarse-pointer targets remain at least 44 x 44. Imperative Boards rows reuse its generated class/styles, with directory typography/layout kept in `board-picker.css`. Use `data-tooltip=""` for accessible-label fallback on Astro components, not a bare boolean marker.
 
 ```astro
 ---
@@ -42,7 +52,7 @@ Zoom Reset shows only the shared button, without an enclosing background, border
 
 - Added a top-right share header with a circular **+** invite button and invited-collaborator avatar cluster.
 - Added an invite popover with GitHub-username invite input plus **Invite**/**Cancel** actions.
-- The Boards popover's **Close** button uses the same reusable component as the Invite footer and Zoom Reset, including compact 44-pixel touch targets; directory rows and pagination retain their separate styling.
+- The Boards popover matches the collaboration menu's gray panel and shared button appearance, with neutral row backgrounds and theme-aware hover/focus glow instead of fixed blue-gray tints. Close/Retry/Load more use the reusable action component; directory rows retain their existing text size, indentation and compact 44-pixel targets.
 - Boards lists show only titles, with no result count or row subtitles. **Your boards** appears first, followed by one **&lt;username&gt;'s boards** section per owner. The existing directory response supplies nullable `ownerLogin`; unavailable/legacy names use **GitHub user &lt;id&gt;'s boards**, never an invented username. Names wrap within compact bounds, while roles, workspaces, hierarchy levels and full owner/workspace/board navigation identities remain intact. Desktop rows are shorter; compact targets remain 44 pixels, and loading/error/empty feedback and pagination are unchanged.
 - **Copy board link** sits on the left of the popover's bottom row, with **Cancel**/**Invite** grouped on the right, using the same button style, not a separate top-right toolbar button. Owners retain the invite form; readable shared viewers/editors open the same menu as **Share board** with Copy on the left and Close on the right, without invitation permissions. Copy retains the shared modern tooltip, trusted clipboard activation and current-board success/error feedback. Feedback paints above open popovers without intercepting clicks and stays hidden on loading/login/no-access screens.
 - Clicking an autocomplete suggestion inserts a removable username chip inside the input field.

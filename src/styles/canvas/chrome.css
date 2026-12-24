@@ -57,7 +57,7 @@
 }
 .canvas-action-toolbar button:disabled { opacity: 0.45; cursor: var(--canvas-cursor-default, default); }
 .canvas-action-toolbar button:focus-visible, .share-roster-trigger:focus-visible, .share-roster-popover button:focus-visible {
-	outline: 2px solid #7ea6ff;
+	outline: 2px solid rgb(var(--canvas-focus-ring-rgb));
 	outline-offset: -2px;
 }
 .share-roster-trigger { display: none; }

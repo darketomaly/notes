@@ -71,6 +71,8 @@ import { updateCanvasItemPresentation } from "./canvas/items/presentation";
 import { syncNoteChecklistAccess } from "./canvas/items/note-checklists";
 import { createCameraControls } from "./canvas/interactions/camera-controls";
 import { createCanvasCursorControls } from "./canvas/interactions/cursor-controls";
+import { CANVAS_THEMES, DEFAULT_CANVAS_THEME } from "./canvas/themes";
+import { createCanvasThemeControls } from "./canvas/theme-controls";
 import {
 	createCanvasScrollbarsControls,
 	type CanvasScrollbarsControls,
@@ -2116,6 +2118,9 @@ export function initCanvas(): void {
 		editingControls?.observeViewportSize(size);
 		textToolbarController.repositionActive();
 		editingControls?.refreshViewport();
+	});
+	const themeControls = createCanvasThemeControls({
+		canvas: dom.canvas, theme: DEFAULT_CANVAS_THEME, onDidChange: () => chromeLayout.refresh(),
 	});
 	noteEditHistory = createNoteEditHistoryController({
 		state: canvasState, getScope: () => canEditCurrentBoard() ? getTabSyncScopeKey() : null,
@@ -4750,6 +4755,8 @@ export function initCanvas(): void {
 		hasActiveEditor: () => textToolbarController.hasActiveEditor(),
 		blurActiveEditor: () => textToolbarController.blurActiveEditor(),
 		isActiveEditableTarget,
+		isCanvasChromeTarget,
+		cycleTheme: () => themeControls.cycleTheme(CANVAS_THEMES),
 		clearTransientUI: () => {
 			selectionMode?.exit();
 			itemCommandControls?.close();
@@ -4827,6 +4834,7 @@ export function initCanvas(): void {
 		cameraSession.flush();
 		if (event.persisted) return;
 		cursorControls.dispose();
+		themeControls.dispose();
 		touchControls?.dispose();
 		if (authStateRefreshIntervalHandle !== null) {
 			clearInterval(authStateRefreshIntervalHandle);

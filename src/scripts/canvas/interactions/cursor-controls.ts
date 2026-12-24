@@ -1,5 +1,3 @@
-const CURSOR_IMAGE_SIZE = 24;
-
 const HELD_CURSORS = new Map([
 	["pointer", "click"],
 	["grab", "scrollbar"],
@@ -12,15 +10,6 @@ export function createCanvasCursorControls(canvas: HTMLElement) {
 	const capture = { capture: true, signal: events.signal };
 	let pointerId: number | null = null;
 	let pressedTarget: Element | null = null;
-
-	const syncEdgeInset = (): void => {
-		const inset = `${Math.ceil(CURSOR_IMAGE_SIZE * Math.max(1, window.devicePixelRatio))}px`;
-		if (canvas.style.getPropertyValue("--canvas-cursor-edge-inset") !== inset) {
-			canvas.style.setProperty("--canvas-cursor-edge-inset", inset);
-		}
-	};
-	syncEdgeInset();
-	window.addEventListener("resize", syncEdgeInset, { signal: events.signal });
 
 	const reset = (): void => {
 		pointerId = null;

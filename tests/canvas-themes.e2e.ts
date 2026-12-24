@@ -1,0 +1,298 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { createCanvasThemeControls } from "../src/scripts/canvas/theme-controls";
+import { DEFAULT_CANVAS_THEME, defineCanvasTheme } from "../src/scripts/canvas/themes";
+import { mockBaselineEnvironment } from "./fixtures/baseline-environment";
+import { createTestCanvasTheme } from "./fixtures/canvas-theme";
+import { installBaselineProbe } from "./fixtures/baseline-probe";
+import {
+	createOwnDocument, mockNotesEnvironment, NOTES_ORIGIN, OWN_HOME_ID, SHARED_BOARD_ID, SHARED_QUERY,
+} from "./fixtures/notes-environment";
+
+function themeDocument() {
+	const document = createOwnDocument();
+	document.boardPathIds = [OWN_HOME_ID];
+	document.selectedItemIds = ["theme-note"];
+	document.rootBoard.items = [
+		{
+			id: "theme-note", type: "note", x: 100, y: 150, width: 280,
+			htmlContent: '<ul><li data-note-list-style="checklist" data-note-checked="true"><font color="#60a5fa">Blue text</font></li></ul>',
+			typingBold: false,
+		},
+		{ id: "theme-target", type: "note", x: 520, y: 150, htmlContent: "Target", typingBold: false },
+		{ id: "offscreen", type: "note", x: 1700, y: 1600, htmlContent: "Offscreen", typingBold: false },
+	];
+	document.rootBoard.connections = [{ id: "theme-edge", fromItemId: "theme-note", toItemId: "theme-target" }];
+	return document;
+}
+
+async function neutralPresentation(canvas: Locator) {
+	return canvas.evaluate(element => {
+		const read = (selector: string) => {
+			const target = document.querySelector(selector);
+			if (!target) throw new Error(`Missing theme fixture ${selector}.`);
+			const style = getComputedStyle(target);
+			return { background: style.background, color: style.color };
+		};
+		return {
+			body: read("body"), canvas: read("#canvas"), note: read('[data-item-id="theme-note"]'),
+			toolbar: read(".toolbar"), popover: read("#share-invite-popover"), tooltip: read("#canvas-tooltip"),
+			palette: read('[data-text-color="#60a5fa"] > span'),
+			text: read('[data-item-id="theme-note"] font'),
+			transform: element.querySelector("#canvas-items-layer")?.getAttribute("style"),
+		};
+	});
+}
+
+async function createCursorPng(page: Page, size: number) {
+	const png = await page.evaluate(size => {
+		const image = document.createElement("canvas");
+		image.width = image.height = size;
+		const context = image.getContext("2d");
+		if (!context) throw new Error("Missing test cursor image context.");
+		context.fillStyle = "#a83671";
+		context.fillRect(2, 2, size - 4, size - 4);
+		return image.toDataURL("image/png").split(",")[1];
+	}, size);
+	return Buffer.from(png, "base64");
+}
+
+test("Space cycles production Blue and Pink without changing cursors, neutral surfaces or content", async ({ page, context }) => {
+	const environment = await mockBaselineEnvironment(context, themeDocument());
+	await installBaselineProbe(context);
+	await page.goto(NOTES_ORIGIN);
+	await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
+	const canvas = page.locator("#canvas");
+	const note = page.locator('[data-item-id="theme-note"]');
+	const original = await note.evaluateHandle(element => element);
+	const before = await neutralPresentation(canvas);
+	const cursors = await canvas.evaluate(element => {
+		const style = getComputedStyle(element);
+		return ["default", "click", "click-held", "scrollbar", "scrollbar-held", "resize", "move"]
+			.map(role => style.getPropertyValue(`--canvas-cursor-${role}`));
+	});
+	const preloads = await page.locator("link[data-canvas-cursor-preload]").evaluateAll(links =>
+		links.map(link => link.getAttribute("href")));
+	await page.keyboard.press("Space");
+	await expect(canvas).toHaveAttribute("data-canvas-theme", "pink");
+	await expect(note).toHaveCSS("border-color", "rgba(168, 54, 113, 0.78)");
+	await expect(page.locator(".connection-line")).toHaveCSS("stroke", "rgba(168, 54, 113, 0.72)");
+	await expect(note.locator(".note-checklist-checkbox")).toHaveCSS("background-color", "rgb(161, 59, 117)");
+	expect(await neutralPresentation(canvas)).toEqual(before);
+	expect(await note.evaluate((element, previous) => element === previous, original)).toBe(true);
+	expect(await canvas.evaluate(element => {
+		const style = getComputedStyle(element);
+		return ["default", "click", "click-held", "scrollbar", "scrollbar-held", "resize", "move"]
+			.map(role => style.getPropertyValue(`--canvas-cursor-${role}`));
+	})).toEqual(cursors);
+	expect(await page.locator("link[data-canvas-cursor-preload]").evaluateAll(links =>
+		links.map(link => link.getAttribute("href")))).toEqual(preloads);
+	await page.keyboard.down("Space");
+	await expect(canvas).toHaveAttribute("data-canvas-theme", "blue");
+	await page.keyboard.down("Space");
+	await expect(canvas).toHaveAttribute("data-canvas-theme", "blue");
+	await page.keyboard.up("Space");
+	for (const modifier of ["Control", "Meta", "Alt", "Shift"]) {
+		await page.keyboard.press(`${modifier}+Space`);
+		await expect(canvas).toHaveAttribute("data-canvas-theme", "blue");
+	}
+	await page.keyboard.press("Space");
+	await expect(canvas).toHaveAttribute("data-canvas-theme", "pink");
+	await page.keyboard.press("Space");
+	await expect(canvas).toHaveAttribute("data-canvas-theme", "blue");
+	await expect(note).toHaveCSS("border-color", "rgba(36, 74, 114, 0.78)");
+	expect(environment.attempts).toHaveLength(0);
+	expect(await page.evaluate(() => [window.notesBaseline.broadcasts, window.notesBaseline.storage.length])).toEqual([0, 0]);
+});
+
+test("Space remains native in note/title editing, composition, checkboxes, buttons and search", async ({ page, context }) => {
+	const document = themeDocument();
+	document.rootBoard.items.push({
+		id: "theme-group", type: "group", x: 520, y: 320, title: "Group",
+		board: { id: "theme-child", title: "Group", items: [], connections: [] },
+	});
+	await mockBaselineEnvironment(context, document);
+	await context.route("**/v1/notes/boards**", route => route.fulfill({
+		json: { contractVersion: "notes-accessible-boards.v1", boards: [], nextCursor: null },
+	}));
+	await page.goto(NOTES_ORIGIN);
+	await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
+	const canvas = page.locator("#canvas");
+	await page.keyboard.press("Space");
+	await expect(canvas).toHaveAttribute("data-canvas-theme", "pink");
+	const editor = page.locator('[data-item-id="theme-note"] .note-editor');
+	await editor.dblclick();
+	await expect(editor).toBeFocused();
+	await editor.press("End");
+	await editor.press("Space");
+	expect(await editor.textContent()).toMatch(/\s$/);
+	await expect(canvas).toHaveAttribute("data-canvas-theme", "pink");
+	await editor.dispatchEvent("compositionstart");
+	await editor.press("Space");
+	await expect(canvas).toHaveAttribute("data-canvas-theme", "pink");
+	await editor.dispatchEvent("compositionend");
+	await editor.evaluate(element => element.blur());
+	const checkbox = page.locator('[data-item-id="theme-note"] .note-checklist-checkbox');
+	await checkbox.focus();
+	await checkbox.press("Space");
+	await expect(checkbox).not.toBeChecked();
+	await expect(canvas).toHaveAttribute("data-canvas-theme", "pink");
+	await page.locator("#zoom-indicator").press("Space");
+	await expect(page.locator("#zoom-menu")).toBeVisible();
+	await expect(canvas).toHaveAttribute("data-canvas-theme", "pink");
+	await page.locator("#zoom-reset-action").press("Space");
+	await page.locator("#board-picker-button").click();
+	const search = page.locator("#board-picker-search");
+	await search.fill("Blue");
+	await search.press("Space");
+	await expect(search).toHaveValue("Blue ");
+	await expect(canvas).toHaveAttribute("data-canvas-theme", "pink");
+	await search.press("Escape");
+	await page.locator('[data-item-id="theme-group"]').click();
+	await page.keyboard.press("F2");
+	const title = page.locator('[data-item-id="theme-group"] input');
+	await expect(title).toBeFocused();
+	await title.press("End");
+	await title.press("Space");
+	await expect(title).toHaveValue("Group ");
+	await expect(canvas).toHaveAttribute("data-canvas-theme", "pink");
+});
+
+test("shared viewers can cycle themes without gaining edit access or writing content", async ({ page, context }) => {
+	const document = themeDocument();
+	document.rootBoard.id = SHARED_BOARD_ID;
+	document.rootBoard.title = "Company";
+	document.boardPathIds = [SHARED_BOARD_ID];
+	const environment = await mockNotesEnvironment(context, { sharedRole: "viewer", sharedDocument: document });
+	await installBaselineProbe(context);
+	await page.goto(`${NOTES_ORIGIN}?${SHARED_QUERY}`);
+	await expect(page.locator("#board-breadcrumbs")).toHaveText("Company");
+	await expect(page.locator('[data-item-id="theme-note"] .note-checklist-checkbox')).toBeDisabled();
+	await page.keyboard.press("Space");
+	await expect(page.locator("#canvas")).toHaveAttribute("data-canvas-theme", "pink");
+	await expect(page.locator(".connection-line")).toHaveCSS("stroke", "rgba(168, 54, 113, 0.72)");
+	await expect(page.locator('[data-item-id="theme-note"] .note-checklist-checkbox')).toBeDisabled();
+	await expect(page.locator('[data-item-id="theme-note"] .note-editor')).toHaveAttribute("contenteditable", "false");
+	expect(environment.getCloudWrites()).toHaveLength(0);
+	expect(await page.evaluate(() => [window.notesBaseline.broadcasts, window.notesBaseline.storage.length])).toEqual([0, 0]);
+});
+
+test("runtime themes change highlights and cursors without replacing content or gray surfaces", async ({ page, context }) => {
+	await page.setViewportSize({ width: 760, height: 720 });
+	const environment = await mockBaselineEnvironment(context, themeDocument());
+	await installBaselineProbe(context);
+	await page.goto(NOTES_ORIGIN);
+	await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
+	const canvas = page.locator("#canvas");
+	const note = page.locator('[data-item-id="theme-note"]');
+	const editor = note.locator(".note-editor");
+	const checkbox = note.locator(".note-checklist-checkbox");
+	const connection = page.locator(".connection-line");
+	const thumb = page.locator("#canvas-vertical-scrollbar-thumb");
+	await expect(canvas).toHaveAttribute("data-canvas-theme", "blue");
+	await expect(note).toHaveCSS("border-color", "rgba(36, 74, 114, 0.78)");
+	await expect(connection).toHaveCSS("stroke", "rgba(36, 74, 114, 0.72)");
+	await expect(checkbox).toHaveCSS("background-color", "rgb(53, 103, 158)");
+	const defaultThumb = await thumb.evaluate(element => getComputedStyle(element).backgroundImage);
+	expect(defaultThumb).toContain("36, 74, 114");
+
+	await editor.dblclick();
+	await expect(editor).toBeFocused();
+	const retained = await editor.evaluateHandle(element => element);
+	const html = await editor.innerHTML();
+	await editor.evaluate(element => {
+		const text = element.querySelector("font")?.firstChild;
+		if (!text) throw new Error("Missing native colored text.");
+		const selection = window.getSelection();
+		if (!selection) throw new Error("Missing native selection.");
+		selection.setBaseAndExtent(text, 7, text, 2);
+	});
+	const before = await neutralPresentation(canvas);
+	const definition = createTestCanvasTheme();
+	const pink = defineCanvasTheme(definition);
+	const png = await createCursorPng(page, pink.cursorSize);
+	const preloadRequests: string[] = [];
+	await context.route("**/cursors/theme-fixture/*.png", async route => {
+		preloadRequests.push(new URL(route.request().url()).pathname);
+		await route.fulfill({ contentType: "image/png", body: png });
+	});
+	const options = await canvas.evaluateHandle((canvas, theme) => {
+		if (!(canvas instanceof HTMLElement)) throw new Error("Missing canvas theme target.");
+		return { canvas, theme };
+	}, DEFAULT_CANVAS_THEME);
+	const controls = await page.evaluateHandle(createCanvasThemeControls, options);
+	await controls.evaluate((controller, theme) => controller.setTheme(theme), pink);
+	await expect(canvas).toHaveAttribute("data-canvas-theme", pink.id);
+	await expect(note).toHaveCSS("border-color", "rgba(168, 54, 113, 0.78)");
+	await expect(connection).toHaveCSS("stroke", "rgba(168, 54, 113, 0.72)");
+	await expect(page.locator(".connection-arrowhead")).toHaveCSS("fill", "rgba(168, 54, 113, 0.72)");
+	await expect(checkbox).toHaveCSS("background-color", "rgb(161, 59, 117)");
+	expect(await thumb.evaluate(element => getComputedStyle(element).backgroundImage)).toContain("168, 54, 113");
+	expect(await thumb.evaluate(element => getComputedStyle(element).boxShadow)).toContain("168, 54, 113");
+	expect(await neutralPresentation(canvas)).toEqual(before);
+	expect(await editor.evaluate((element, original) => element === original, retained)).toBe(true);
+	await expect(editor).toBeFocused();
+	expect(await editor.innerHTML()).toBe(html);
+	expect(await page.evaluate(() => {
+		const selection = window.getSelection();
+		return selection ? [selection.anchorOffset, selection.focusOffset] : null;
+	})).toEqual([7, 2]);
+	await expect.poll(() => pink.cursorPreloads.every(image => preloadRequests.includes(image))).toBe(true);
+	await editor.evaluate(element => element.blur());
+
+	const zoom = page.locator("#zoom-indicator");
+	await zoom.hover();
+	await expect(zoom).toHaveCSS("cursor", /theme-fixture\/click\.png.* 6 2, pointer$/);
+	await page.mouse.down();
+	await expect(zoom).toHaveCSS("cursor", /theme-fixture\/click-held\.png.* 6 2, pointer$/);
+	await page.mouse.move(20, 100);
+	await page.mouse.up();
+	await expect(canvas).toHaveCSS("cursor", /theme-fixture\/normal\.png.* 3 2, default$/);
+	await page.locator('[data-canvas-action="select"]').click();
+	await expect(page.locator('[data-canvas-action="select"]')).toHaveCSS("border-color", "rgb(255, 142, 210)");
+	await expect(page.locator('[data-canvas-action="select"]')).toHaveCSS("background-color", "rgb(101, 51, 79)");
+	await page.keyboard.press("Tab");
+	await page.locator("#canvas-home-action").focus();
+	await expect(page.locator("#canvas-home-action")).toHaveCSS("outline-color", "rgb(255, 142, 210)");
+	await controls.evaluate((controller, theme) => controller.setTheme(theme), DEFAULT_CANVAS_THEME);
+	await expect(canvas).toHaveAttribute("data-canvas-theme", "blue");
+	await expect(connection).toHaveCSS("stroke", "rgba(36, 74, 114, 0.72)");
+	await expect(checkbox).toHaveCSS("background-color", "rgb(53, 103, 158)");
+	expect(await thumb.evaluate(element => getComputedStyle(element).backgroundImage)).toBe(defaultThumb);
+	await controls.evaluate(controller => controller.dispose());
+	expect(environment.attempts).toHaveLength(0);
+	expect(await page.evaluate(() => [window.notesBaseline.broadcasts, window.notesBaseline.storage.length])).toEqual([0, 0]);
+});
+
+test.describe("theme cursor dimensions", () => {
+	test.use({ deviceScaleFactor: 2 });
+
+	test("a differently sized cursor theme refreshes DPR spacing and releases its owned preload lifecycle", async ({ page, context }) => {
+		await mockBaselineEnvironment(context, themeDocument());
+		await context.route(NOTES_ORIGIN, route => route.fulfill({ contentType: "text/html", body: "<html><head></head><body></body></html>" }));
+		await page.goto(NOTES_ORIGIN);
+		const png = await createCursorPng(page, 32);
+		await context.route("**/cursors/theme-fixture/*.png", route => route.fulfill({ contentType: "image/png", body: png }));
+		const options = await page.evaluateHandle(theme => {
+			const canvas = document.createElement("div");
+			canvas.className = "canvas";
+			document.body.appendChild(canvas);
+			let refreshes = 0;
+			return { canvas, theme, onDidChange: () => { refreshes++; }, count: () => refreshes };
+		}, DEFAULT_CANVAS_THEME);
+		const controls = await page.evaluateHandle(createCanvasThemeControls, options);
+		await expect(page.locator("link[data-canvas-cursor-preload]")).toHaveCount(2);
+		await controls.evaluate((controller, theme) => controller.setTheme(theme), defineCanvasTheme(createTestCanvasTheme(32)));
+		expect(await options.evaluate(options => options.canvas.style.getPropertyValue("--canvas-cursor-edge-inset"))).toBe("64px");
+		expect(await options.evaluate(options => options.count())).toBe(2);
+		await controls.evaluate((controller, theme) => controller.setTheme(theme), DEFAULT_CANVAS_THEME);
+		expect(await options.evaluate(options => options.canvas.style.getPropertyValue("--canvas-cursor-edge-inset"))).toBe("48px");
+		await controls.evaluate(controller => controller.dispose());
+		await expect(page.locator("link[data-canvas-cursor-preload]")).toHaveCount(0);
+		const refreshes = await options.evaluate(options => options.count());
+		await page.setViewportSize({ width: 900, height: 600 });
+		expect(await options.evaluate(options => options.count())).toBe(refreshes);
+		await expect(controls.evaluate((controller, theme) => controller.setTheme(theme), DEFAULT_CANVAS_THEME))
+			.rejects.toThrow("Canvas theme controls are disposed.");
+		await options.evaluate(options => options.canvas.remove());
+	});
+});

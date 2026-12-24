@@ -1,14 +1,4 @@
 .canvas {
-	--canvas-cursor-edge-inset: 24px;
-	--canvas-cursor-click-hotspot: 8 2;
-	--canvas-cursor-scrollbar-hotspot: 12 16;
-	--canvas-cursor-default: url("/cursors/normal.png") 5 2, default;
-	--canvas-cursor-click: url("/cursors/click.png") var(--canvas-cursor-click-hotspot), pointer;
-	--canvas-cursor-click-held: url("/cursors/click-held.png") var(--canvas-cursor-click-hotspot), pointer;
-	--canvas-cursor-scrollbar: url("/cursors/scrollbar-hover.png") var(--canvas-cursor-scrollbar-hotspot), grab;
-	--canvas-cursor-scrollbar-held: url("/cursors/scrollbar-held.png") var(--canvas-cursor-scrollbar-hotspot), grabbing;
-	--canvas-cursor-resize: url("/cursors/resize.png") 12 12, nwse-resize;
-	--canvas-cursor-move: url("/cursors/move.png") 12 12, move;
 	cursor: var(--canvas-cursor-default);
 }
 

@@ -58,11 +58,11 @@
 
 .canvas-no-access-home-action:hover,
 .canvas-no-access-home-action:focus-visible {
-	border-color: #5f79ad;
-	background: #263248;
+	border-color: var(--canvas-access-hover-border);
+	background: var(--canvas-access-hover-background);
 }
 
 .canvas-no-access-home-action:focus-visible {
-	outline: 2px solid rgba(126, 166, 255, 0.8);
+	outline: 2px solid rgba(var(--canvas-focus-ring-rgb), 0.8);
 	outline-offset: 2px;
 }

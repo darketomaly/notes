@@ -8,7 +8,7 @@
 	border: 1px solid #3f3f3f;
 	border-radius: 0.62rem;
 	background: #232323;
-	box-shadow: 0 12px 26px #0006;
+	box-shadow: 0 12px 26px rgba(0, 0, 0, 0.38);
 	overflow: auto;
 	overscroll-behavior: contain;
 	touch-action: auto;
@@ -32,18 +32,13 @@
 	font: inherit;
 	font-size: 16px;
 }
-.board-picker-popover button:not(.canvas-action-button) {
+[data-board-picker-list] .canvas-action-button {
 	padding: 6px 10px;
-	border: 1px solid #3b3d42;
-	border-radius: 0.4rem;
-	background: #1a1d23;
-	color: #f3f6ff;
 	font: inherit;
-	cursor: var(--canvas-cursor-click, pointer);
+	letter-spacing: normal;
 }
-.board-picker-popover button:not(.canvas-action-button):hover { border-color: #657083; background: #262c36; }
-.board-picker-popover button:not(.canvas-action-button):focus-visible, .board-picker-popover input:focus-visible {
-	outline: 2px solid #7ea6ff;
+.board-picker-popover input:focus-visible {
+	outline: 2px solid rgb(var(--canvas-focus-ring-rgb));
 	outline-offset: -2px;
 }
 .board-picker-popover button:disabled { opacity: 0.5; cursor: var(--canvas-cursor-default, default); }

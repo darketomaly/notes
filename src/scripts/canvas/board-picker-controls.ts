@@ -145,6 +145,7 @@ export function createBoardPickerControls({
 				item.style.setProperty("--board-depth", String(depth));
 				const control = document.createElement("button");
 				control.type = "button";
+				control.className = "canvas-action-button";
 				control.dataset.boardId = board.boardId;
 				control.dataset.ownerUserId = board.ownerUserId;
 				control.dataset.workspaceId = board.workspaceId;

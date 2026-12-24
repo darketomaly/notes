@@ -2,10 +2,12 @@
 import "../styles/canvas.css";
 import { TEXT_COLOR_PALETTE } from "../scripts/canvas/text-color-controls";
 import { NOTE_LIST_FORMATS } from "../scripts/canvas/items/note-list-format";
+import { DEFAULT_CANVAS_THEME } from "../scripts/canvas/themes";
 import CanvasActionButton from "./CanvasActionButton.astro";
 ---
 
-<main class="canvas" id="canvas" aria-label="Notes canvas">
+<main class="canvas" id="canvas" aria-label="Notes canvas" aria-keyshortcuts="Space"
+	data-canvas-theme={DEFAULT_CANVAS_THEME.id} style={DEFAULT_CANVAS_THEME.style}>
 	<div class="canvas-gesture-surface" aria-hidden="true"></div>
 	<svg class="connections-layer" id="connections-layer" aria-hidden="true">
 		<defs>
@@ -88,8 +90,8 @@ import CanvasActionButton from "./CanvasActionButton.astro";
 		<p role="status" aria-live="polite" data-board-picker-status></p>
 		<div data-board-picker-list></div>
 		<div class="board-picker-actions">
-			<button type="button" data-board-picker-retry hidden>Retry</button>
-			<button type="button" data-board-picker-more hidden>Load more</button>
+			<CanvasActionButton data-board-picker-retry="" hidden>Retry</CanvasActionButton>
+			<CanvasActionButton data-board-picker-more="" hidden>Load more</CanvasActionButton>
 		</div>
 	</section>
 	<section class="share-roster-popover" id="share-roster-popover" role="dialog" aria-modal="false"

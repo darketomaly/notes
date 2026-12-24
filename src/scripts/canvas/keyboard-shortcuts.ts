@@ -9,6 +9,8 @@ interface SetupKeyboardShortcutsOptions {
 	hasActiveEditor: () => boolean;
 	blurActiveEditor: () => void;
 	isActiveEditableTarget: (target: EventTarget | null) => boolean;
+	isCanvasChromeTarget: (target: EventTarget | null) => boolean;
+	cycleTheme: () => void;
 	clearTransientUI: () => void;
 	getEditableRenameTarget: () => EditableRenameTarget | null;
 	hasSelection: () => boolean;
@@ -27,6 +29,8 @@ export function setupKeyboardShortcuts({
 	hasActiveEditor,
 	blurActiveEditor,
 	isActiveEditableTarget,
+	isCanvasChromeTarget,
+	cycleTheme,
 	clearTransientUI,
 	getEditableRenameTarget,
 	hasSelection,
@@ -41,6 +45,18 @@ export function setupKeyboardShortcuts({
 	startOrganizerEditingById,
 }: SetupKeyboardShortcutsOptions): void {
 	hotkeys.filter = () => true;
+
+	hotkeys("space", { element: document }, event => {
+		const target = event.target;
+		if (event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+			event.ctrlKey || event.metaKey || event.altKey || event.shiftKey ||
+			hasActiveEditor() || isActiveEditableTarget(target) || isCanvasChromeTarget(target) ||
+			(target instanceof Element && target.closest(
+				"button, a[href], input, textarea, select, summary, [role='button'], [role='checkbox'], [role='switch'], [role='slider'], [role='combobox'], [role='listbox']",
+			))) return;
+		event.preventDefault();
+		if (!event.repeat) cycleTheme();
+	});
 
 	hotkeys("esc", { element: document }, (event) => {
 		event.preventDefault();

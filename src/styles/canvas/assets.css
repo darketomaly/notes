@@ -31,7 +31,7 @@
 .canvas-asset-upload progress {
 	width: 64px;
 	flex-shrink: 0;
-	accent-color: #aac3ff;
+	accent-color: var(--canvas-progress-accent);
 }
 
 .canvas-asset-upload button,

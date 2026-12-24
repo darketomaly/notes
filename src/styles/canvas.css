@@ -1,4 +1,5 @@
 @import "./canvas/base.css";
+@import "./canvas/themes.css";
 @import "./canvas/layout.css";
 @import "./canvas/access-state.css";
 @import "./canvas/scrollbars.css";

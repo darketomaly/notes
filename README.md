@@ -36,6 +36,8 @@ Hover/held hand pairs share their scale, wrist baseline, cuff pixels and hotspot
 
 The page head preloads both held PNGs so their downloads start before the first press. Controls are not blocked while images load; slow or failed delivery retains the native cursor fallback.
 
+Canvas scrollbar drags explicitly capture the pointer on their track, matching note scrollbars. This retains native iframe ownership even though pointer-down defaults are prevented to preserve editor focus. Release, cancellation, lost capture and navigation/access/lifecycle cleanup release ownership and restore the hover cursor; artwork, sizes, layout and saving are unchanged. Automated native-pointer/CSS checks do not certify the OS-rendered cursor in embedded Opera.
+
 Chromium-based browsers also reject a custom cursor whose full image would extend outside the visual viewport, despite its computed CSS value. Fine-pointer canvas scrollbars use one fixed 24-pixel DPR-scaled cursor-safe inset for every theme, with chrome clearance measured from their actual tracks. Switching themes never resizes or repositions scrollbar tracks, thumbs or footer controls; future artwork/hotspots must fit the shared clearance. Coarse-only and note-internal scrollbar layouts are unchanged. The outermost viewport edges still use the browser's fallback; no overlay or browser-boundary bypass is added.
 
 ## Reusable action buttons

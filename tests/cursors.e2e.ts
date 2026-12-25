@@ -231,6 +231,69 @@ test("canvas and note scrollbar tracks/thumbs retain the grip across target boun
 	expect(environment.attempts).toHaveLength(0);
 });
 
+for (const axis of ["vertical", "horizontal"]) {
+	test(`embedded ${axis} scrollbar owns its press and cancels on native capture loss`, async ({ page, context }) => {
+		const environment = await mockBaselineEnvironment(context, cursorDocument());
+		await page.goto(HOST_ORIGIN);
+		const app = page.frameLocator("iframe");
+		await expect(app.locator("#board-breadcrumbs")).toHaveText("Home");
+		const canvas = app.locator("#canvas");
+		const track = app.locator(`#canvas-${axis}-scrollbar`);
+		const thumb = app.locator(`#canvas-${axis}-scrollbar-thumb`);
+		await track.evaluate(element => {
+			element.addEventListener("pointerdown", event => {
+				if (event instanceof PointerEvent) element.dataset.testPointerId = String(event.pointerId);
+			});
+		});
+		const isCaptured = () => track.evaluate(element =>
+			element.hasPointerCapture(Number(element.dataset.testPointerId)));
+
+		await pressAtCenter(page, thumb);
+		await expect(canvas).toHaveAttribute("data-cursor-held", "scrollbar");
+		expect(await isCaptured()).toBe(true);
+		await expect(thumb).toHaveCSS("cursor", cursor("scrollbar-held", "grabbing"));
+		await page.mouse.up();
+		await expect(canvas).not.toHaveAttribute("data-cursor-held", /./);
+		await expect(thumb).not.toHaveClass(/is-dragging/);
+		await expect(thumb).toHaveCSS("cursor", cursor("scrollbar-hover", "grab"));
+		expect(await isCaptured()).toBe(false);
+
+		const editor = app.locator('[data-item-id="cursor-note"] .note-editor');
+		await editor.dblclick();
+		await expect(editor).toBeFocused();
+		const start = await pressAtCenter(page, thumb);
+		await expect(editor).toBeFocused();
+		await track.evaluate(element => {
+			element.addEventListener("pointermove", event => {
+				element.dataset.testCaptureTarget = String(event.target === element);
+			}, { once: true });
+		});
+		await page.mouse.move(start.x - 30, start.y + 12);
+		await expect(track).toHaveAttribute("data-test-capture-target", "true");
+		expect(await isCaptured()).toBe(true);
+		await track.evaluate(element =>
+			element.releasePointerCapture(Number(element.dataset.testPointerId)));
+		const transform = await app.locator("#canvas-items-layer").getAttribute("style");
+		await page.mouse.move(start.x - 40, start.y + 24);
+		await expect(canvas).not.toHaveAttribute("data-cursor-held", /./);
+		await expect(thumb).not.toHaveClass(/is-dragging/);
+		expect(await app.locator("#canvas-items-layer").getAttribute("style")).toBe(transform);
+		await expect(editor).toBeFocused();
+		await page.mouse.up();
+
+		await pressAtCenter(page, thumb);
+		const frame = await bounds(page.locator("iframe"));
+		await page.mouse.move(start.x, frame.y - 4, { steps: 5 });
+		await page.mouse.up();
+		await expect(canvas).not.toHaveAttribute("data-cursor-held", /./);
+		await expect(thumb).not.toHaveClass(/is-dragging/);
+		expect(await isCaptured()).toBe(false);
+		await thumb.hover();
+		await expect(thumb).toHaveCSS("cursor", cursor("scrollbar-hover", "grab"));
+		expect(environment.attempts).toHaveLength(0);
+	});
+}
+
 for (const { deviceScaleFactor, embedded, theme = "blue", cursorSize = CURSOR_IMAGE_SIZE } of [
 	{ deviceScaleFactor: 1, embedded: false },
 	{ deviceScaleFactor: 1.25, embedded: false },

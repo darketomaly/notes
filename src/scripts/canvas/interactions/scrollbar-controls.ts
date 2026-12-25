@@ -180,6 +180,7 @@ export function createCanvasScrollbarsControls({
 			frozenMetrics: { ...metrics },
 		};
 		verticalScrollbarThumb.classList.add("is-dragging");
+		verticalScrollbar.setPointerCapture(pointerId);
 	};
 
 	const beginHorizontalScrollbarDrag = (
@@ -195,6 +196,7 @@ export function createCanvasScrollbarsControls({
 			frozenMetrics: { ...metrics },
 		};
 		horizontalScrollbarThumb.classList.add("is-dragging");
+		horizontalScrollbar.setPointerCapture(pointerId);
 	};
 
 	const endVerticalScrollbarDrag = (pointerId?: number): boolean => {
@@ -205,8 +207,12 @@ export function createCanvasScrollbarsControls({
 			return false;
 		}
 
+		const capturedPointerId = verticalScrollbarDragState.pointerId;
 		verticalScrollbarDragState = null;
 		verticalScrollbarThumb.classList.remove("is-dragging");
+		if (verticalScrollbar.hasPointerCapture(capturedPointerId)) {
+			verticalScrollbar.releasePointerCapture(capturedPointerId);
+		}
 		return true;
 	};
 
@@ -221,8 +227,12 @@ export function createCanvasScrollbarsControls({
 			return false;
 		}
 
+		const capturedPointerId = horizontalScrollbarDragState.pointerId;
 		horizontalScrollbarDragState = null;
 		horizontalScrollbarThumb.classList.remove("is-dragging");
+		if (horizontalScrollbar.hasPointerCapture(capturedPointerId)) {
+			horizontalScrollbar.releasePointerCapture(capturedPointerId);
+		}
 		return true;
 	};
 

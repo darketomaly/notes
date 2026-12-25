@@ -677,6 +677,7 @@ export function initCanvas(): void {
 		},
 		onDidNavigate: () => {
 			cursorControls.reset();
+			scrollbarsControls.releasePointer();
 			boardPickerControls?.close();
 			themePickerControls?.close();
 			selectionMode?.exit();
@@ -3918,6 +3919,7 @@ export function initCanvas(): void {
 		shareCollaboratorsController.closeRoster();
 		if (!canReadCurrentBoard) {
 			cursorControls.reset();
+			scrollbarsControls.releasePointer();
 			renderedScopeKey = null;
 			closeContextMenu();
 			hideTextToolbar();
@@ -3953,6 +3955,7 @@ export function initCanvas(): void {
 		const scopeKey = JSON.stringify([getTabSyncScopeKey(), currentBoard().id, canEditCurrentBoard()]);
 		if (renderedScopeKey !== null && scopeKey !== renderedScopeKey) {
 			cursorControls.reset();
+			scrollbarsControls.releasePointer();
 			itemRendering.reset();
 		}
 		renderedScopeKey = scopeKey;
@@ -4194,6 +4197,9 @@ export function initCanvas(): void {
 		scrollbar.addEventListener("click", stopCanvasEventPropagation);
 		scrollbar.addEventListener("dblclick", stopCanvasEventPropagationAndDefault);
 		scrollbar.addEventListener("contextmenu", stopCanvasEventPropagationAndDefault);
+		scrollbar.addEventListener("lostpointercapture", (event) => {
+			scrollbarsControls.releasePointer(event.pointerId);
+		});
 	}
 
 	dom.zoomIndicator.addEventListener("click", (event) => {
@@ -4847,6 +4853,7 @@ export function initCanvas(): void {
 	window.addEventListener("offline", () => { autosaveController?.setOnline(false); });
 	document.addEventListener("visibilitychange", () => {
 		if (document.visibilityState !== "visible") {
+			scrollbarsControls.releasePointer();
 			return;
 		}
 		scheduleAuthContextRefresh();
@@ -4859,6 +4866,7 @@ export function initCanvas(): void {
 	}, AUTH_STATE_REFRESH_INTERVAL_MS);
 	window.addEventListener("pagehide", (event) => {
 		cameraSession.flush();
+		scrollbarsControls.releasePointer();
 		if (event.persisted) return;
 		cursorControls.dispose();
 		themeControls.dispose();

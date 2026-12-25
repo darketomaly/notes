@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { createCanvasThemeControls } from "../src/scripts/canvas/theme-controls";
 import { DEFAULT_CANVAS_THEME, defineCanvasTheme } from "../src/scripts/canvas/themes";
 import { mockBaselineEnvironment } from "./fixtures/baseline-environment";
-import { createTestCanvasTheme, readCanvasCursorAssets } from "./fixtures/canvas-theme";
+import { createTestCanvasTheme, readCanvasCursorAssets, selectCanvasTheme } from "./fixtures/canvas-theme";
 import { installBaselineProbe } from "./fixtures/baseline-probe";
 import {
 	createOwnDocument, mockNotesEnvironment, NOTES_ORIGIN, OWN_HOME_ID, SHARED_BOARD_ID, SHARED_QUERY,
@@ -56,12 +56,18 @@ async function createCursorPng(page: Page, size: number) {
 	return Buffer.from(png, "base64");
 }
 
-test("Space cycles Blue, Pink and Red artwork and highlights without changing neutral surfaces or content", async ({ page, context }) => {
+test("Frost, Barbie and Demon choices change artwork and highlights without changing neutral surfaces or content", async ({ page, context }) => {
 	const environment = await mockBaselineEnvironment(context, themeDocument());
 	await installBaselineProbe(context);
 	await page.goto(NOTES_ORIGIN);
 	await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
 	const canvas = page.locator("#canvas");
+	await expect(canvas).toHaveAttribute("data-canvas-theme", "blue");
+	await expect(canvas).not.toHaveAttribute("aria-keyshortcuts");
+	await page.locator("#theme-picker-button").click();
+	await expect(page.getByRole("menuitemradio")).toHaveText(["Frost", "Barbie", "Demon"]);
+	await expect(page.getByRole("menuitemradio", { name: "Frost" })).toHaveAttribute("aria-checked", "true");
+	await page.locator("#theme-picker-button").click();
 	const note = page.locator('[data-item-id="theme-note"]');
 	const original = await note.evaluateHandle(element => element);
 	const before = await neutralPresentation(canvas);
@@ -72,6 +78,8 @@ test("Space cycles Blue, Pink and Red artwork and highlights without changing ne
 		{ id: "pink", glow: "168, 54, 113", checked: "161, 59, 117", colorPixels: "pinkPixels", size: 24, normalHotspot: "5 2" },
 		{ id: "red", glow: "168, 54, 54", checked: "161, 59, 59", colorPixels: "redPixels", size: 31, normalHotspot: "7 2" },
 	] as const) {
+		await selectCanvasTheme(canvas, id);
+		await expect(canvas).toHaveAttribute("data-canvas-theme", id);
 		await page.keyboard.press("Space");
 		await expect(canvas).toHaveAttribute("data-canvas-theme", id);
 		await expect(note).toHaveCSS("border-color", `rgba(${glow}, 0.78)`);
@@ -104,7 +112,7 @@ test("Space cycles Blue, Pink and Red artwork and highlights without changing ne
 			`/cursors/${id}/click-held.png`, `/cursors/${id}/scrollbar-held.png`,
 		]);
 	}
-	await page.keyboard.down("Space");
+	await selectCanvasTheme(canvas, "blue");
 	await expect(canvas).toHaveAttribute("data-canvas-theme", "blue");
 	expect(await readCanvasCursorAssets(canvas)).toEqual(cursors);
 	expect(await page.locator("link[data-canvas-cursor-preload]").evaluateAll(links =>
@@ -117,12 +125,16 @@ test("Space cycles Blue, Pink and Red artwork and highlights without changing ne
 		await expect(canvas).toHaveAttribute("data-canvas-theme", "blue");
 	}
 	for (const id of ["pink", "red", "blue"]) {
-		await page.keyboard.press("Space");
+		await selectCanvasTheme(canvas, id);
 		await expect(canvas).toHaveAttribute("data-canvas-theme", id);
 	}
 	await expect(note).toHaveCSS("border-color", "rgba(36, 74, 114, 0.78)");
 	expect(environment.attempts).toHaveLength(0);
 	expect(await page.evaluate(() => [window.notesBaseline.broadcasts, window.notesBaseline.storage.length])).toEqual([0, 0]);
+	await selectCanvasTheme(canvas, "red");
+	await page.reload();
+	await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
+	await expect(canvas).toHaveAttribute("data-canvas-theme", "blue");
 });
 
 test("theme switching leaves scrollbar tracks, thumbs and chrome geometry unchanged", async ({ page, context }) => {
@@ -152,11 +164,162 @@ test("theme switching leaves scrollbar tracks, thumbs and chrome geometry unchan
 	});
 	const original = await geometry();
 	for (const theme of ["pink", "red", "blue"]) {
-		await page.keyboard.press("Space");
+		await selectCanvasTheme(canvas, theme);
 		await expect(canvas).toHaveAttribute("data-canvas-theme", theme);
 		expect(await geometry()).toEqual(original);
 	}
 	expect(environment.attempts).toHaveLength(0);
+});
+
+test("theme picker supports keyboard selection, shared tooltips and dismissal without click-through", async ({ page, context }) => {
+	const environment = await mockBaselineEnvironment(context, themeDocument());
+	await page.goto(NOTES_ORIGIN);
+	await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
+	const canvas = page.locator("#canvas");
+	const button = page.getByRole("button", { name: "Themes", exact: true });
+	const menu = page.getByRole("menu", { name: "Themes" });
+	await expect(page.locator("#board-picker-button + #theme-picker-button")).toBeVisible();
+	await button.hover();
+	await expect(page.locator("#canvas-tooltip")).toHaveText("Themes");
+	await expect(page.locator("#canvas [title], #canvas svg title")).toHaveCount(0);
+	await button.press("Enter");
+	await expect(page.getByRole("menuitemradio", { name: "Frost" })).toBeFocused();
+	for (const [key, name] of [["ArrowDown", "Barbie"], ["ArrowUp", "Frost"], ["End", "Demon"], ["Home", "Frost"]]) {
+		await page.keyboard.press(key);
+		await expect(page.getByRole("menuitemradio", { name })).toBeFocused();
+	}
+	await page.keyboard.press("Escape");
+	await expect(menu).toBeHidden();
+	await expect(button).toBeFocused();
+	await expect(page.locator('[data-item-id="theme-note"]')).toHaveClass(/is-selected/);
+	await button.press("ArrowDown");
+	await page.keyboard.press("End");
+	await page.keyboard.press("Space");
+	await expect(canvas).toHaveAttribute("data-canvas-theme", "red");
+	await expect(menu).toBeHidden();
+	await expect(button).toBeFocused();
+	await button.press("Enter");
+	await expect(page.getByRole("menuitemradio", { name: "Demon" })).toBeFocused();
+	await page.keyboard.press("Tab");
+	await expect(menu).toBeHidden();
+	await button.click();
+	await page.getByRole("menuitemradio", { name: "Demon" }).dblclick();
+	await expect(menu).toBeHidden();
+	await expect(page.locator(".item")).toHaveCount(3);
+	await button.click();
+	await canvas.click({ position: { x: 20, y: 100 } });
+	await expect(menu).toBeHidden();
+	expect(environment.attempts).toHaveLength(0);
+});
+
+test("pointer theme choices preserve a focused note and its backward native selection", async ({ page, context }) => {
+	const environment = await mockBaselineEnvironment(context, themeDocument());
+	await installBaselineProbe(context);
+	await page.goto(NOTES_ORIGIN);
+	await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
+	const canvas = page.locator("#canvas");
+	const editor = page.locator('[data-item-id="theme-note"] .note-editor');
+	await editor.dblclick();
+	const retained = await editor.evaluateHandle(element => element);
+	const html = await editor.innerHTML();
+	await editor.evaluate(element => {
+		const text = element.querySelector("font")?.firstChild;
+		if (!text) throw new Error("Missing theme selection text.");
+		window.getSelection()?.setBaseAndExtent(text, 7, text, 2);
+		element.dataset.themePickerBlurs = "0";
+		element.addEventListener("blur", () => {
+			element.dataset.themePickerBlurs = String(Number(element.dataset.themePickerBlurs) + 1);
+		});
+	});
+	for (const id of ["pink", "red", "blue"]) {
+		await selectCanvasTheme(canvas, id);
+		await expect(editor).toBeFocused();
+		await expect(editor).toHaveAttribute("data-theme-picker-blurs", "0");
+		expect(await editor.evaluate((element, previous) => element === previous, retained)).toBe(true);
+		expect(await editor.innerHTML()).toBe(html);
+		expect(await editor.evaluate(() => {
+			const selection = window.getSelection();
+			return [selection?.anchorOffset, selection?.focusOffset, selection?.toString()];
+		})).toEqual([7, 2, "ue te"]);
+	}
+	expect(environment.attempts).toHaveLength(0);
+	expect(await page.evaluate(() => [window.notesBaseline.broadcasts, window.notesBaseline.storage.length])).toEqual([0, 0]);
+});
+
+test.describe("touch theme picker", () => {
+	test.use({ hasTouch: true, isMobile: true });
+	for (const viewport of [{ width: 288, height: 396 }, { width: 768, height: 1024 }]) {
+		test(`palette controls remain bounded and touch-sized at ${viewport.width}px and after rotation`, async ({ page, context }) => {
+			await page.setViewportSize(viewport);
+			const environment = await mockBaselineEnvironment(context, themeDocument());
+			await page.goto(NOTES_ORIGIN);
+			await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
+			const canvas = page.locator("#canvas");
+			const button = page.locator("#theme-picker-button");
+			const menu = page.locator("#share-theme-picker");
+			const before = await canvas.locator("#canvas-items-layer").getAttribute("style");
+			await button.tap();
+			for (const control of [button, ...await menu.getByRole("menuitemradio").all()]) {
+				const box = await control.boundingBox();
+				if (!box) throw new Error("Missing touch theme control.");
+				expect(box.width).toBeGreaterThanOrEqual(44);
+				expect(box.height).toBeGreaterThanOrEqual(44);
+			}
+			await page.setViewportSize({ width: viewport.height, height: viewport.width });
+			await expect.poll(() => menu.evaluate(element => {
+				const box = element.getBoundingClientRect();
+				return box.left >= 8 && box.top >= 8 && box.right <= innerWidth - 8 && box.bottom <= innerHeight - 8;
+			})).toBe(true);
+			await menu.getByRole("menuitemradio", { name: "Barbie" }).tap();
+			await expect(canvas).toHaveAttribute("data-canvas-theme", "pink");
+			await expect(menu).toBeHidden();
+			expect(await canvas.locator("#canvas-items-layer").getAttribute("style")).toBe(before);
+			expect(environment.attempts).toHaveLength(0);
+		});
+	}
+});
+
+test("theme menu closes for other header panels, lifecycle interruption, navigation and logout", async ({ page, context }) => {
+	const document = themeDocument();
+	document.rootBoard.items.push({
+		id: "theme-group", type: "group", x: 520, y: 320, title: "Group",
+		board: { id: "theme-child", title: "Group", items: [], connections: [] },
+	});
+	const environment = await mockNotesEnvironment(context, { ownDocument: document });
+	await context.route("**/v1/notes/boards**", route => route.fulfill({
+		json: { contractVersion: "notes-accessible-boards.v1", boards: [], nextCursor: null },
+	}));
+	await page.goto(NOTES_ORIGIN);
+	await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
+	const canvas = page.locator("#canvas");
+	const button = page.locator("#theme-picker-button");
+	const menu = page.locator("#share-theme-picker");
+	await selectCanvasTheme(canvas, "red");
+	await button.click();
+	await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+	await expect(menu).toBeHidden();
+	await button.click();
+	await page.locator("#board-picker-button").click();
+	await expect(menu).toBeHidden();
+	await expect(page.locator("#share-board-picker")).toBeVisible();
+	await button.click();
+	await expect(page.locator("#share-board-picker")).toBeHidden();
+	await page.locator("#share-invite-button").click();
+	await expect(menu).toBeHidden();
+	await expect(page.locator("#share-invite-popover")).toBeVisible();
+	await button.click();
+	await expect(page.locator("#share-invite-popover")).toBeHidden();
+	await page.locator('[data-item-id="theme-group"]').dblclick();
+	await expect(page.locator(".breadcrumbs-current")).toHaveText("Group");
+	await expect(menu).toBeHidden();
+	await expect(canvas).toHaveAttribute("data-canvas-theme", "red");
+	await button.click();
+	environment.setSession(false);
+	await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+	await expect(button).toBeHidden();
+	await expect(menu).toBeHidden();
+	await expect(page.locator("#canvas-no-access-title")).toHaveText("Please log in to view your cloud notes");
+	expect(environment.getCloudWrites()).toHaveLength(0);
 });
 
 test("Space remains native in note/title editing, composition, checkboxes, buttons and search", async ({ page, context }) => {
@@ -172,7 +335,7 @@ test("Space remains native in note/title editing, composition, checkboxes, butto
 	await page.goto(NOTES_ORIGIN);
 	await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
 	const canvas = page.locator("#canvas");
-	await page.keyboard.press("Space");
+	await selectCanvasTheme(canvas, "pink");
 	await expect(canvas).toHaveAttribute("data-canvas-theme", "pink");
 	const editor = page.locator('[data-item-id="theme-note"] .note-editor');
 	await editor.dblclick();
@@ -212,7 +375,7 @@ test("Space remains native in note/title editing, composition, checkboxes, butto
 	await expect(canvas).toHaveAttribute("data-canvas-theme", "pink");
 });
 
-test("shared viewers can cycle themes without gaining edit access or writing content", async ({ page, context }) => {
+test("shared viewers can pick themes without gaining edit access or writing content", async ({ page, context }) => {
 	const document = themeDocument();
 	document.rootBoard.id = SHARED_BOARD_ID;
 	document.rootBoard.title = "Company";
@@ -222,12 +385,12 @@ test("shared viewers can cycle themes without gaining edit access or writing con
 	await page.goto(`${NOTES_ORIGIN}?${SHARED_QUERY}`);
 	await expect(page.locator("#board-breadcrumbs")).toHaveText("Company");
 	await expect(page.locator('[data-item-id="theme-note"] .note-checklist-checkbox')).toBeDisabled();
-	await page.keyboard.press("Space");
+	await selectCanvasTheme(page.locator("#canvas"), "pink");
 	await expect(page.locator("#canvas")).toHaveAttribute("data-canvas-theme", "pink");
 	await expect(page.locator(".connection-line")).toHaveCSS("stroke", "rgba(168, 54, 113, 0.72)");
 	await expect(page.locator('[data-item-id="theme-note"] .note-checklist-checkbox')).toBeDisabled();
 	await expect(page.locator('[data-item-id="theme-note"] .note-editor')).toHaveAttribute("contenteditable", "false");
-	await page.keyboard.press("Space");
+	await selectCanvasTheme(page.locator("#canvas"), "red");
 	await expect(page.locator("#canvas")).toHaveAttribute("data-canvas-theme", "red");
 	await expect(page.locator(".connection-line")).toHaveCSS("stroke", "rgba(168, 54, 54, 0.72)");
 	await expect(page.locator('[data-item-id="theme-note"] .note-checklist-checkbox')).toBeDisabled();

@@ -44,7 +44,7 @@ export async function assertInside(app: Page | Frame, locator: Locator, touchTar
 
 export async function assertChromeLayout(app: Page | Frame) {
 	await expect(app.locator("#canvas-no-access-state")).toBeHidden();
-	for (const selector of ["#canvas-home-action", "#share-invite-button", "#zoom-indicator"]) {
+	for (const selector of ["#canvas-home-action", "#share-invite-button", "#theme-picker-button", "#zoom-indicator"]) {
 		await assertInside(app, app.locator(selector), true);
 	}
 	for (const button of await app.locator(".canvas-action-toolbar button:visible").all()) await assertInside(app, button, true);

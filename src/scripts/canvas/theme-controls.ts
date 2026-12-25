@@ -23,7 +23,6 @@ export function createCanvasThemeControls({ canvas, theme, onDidChange }: Canvas
 		document.head.appendChild(link);
 		return link;
 	});
-	let activeTheme = theme;
 	let disposed = false;
 
 	const syncEdgeInset = (): boolean => {
@@ -35,7 +34,6 @@ export function createCanvasThemeControls({ canvas, theme, onDidChange }: Canvas
 	const setTheme = (next: CanvasTheme): void => {
 		if (disposed) throw new Error("Canvas theme controls are disposed.");
 		let changed = canvas.dataset.canvasTheme !== next.id;
-		activeTheme = next;
 		canvas.dataset.canvasTheme = next.id;
 		for (const [property, value] of Object.entries(next.style)) {
 			if (property === "--canvas-cursor-edge-inset" || canvas.style.getPropertyValue(property) === value) continue;
@@ -56,11 +54,6 @@ export function createCanvasThemeControls({ canvas, theme, onDidChange }: Canvas
 
 	return {
 		setTheme,
-		cycleTheme: (themes: readonly CanvasTheme[]): void => {
-			const index = themes.findIndex(candidate => candidate.id === activeTheme.id);
-			if (index === -1) throw new Error("Cannot cycle an unregistered canvas theme.");
-			setTheme(themes[(index + 1) % themes.length]);
-		},
 		dispose: (): void => {
 			disposed = true;
 			events.abort();

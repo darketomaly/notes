@@ -1,6 +1,7 @@
 import { expect, test, type BrowserContext, type FrameLocator, type Page } from "@playwright/test";
 import { createCanvasDocumentSnapshot, parseCanvasDocumentValue } from "../src/scripts/canvas/document";
 import type { AccessibleBoard } from "../src/scripts/canvas/boards/contracts";
+import { selectCanvasTheme } from "./fixtures/canvas-theme";
 import {
 	createOwnDocument, HOST_ORIGIN, mockNotesEnvironment, NOTES_ORIGIN, OWN_HOME_ID,
 	SHARED_BOARD_ID, SHARED_QUERY, SYNC_NAMESPACE,
@@ -60,7 +61,7 @@ for (const theme of ["blue", "pink", "red"]) {
 			const requests = await directory(context);
 			await page.goto(NOTES_ORIGIN);
 			await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
-			for (let index = 0; index < ["blue", "pink", "red"].indexOf(theme); index++) await page.keyboard.press("Space");
+			if (theme !== "blue") await selectCanvasTheme(page.locator("#canvas"), theme);
 			await expect(page.locator("#canvas")).toHaveAttribute("data-canvas-theme", theme);
 			const appearance = (selector: string) => page.locator(selector).evaluate(async element => {
 				await Promise.all(element.getAnimations().map(animation => animation.finished));

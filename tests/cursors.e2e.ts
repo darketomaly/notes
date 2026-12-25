@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { mockBaselineEnvironment } from "./fixtures/baseline-environment";
-import { readCanvasCursorAssets } from "./fixtures/canvas-theme";
+import { readCanvasCursorAssets, selectCanvasTheme } from "./fixtures/canvas-theme";
 import { createOwnDocument, HOST_ORIGIN, NOTES_ORIGIN, OWN_HOME_ID } from "./fixtures/notes-environment";
 import { contact, touchSession } from "./fixtures/touch-input";
 
@@ -142,7 +142,7 @@ for (const { selector, held, asset, theme, wristTop } of [
 		try {
 			await page.goto(NOTES_ORIGIN, { waitUntil: "domcontentloaded" });
 			await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
-			for (let index = 0; index < ["blue", "pink", "red"].indexOf(theme); index++) await page.keyboard.press("Space");
+			if (theme !== "blue") await selectCanvasTheme(page.locator("#canvas"), theme);
 			await expect(page.locator("#canvas")).toHaveAttribute("data-canvas-theme", theme);
 			await expect.poll(() => requests).toBe(1);
 			const loaded = page.waitForResponse(response => new URL(response.url()).pathname === path);
@@ -173,7 +173,7 @@ for (const { selector, held, asset, theme, wristTop } of [
 		const environment = await mockBaselineEnvironment(context, cursorDocument());
 		await page.goto(NOTES_ORIGIN);
 		await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
-		for (let index = 0; index < ["blue", "pink", "red"].indexOf(theme); index++) await page.keyboard.press("Space");
+		if (theme !== "blue") await selectCanvasTheme(page.locator("#canvas"), theme);
 		await expect(page.locator("#canvas")).toHaveAttribute("data-canvas-theme", theme);
 		const target = page.locator(selector);
 		await target.hover();
@@ -250,8 +250,7 @@ for (const { deviceScaleFactor, embedded, theme = "blue", cursorSize = CURSOR_IM
 			const canvas = app.locator("#canvas");
 			if (theme === "red") {
 				await canvas.click({ position: { x: 20, y: 100 } });
-				await page.keyboard.press("Space");
-				await page.keyboard.press("Space");
+				await selectCanvasTheme(canvas, theme);
 				await expect(canvas).toHaveAttribute("data-canvas-theme", "red");
 			}
 			for (const viewport of [{ width: 1280, height: 720 }, { width: 900, height: 600 }]) {

@@ -1,6 +1,11 @@
 import type { Locator } from "@playwright/test";
 import type { CanvasThemeDefinition } from "../../src/scripts/canvas/themes";
 
+export async function selectCanvasTheme(canvas: Locator, id: string) {
+	await canvas.locator("#theme-picker-button").click();
+	await canvas.locator(`[data-canvas-theme-choice="${id}"]`).click();
+}
+
 export async function readCanvasCursorAssets(canvas: Locator) {
 	return canvas.evaluate(async element => {
 		const style = getComputedStyle(element);

@@ -1,13 +1,12 @@
 import { CanvasCloudAuthError } from "./cloud-persistence";
 import { positionCanvasOverlay } from "./overlay-position";
+import { createCanvasOverlayActivationGuard } from "./overlay-activation";
 import { BOARD_QUERY_MAX_LENGTH, boardIdentity, type AccessibleBoard, type AccessibleBoardsPage } from "./boards/contracts";
 import type { CanvasCloudRequestPhase } from "./cloud-requests";
 import type { BoardNavigationTarget } from "./board-navigation";
 import { buildBoardDirectory, type BoardDirectoryEntry } from "./boards/hierarchy";
 
 const SEARCH_DEBOUNCE_MS = 250;
-const ACTIVATION_CHAIN_MAX_MS = 800;
-const ACTIVATION_CHAIN_SLOP = 8;
 
 export function createBoardPickerControls({
 	canvas, getUserId, canOpen, getLiveBoards, listBoards, onOpen, onNavigate, onAuthError,
@@ -49,7 +48,7 @@ export function createBoardPickerControls({
 	let loading = false;
 	let navigating = false;
 	let query = "";
-	let lastRowActivation: { x: number; y: number; at: number } | null = null;
+	const recordActivation = createCanvasOverlayActivationGuard(canvas, panel, events.signal);
 	const stopRequest = (): void => {
 		request?.abort();
 		request = null;
@@ -258,22 +257,10 @@ export function createBoardPickerControls({
 		const control = event.target instanceof Element ? event.target.closest<HTMLButtonElement>("button[data-board-key]") : null;
 		const board = control?.dataset.boardKey ? renderedRows.get(control.dataset.boardKey) : undefined;
 		if (board) {
-			lastRowActivation = event.detail > 0 ? { x: event.clientX, y: event.clientY, at: event.timeStamp } : null;
+			recordActivation(event);
 			void select(board);
 		}
 	}, { signal: events.signal });
-	for (const name of ["mousedown", "click", "dblclick"] as const) {
-		canvas.addEventListener(name, event => {
-			if (name === "mousedown" && event.detail === 1) lastRowActivation = null;
-			const activation = lastRowActivation;
-			if (!panel.hidden || !activation || event.detail < 2 ||
-				event.timeStamp - activation.at > ACTIVATION_CHAIN_MAX_MS ||
-				Math.hypot(event.clientX - activation.x, event.clientY - activation.y) > ACTIVATION_CHAIN_SLOP) return;
-			// A second click must not hit the newly revealed board after its row disappears.
-			event.preventDefault();
-			event.stopImmediatePropagation();
-		}, { capture: true, signal: events.signal });
-	}
 	more.addEventListener("click", () => { if (nextCursor) void fetchPage(nextCursor); }, { signal: events.signal });
 	closeButton.addEventListener("click", () => close(true), { signal: events.signal });
 	for (const name of ["pointerdown", "mousedown", "click", "dblclick", "contextmenu", "wheel"]) {

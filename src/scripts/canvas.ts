@@ -73,6 +73,7 @@ import { createCameraControls } from "./canvas/interactions/camera-controls";
 import { createCanvasCursorControls } from "./canvas/interactions/cursor-controls";
 import { CANVAS_THEMES, DEFAULT_CANVAS_THEME } from "./canvas/themes";
 import { createCanvasThemeControls } from "./canvas/theme-controls";
+import { createCanvasThemePickerControls } from "./canvas/theme-picker-controls";
 import {
 	createCanvasScrollbarsControls,
 	type CanvasScrollbarsControls,
@@ -505,6 +506,7 @@ export function initCanvas(): void {
 	let selectionMode: ReturnType<typeof createCanvasSelectionMode> | null = null;
 	let itemCommandControls: ReturnType<typeof createItemCommandControls> | null = null;
 	let boardPickerControls: ReturnType<typeof createBoardPickerControls> | null = null;
+	let themePickerControls: ReturnType<typeof createCanvasThemePickerControls> | null = null;
 	const selectionControls = createSelectionControls({ canvas: dom.canvas, onDidChange: () => {
 		chromeControls?.refresh();
 		selectionMode?.refresh();
@@ -676,6 +678,7 @@ export function initCanvas(): void {
 		onDidNavigate: () => {
 			cursorControls.reset();
 			boardPickerControls?.close();
+			themePickerControls?.close();
 			selectionMode?.exit();
 			itemCommandControls?.close();
 			clearConnectionPreview();
@@ -947,6 +950,7 @@ export function initCanvas(): void {
 		listBoards: accessibleBoardsClient.list,
 		onOpen: () => {
 			tooltipControls.hide();
+			themePickerControls?.close();
 			shareInviteControls.close();
 			shareCollaboratorsController.closeRoster();
 			shareCollaboratorPopoverControls?.close();
@@ -965,11 +969,13 @@ export function initCanvas(): void {
 		container: dom.shareCollaborators,
 		roster: shareRoster,
 		onRosterOpen: () => {
+			themePickerControls?.close();
 			shareInviteControls.close();
 			shareCollaboratorPopoverControls?.close();
 			closeContextMenu();
 		},
 		onCollaboratorActivate: (collaborator) => {
+			themePickerControls?.close();
 			shareCollaboratorsController.closeRoster();
 			shareInviteControls.close();
 			shareCollaboratorPopoverControls?.open(collaborator);
@@ -1028,6 +1034,7 @@ export function initCanvas(): void {
 		canInvite: canManageSharingForCurrentBoard,
 		userSuggestionsClient,
 		onOpen: () => {
+			themePickerControls?.close();
 			shareCollaboratorsController.closeRoster();
 			shareCollaboratorPopoverControls?.close();
 		},
@@ -1313,6 +1320,7 @@ export function initCanvas(): void {
 	function syncCanvasSaveUiAccess(): void {
 		chromeControls?.refresh();
 		boardPickerControls?.sync();
+		themePickerControls?.sync();
 		saveStatusController.setAccess({
 			visible: hasCompletedInitialPersistenceHydration && !isHydratingPersistenceDocument &&
 				!returnToOwnHomeAfterHydration && permissionsController.canEditDocument() &&
@@ -1600,6 +1608,7 @@ export function initCanvas(): void {
 		dom.shareLinkButton.disabled = isNavigatingDocument || !canViewSharingForCurrentBoard();
 		shareInviteControls.syncAccess();
 		boardPickerControls?.sync();
+		themePickerControls?.sync();
 		if (!canReadDocument) {
 			tooltipControls.hide();
 			dom.shareInviteButton.hidden = true;
@@ -1949,6 +1958,7 @@ export function initCanvas(): void {
 			syncShareUiAccessState();
 			return;
 		}
+		themePickerControls?.close();
 		touchControls?.reset();
 		assetUploadControls?.sync();
 		assetRendering?.reset();
@@ -2026,6 +2036,7 @@ export function initCanvas(): void {
 				element.closest(".canvas-action-toolbar") ||
 				element.closest("#share-roster-popover") ||
 				element.closest("#share-board-picker") ||
+				element.closest("#share-theme-picker") ||
 				element.closest("#text-toolbar") ||
 				element.closest("#text-color-picker") ||
 				element.closest("#text-list-menu") ||
@@ -2093,7 +2104,10 @@ export function initCanvas(): void {
 			deleteSelectionAction: dom.deleteSelectionAction,
 		},
 		deps: {
-			onOpen: state => itemCommandControls?.refreshMenu(state),
+			onOpen: state => {
+				themePickerControls?.close();
+				itemCommandControls?.refreshMenu(state);
+			},
 			getViewportPoint,
 			viewportToWorldPoint,
 			canOpenCanvasMenu,
@@ -2121,6 +2135,20 @@ export function initCanvas(): void {
 	});
 	const themeControls = createCanvasThemeControls({
 		canvas: dom.canvas, theme: DEFAULT_CANVAS_THEME, onDidChange: () => chromeLayout.refresh(),
+	});
+	themePickerControls = createCanvasThemePickerControls({
+		canvas: dom.canvas, themes: CANVAS_THEMES, themeControls,
+		canOpen: () => !isHydratingPersistenceDocument && !isNavigatingDocument && canViewSharingForCurrentBoard(),
+		onOpen: () => {
+			tooltipControls.hide();
+			boardPickerControls?.close();
+			shareInviteControls.close();
+			shareCollaboratorsController.closeRoster();
+			shareCollaboratorPopoverControls?.close();
+			zoomIndicatorControls.closeMenu();
+			itemCommandControls?.close();
+			closeContextMenu();
+		},
 	});
 	noteEditHistory = createNoteEditHistoryController({
 		state: canvasState, getScope: () => canEditCurrentBoard() ? getTabSyncScopeKey() : null,
@@ -4755,9 +4783,8 @@ export function initCanvas(): void {
 		hasActiveEditor: () => textToolbarController.hasActiveEditor(),
 		blurActiveEditor: () => textToolbarController.blurActiveEditor(),
 		isActiveEditableTarget,
-		isCanvasChromeTarget,
-		cycleTheme: () => themeControls.cycleTheme(CANVAS_THEMES),
 		clearTransientUI: () => {
+			themePickerControls?.close();
 			selectionMode?.exit();
 			itemCommandControls?.close();
 			closeContextMenu();
@@ -4835,6 +4862,7 @@ export function initCanvas(): void {
 		if (event.persisted) return;
 		cursorControls.dispose();
 		themeControls.dispose();
+		themePickerControls?.dispose();
 		touchControls?.dispose();
 		if (authStateRefreshIntervalHandle !== null) {
 			clearInterval(authStateRefreshIntervalHandle);

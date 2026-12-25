@@ -94,7 +94,7 @@ const BLUE_CURSORS = {
 
 export const DEFAULT_CANVAS_THEME = defineCanvasTheme({
 	id: "blue",
-	label: "Blue",
+	label: "Frost",
 	colors: {
 		glow: [36, 74, 114],
 		focus: [126, 166, 255],
@@ -110,7 +110,7 @@ export const DEFAULT_CANVAS_THEME = defineCanvasTheme({
 
 export const PINK_CANVAS_THEME = defineCanvasTheme({
 	id: "pink",
-	label: "Pink",
+	label: "Barbie",
 	colors: {
 		glow: [168, 54, 113],
 		focus: [255, 142, 210],
@@ -136,7 +136,7 @@ export const PINK_CANVAS_THEME = defineCanvasTheme({
 
 export const RED_CANVAS_THEME = defineCanvasTheme({
 	id: "red",
-	label: "Red",
+	label: "Demon",
 	colors: {
 		glow: [168, 54, 54],
 		focus: [255, 143, 143],

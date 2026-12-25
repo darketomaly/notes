@@ -11,6 +11,7 @@
 @import "./canvas/share-ui.css";
 @import "./canvas/tooltips.css";
 @import "./canvas/board-picker.css";
+@import "./canvas/theme-picker.css";
 @import "./canvas/share-collaborator-popover.css";
 @import "./canvas/selection.css";
 @import "./canvas/connections.css";

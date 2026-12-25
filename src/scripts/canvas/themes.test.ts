@@ -13,4 +13,21 @@ describe("canvas theme definitions", () => {
 			...theme, cursors: { ...theme.cursors, click: { ...theme.cursors.click, hotspot: [coordinate, 2] } },
 		})).toThrow("Invalid cursor hotspot");
 	});
+
+	it.each([0, -1, 24.5, Infinity])("rejects invalid per-role cursor dimensions %s", size => {
+		const theme = createTestCanvasTheme();
+		expect(() => defineCanvasTheme({
+			...theme, cursors: { ...theme.cursors, click: { ...theme.cursors.click, size } },
+		})).toThrow("Invalid cursor size");
+	});
+
+	it("validates hand hotspots against their own image dimensions", () => {
+		const theme = createTestCanvasTheme();
+		expect(() => defineCanvasTheme({
+			...theme, cursors: { ...theme.cursors, click: { ...theme.cursors.click, size: 37, hotspot: [36, 2] } },
+		})).not.toThrow();
+		expect(() => defineCanvasTheme({
+			...theme, cursors: { ...theme.cursors, click: { ...theme.cursors.click, size: 16, hotspot: [16, 2] } },
+		})).toThrow("Invalid cursor hotspot");
+	});
 });

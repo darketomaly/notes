@@ -20,6 +20,7 @@ export async function readCanvasCursorAssets(canvas: Locator) {
 			const pixels = context.getImageData(0, 0, surface.width, surface.height).data;
 			let opaquePixels = 0;
 			let pinkPixels = 0;
+			let redPixels = 0;
 			let borderAlpha = 0;
 			for (let y = 0; y < surface.height; y++) {
 				for (let x = 0; x < surface.width; x++) {
@@ -28,6 +29,7 @@ export async function readCanvasCursorAssets(canvas: Locator) {
 					if (alpha >= 128) {
 						opaquePixels++;
 						if (red > green * 1.5 && blue > green * 1.3) pinkPixels++;
+						if (red > green * 1.5 && red > blue * 1.5) redPixels++;
 					}
 					if (x === 0 || y === 0 || x === surface.width - 1 || y === surface.height - 1) {
 						borderAlpha = Math.max(borderAlpha, alpha);
@@ -38,7 +40,7 @@ export async function readCanvasCursorAssets(canvas: Locator) {
 				name, path: new URL(match[1], location.href).pathname,
 				hotspotX: Number(match[2]), hotspotY: Number(match[3]),
 				width: image.naturalWidth, height: image.naturalHeight,
-				cornerAlpha: pixels[3], borderAlpha, opaquePixels, pinkPixels,
+				cornerAlpha: pixels[3], borderAlpha, opaquePixels, pinkPixels, redPixels,
 				hotspotAlpha: context.getImageData(Number(match[2]), Number(match[3]), 1, 1).data[3],
 			};
 		}));

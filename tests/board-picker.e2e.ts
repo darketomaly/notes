@@ -52,7 +52,7 @@ function sharedEnvelope(role: "viewer" | "editor", document = projection()) {
 	};
 }
 
-for (const theme of ["blue", "pink"]) {
+for (const theme of ["blue", "pink", "red"]) {
 	for (const width of [1280, 320]) {
 		test(`Boards rows match collaboration menu surfaces in ${theme} at ${width}px`, async ({ context, page }) => {
 			await page.setViewportSize({ width, height: 720 });
@@ -60,7 +60,7 @@ for (const theme of ["blue", "pink"]) {
 			const requests = await directory(context);
 			await page.goto(NOTES_ORIGIN);
 			await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
-			if (theme === "pink") await page.keyboard.press("Space");
+			for (let index = 0; index < ["blue", "pink", "red"].indexOf(theme); index++) await page.keyboard.press("Space");
 			await expect(page.locator("#canvas")).toHaveAttribute("data-canvas-theme", theme);
 			const appearance = (selector: string) => page.locator(selector).evaluate(async element => {
 				await Promise.all(element.getAnimations().map(animation => animation.finished));

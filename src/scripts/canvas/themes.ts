@@ -3,6 +3,7 @@ type Rgb = readonly [number, number, number];
 interface ThemeCursor {
 	readonly image: string;
 	readonly hotspot: readonly [number, number];
+	readonly size?: number;
 }
 
 interface ThemeHandCursor extends ThemeCursor {
@@ -32,12 +33,18 @@ export interface CanvasThemeDefinition {
 	};
 }
 
+const CANVAS_CURSOR_EDGE_INSET = 24;
+
 export function defineCanvasTheme({ id, label, colors, cursors }: CanvasThemeDefinition) {
 	if (!Number.isInteger(cursors.size) || cursors.size <= 0) {
 		throw new Error(`Invalid cursor size for canvas theme "${id}".`);
 	}
 	for (const cursor of [cursors.normal, cursors.click, cursors.scrollbar, cursors.resize, cursors.move]) {
-		if (cursor.hotspot.some(coordinate => !Number.isInteger(coordinate) || coordinate < 0 || coordinate >= cursors.size)) {
+		const size = cursor.size ?? cursors.size;
+		if (!Number.isInteger(size) || size <= 0) {
+			throw new Error(`Invalid cursor size for canvas theme "${id}".`);
+		}
+		if (cursor.hotspot.some(coordinate => !Number.isInteger(coordinate) || coordinate < 0 || coordinate >= size)) {
 			throw new Error(`Invalid cursor hotspot for canvas theme "${id}".`);
 		}
 	}
@@ -49,6 +56,7 @@ export function defineCanvasTheme({ id, label, colors, cursors }: CanvasThemeDef
 		id,
 		label,
 		cursorSize: cursors.size,
+		cursorEdgeInset: CANVAS_CURSOR_EDGE_INSET,
 		cursorPreloads: [cursors.click.heldImage, cursors.scrollbar.heldImage],
 		style: {
 			"--glow-rgb": colors.glow.join(", "),
@@ -59,7 +67,7 @@ export function defineCanvasTheme({ id, label, colors, cursors }: CanvasThemeDef
 			"--canvas-progress-accent": colors.progress,
 			"--canvas-access-hover-border": colors.accessHoverBorder,
 			"--canvas-access-hover-background": colors.accessHoverBackground,
-			"--canvas-cursor-edge-inset": `${cursors.size}px`,
+			"--canvas-cursor-edge-inset": `${CANVAS_CURSOR_EDGE_INSET}px`,
 			"--canvas-cursor-click-hotspot": cursors.click.hotspot.join(" "),
 			"--canvas-cursor-scrollbar-hotspot": cursors.scrollbar.hotspot.join(" "),
 			"--canvas-cursor-default": cursorValue(cursors.normal, "default"),
@@ -126,4 +134,30 @@ export const PINK_CANVAS_THEME = defineCanvasTheme({
 	},
 });
 
-export const CANVAS_THEMES: readonly CanvasTheme[] = [DEFAULT_CANVAS_THEME, PINK_CANVAS_THEME];
+export const RED_CANVAS_THEME = defineCanvasTheme({
+	id: "red",
+	label: "Red",
+	colors: {
+		glow: [168, 54, 54],
+		focus: [255, 143, 143],
+		checklist: [161, 59, 59],
+		activeBorder: "#ff8f8f",
+		activeBackground: "#653333",
+		progress: "#ffb0b0",
+		accessHoverBorder: "#a85c5c",
+		accessHoverBackground: "#482626",
+	},
+	cursors: {
+		size: 31,
+		normal: { image: "/cursors/red/normal.png", hotspot: [7, 2] },
+		click: { image: "/cursors/red/click.png", heldImage: "/cursors/red/click-held.png", hotspot: [14, 3], size: 37 },
+		scrollbar: {
+			image: "/cursors/red/scrollbar-hover.png",
+			heldImage: "/cursors/red/scrollbar-held.png", hotspot: [19, 20], size: 37,
+		},
+		resize: { image: "/cursors/red/resize.png", hotspot: [15, 15] },
+		move: { image: "/cursors/red/move.png", hotspot: [15, 15] },
+	},
+});
+
+export const CANVAS_THEMES: readonly CanvasTheme[] = [DEFAULT_CANVAS_THEME, PINK_CANVAS_THEME, RED_CANVAS_THEME];

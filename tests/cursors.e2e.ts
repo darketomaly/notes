@@ -8,7 +8,7 @@ const CURSOR_IMAGE_SIZE = 24;
 const HAND_WRIST_TOP = 20;
 
 function cursor(name: string, fallback: string, theme = "blue"): RegExp {
-	return new RegExp(`/cursors/${theme === "pink" ? "pink/" : ""}${name}\\.png.* ${fallback}$`);
+	return new RegExp(`/cursors/${theme === "blue" ? "" : `${theme}/`}${name}\\.png.* ${fallback}$`);
 }
 
 function cursorDocument(zoom = 1) {
@@ -125,10 +125,12 @@ for (const { selector, held, asset, theme, wristTop } of [
 	{ selector: "#canvas-vertical-scrollbar-thumb", held: "scrollbar", asset: "scrollbar-held", theme: "blue", wristTop: HAND_WRIST_TOP },
 	{ selector: "#zoom-indicator", held: "click", asset: "click-held", theme: "pink", wristTop: 18 },
 	{ selector: "#canvas-vertical-scrollbar-thumb", held: "scrollbar", asset: "scrollbar-held", theme: "pink", wristTop: 18 },
+	{ selector: "#zoom-indicator", held: "click", asset: "click-held", theme: "red", wristTop: 21 },
+	{ selector: "#canvas-vertical-scrollbar-thumb", held: "scrollbar", asset: "scrollbar-held", theme: "red", wristTop: 22 },
 ]) {
 	test(`${theme} ${held} hand image is loaded before the first primary press`, async ({ page, context }) => {
 		const environment = await mockBaselineEnvironment(context, cursorDocument());
-		const path = `/cursors/${theme === "pink" ? "pink/" : ""}${asset}.png`;
+		const path = `/cursors/${theme === "blue" ? "" : `${theme}/`}${asset}.png`;
 		let requests = 0;
 		let releaseImage = () => {};
 		const imageGate = new Promise<void>(resolve => { releaseImage = resolve; });
@@ -140,7 +142,7 @@ for (const { selector, held, asset, theme, wristTop } of [
 		try {
 			await page.goto(NOTES_ORIGIN, { waitUntil: "domcontentloaded" });
 			await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
-			if (theme === "pink") await page.keyboard.press("Space");
+			for (let index = 0; index < ["blue", "pink", "red"].indexOf(theme); index++) await page.keyboard.press("Space");
 			await expect(page.locator("#canvas")).toHaveAttribute("data-canvas-theme", theme);
 			await expect.poll(() => requests).toBe(1);
 			const loaded = page.waitForResponse(response => new URL(response.url()).pathname === path);
@@ -171,7 +173,7 @@ for (const { selector, held, asset, theme, wristTop } of [
 		const environment = await mockBaselineEnvironment(context, cursorDocument());
 		await page.goto(NOTES_ORIGIN);
 		await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
-		if (theme === "pink") await page.keyboard.press("Space");
+		for (let index = 0; index < ["blue", "pink", "red"].indexOf(theme); index++) await page.keyboard.press("Space");
 		await expect(page.locator("#canvas")).toHaveAttribute("data-canvas-theme", theme);
 		const target = page.locator(selector);
 		await target.hover();
@@ -229,13 +231,15 @@ test("canvas and note scrollbar tracks/thumbs retain the grip across target boun
 	expect(environment.attempts).toHaveLength(0);
 });
 
-for (const { deviceScaleFactor, embedded } of [
+for (const { deviceScaleFactor, embedded, theme = "blue", cursorSize = CURSOR_IMAGE_SIZE } of [
 	{ deviceScaleFactor: 1, embedded: false },
 	{ deviceScaleFactor: 1.25, embedded: false },
 	{ deviceScaleFactor: 2, embedded: false },
 	{ deviceScaleFactor: 2, embedded: true },
+	{ deviceScaleFactor: 1, embedded: false, theme: "red", cursorSize: 37 },
+	{ deviceScaleFactor: 2, embedded: true, theme: "red", cursorSize: 37 },
 ]) {
-	test.describe(`scrollbar cursor boundaries at DPR ${deviceScaleFactor}, embedded ${embedded}`, () => {
+	test.describe(`${theme} scrollbar cursor boundaries at DPR ${deviceScaleFactor}, embedded ${embedded}`, () => {
 		test.use({ deviceScaleFactor });
 
 		test("the entire scaled hover/held cursor fits at every canvas scrollbar endpoint", async ({ page, context }) => {
@@ -244,10 +248,16 @@ for (const { deviceScaleFactor, embedded } of [
 			const app = embedded ? page.frameLocator("iframe") : page;
 			await expect(app.locator("#board-breadcrumbs")).toHaveText("Home");
 			const canvas = app.locator("#canvas");
+			if (theme === "red") {
+				await canvas.click({ position: { x: 20, y: 100 } });
+				await page.keyboard.press("Space");
+				await page.keyboard.press("Space");
+				await expect(canvas).toHaveAttribute("data-canvas-theme", "red");
+			}
 			for (const viewport of [{ width: 1280, height: 720 }, { width: 900, height: 600 }]) {
 				await page.setViewportSize(viewport);
 				await expect(canvas).toHaveCSS("--canvas-cursor-edge-inset",
-					`${Math.ceil(CURSOR_IMAGE_SIZE * Math.max(1, deviceScaleFactor))}px`);
+					`${Math.ceil(24 * Math.max(1, deviceScaleFactor))}px`);
 				await expect.poll(() => canvas.evaluate((element, cursorSize) => {
 					const scale = Math.max(1, window.devicePixelRatio);
 					const style = getComputedStyle(element);
@@ -277,15 +287,15 @@ for (const { deviceScaleFactor, embedded } of [
 					}
 					return cursorBounds.every(box => box.left >= 0 && box.top >= 0 &&
 						box.right <= window.innerWidth && box.bottom <= window.innerHeight);
-				}, CURSOR_IMAGE_SIZE)).toBe(true);
+				}, cursorSize)).toBe(true);
 				for (const selector of ["#canvas-vertical-scrollbar", "#canvas-horizontal-scrollbar"]) {
 					const track = app.locator(selector);
 					await expect(track).toHaveClass(/is-visible/);
 					const box = await bounds(track);
 					await track.hover({ position: { x: box.width / 2, y: box.height / 2 } });
-					await expect(track).toHaveCSS("cursor", cursor("scrollbar-hover", "grab"));
+					await expect(track).toHaveCSS("cursor", cursor("scrollbar-hover", "grab", theme));
 					await page.mouse.down();
-					await expect(canvas).toHaveCSS("cursor", cursor("scrollbar-held", "grabbing"));
+					await expect(canvas).toHaveCSS("cursor", cursor("scrollbar-held", "grabbing", theme));
 					await page.mouse.up();
 					await expect(canvas).not.toHaveAttribute("data-cursor-held", /./);
 				}

@@ -56,7 +56,7 @@ async function createCursorPng(page: Page, size: number) {
 	return Buffer.from(png, "base64");
 }
 
-test("Space switches production cursor artwork with Blue and Pink without changing neutral surfaces or content", async ({ page, context }) => {
+test("Space cycles Blue, Pink and Red artwork and highlights without changing neutral surfaces or content", async ({ page, context }) => {
 	const environment = await mockBaselineEnvironment(context, themeDocument());
 	await installBaselineProbe(context);
 	await page.goto(NOTES_ORIGIN);
@@ -68,30 +68,42 @@ test("Space switches production cursor artwork with Blue and Pink without changi
 	const cursors = await readCanvasCursorAssets(canvas);
 	const preloads = await page.locator("link[data-canvas-cursor-preload]").evaluateAll(links =>
 		links.map(link => link.getAttribute("href")));
-	await page.keyboard.press("Space");
-	await expect(canvas).toHaveAttribute("data-canvas-theme", "pink");
-	await expect(note).toHaveCSS("border-color", "rgba(168, 54, 113, 0.78)");
-	await expect(page.locator(".connection-line")).toHaveCSS("stroke", "rgba(168, 54, 113, 0.72)");
-	await expect(note.locator(".note-checklist-checkbox")).toHaveCSS("background-color", "rgb(161, 59, 117)");
-	expect(await neutralPresentation(canvas)).toEqual(before);
-	expect(await note.evaluate((element, previous) => element === previous, original)).toBe(true);
-	for (const asset of await readCanvasCursorAssets(canvas)) {
-		const filename = asset.name === "default" ? "normal" : asset.name === "scrollbar" ? "scrollbar-hover" : asset.name;
-		expect(asset.path).toBe(`/cursors/pink/${filename}.png`);
-		expect(asset).toMatchObject({ width: 24, height: 24, borderAlpha: 0 });
-		expect(asset.opaquePixels).toBeGreaterThan(50);
-		expect(asset.pinkPixels).toBeGreaterThan(0);
-		expect(asset.hotspotX).toBeGreaterThanOrEqual(0);
-		expect(asset.hotspotX).toBeLessThan(24);
-		expect(asset.hotspotY).toBeGreaterThanOrEqual(0);
-		expect(asset.hotspotY).toBeLessThan(24);
-		if (!asset.name.endsWith("-held")) expect(asset.hotspotAlpha).toBeGreaterThan(0);
+	for (const { id, glow, checked, colorPixels, size, normalHotspot } of [
+		{ id: "pink", glow: "168, 54, 113", checked: "161, 59, 117", colorPixels: "pinkPixels", size: 24, normalHotspot: "5 2" },
+		{ id: "red", glow: "168, 54, 54", checked: "161, 59, 59", colorPixels: "redPixels", size: 31, normalHotspot: "7 2" },
+	] as const) {
+		await page.keyboard.press("Space");
+		await expect(canvas).toHaveAttribute("data-canvas-theme", id);
+		await expect(note).toHaveCSS("border-color", `rgba(${glow}, 0.78)`);
+		await expect(page.locator(".connection-line")).toHaveCSS("stroke", `rgba(${glow}, 0.72)`);
+		await expect(page.locator(".connection-arrowhead")).toHaveCSS("fill", `rgba(${glow}, 0.72)`);
+		await expect(note.locator(".note-checklist-checkbox")).toHaveCSS("background-color", `rgb(${checked})`);
+		expect(await page.locator("#canvas-vertical-scrollbar-thumb").evaluate(element =>
+			getComputedStyle(element).backgroundImage)).toContain(glow);
+		expect(await neutralPresentation(canvas)).toEqual(before);
+		expect(await note.evaluate((element, previous) => element === previous, original)).toBe(true);
+		for (const asset of await readCanvasCursorAssets(canvas)) {
+			const filename = asset.name === "default" ? "normal" : asset.name === "scrollbar" ? "scrollbar-hover" : asset.name;
+			const imageSize = id === "red" && ["click", "click-held", "scrollbar", "scrollbar-held"].includes(asset.name)
+				? 37 : size;
+			expect(asset.path).toBe(`/cursors/${id}/${filename}.png`);
+			expect(asset).toMatchObject({ width: imageSize, height: imageSize, borderAlpha: 0 });
+			expect(asset.opaquePixels).toBeGreaterThan(50);
+			expect(asset[colorPixels]).toBeGreaterThan(0);
+			expect(asset.hotspotX).toBeGreaterThanOrEqual(0);
+			expect(asset.hotspotX).toBeLessThan(imageSize);
+			expect(asset.hotspotY).toBeGreaterThanOrEqual(0);
+			expect(asset.hotspotY).toBeLessThan(imageSize);
+			if (!asset.name.endsWith("-held")) expect(asset.hotspotAlpha).toBeGreaterThan(0);
+		}
+		await expect(canvas).toHaveCSS("cursor", new RegExp(`/cursors/${id}/normal\\.png.* ${normalHotspot}, default$`));
+		await expect(canvas).toHaveCSS("--canvas-cursor-edge-inset",
+			await canvas.evaluate(() => `${Math.ceil(24 * Math.max(1, devicePixelRatio))}px`));
+		expect(await page.locator("link[data-canvas-cursor-preload]").evaluateAll(links =>
+			links.map(link => link.getAttribute("href")))).toEqual([
+			`/cursors/${id}/click-held.png`, `/cursors/${id}/scrollbar-held.png`,
+		]);
 	}
-	await expect(canvas).toHaveCSS("cursor", /\/cursors\/pink\/normal\.png.* 5 2, default$/);
-	expect(await page.locator("link[data-canvas-cursor-preload]").evaluateAll(links =>
-		links.map(link => link.getAttribute("href")))).toEqual([
-		"/cursors/pink/click-held.png", "/cursors/pink/scrollbar-held.png",
-	]);
 	await page.keyboard.down("Space");
 	await expect(canvas).toHaveAttribute("data-canvas-theme", "blue");
 	expect(await readCanvasCursorAssets(canvas)).toEqual(cursors);
@@ -104,13 +116,47 @@ test("Space switches production cursor artwork with Blue and Pink without changi
 		await page.keyboard.press(`${modifier}+Space`);
 		await expect(canvas).toHaveAttribute("data-canvas-theme", "blue");
 	}
-	await page.keyboard.press("Space");
-	await expect(canvas).toHaveAttribute("data-canvas-theme", "pink");
-	await page.keyboard.press("Space");
-	await expect(canvas).toHaveAttribute("data-canvas-theme", "blue");
+	for (const id of ["pink", "red", "blue"]) {
+		await page.keyboard.press("Space");
+		await expect(canvas).toHaveAttribute("data-canvas-theme", id);
+	}
 	await expect(note).toHaveCSS("border-color", "rgba(36, 74, 114, 0.78)");
 	expect(environment.attempts).toHaveLength(0);
 	expect(await page.evaluate(() => [window.notesBaseline.broadcasts, window.notesBaseline.storage.length])).toEqual([0, 0]);
+});
+
+test("theme switching leaves scrollbar tracks, thumbs and chrome geometry unchanged", async ({ page, context }) => {
+	const environment = await mockBaselineEnvironment(context, themeDocument());
+	await page.goto(NOTES_ORIGIN);
+	await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
+	await page.evaluate(() => document.fonts.ready);
+	const canvas = page.locator("#canvas");
+	await expect(page.locator("#canvas-vertical-scrollbar")).toHaveClass(/is-visible/);
+	await expect(page.locator("#canvas-horizontal-scrollbar")).toHaveClass(/is-visible/);
+	const geometry = () => canvas.evaluate(async element => {
+		const targets = [
+			"#canvas-vertical-scrollbar", "#canvas-vertical-scrollbar-thumb",
+			"#canvas-horizontal-scrollbar", "#canvas-horizontal-scrollbar-thumb",
+			".toolbar", "#zoom-indicator",
+		].map(selector => {
+			const target = element.querySelector(selector);
+			if (!target) throw new Error(`Missing theme geometry target ${selector}.`);
+			return target;
+		});
+		await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+		await Promise.all(targets.flatMap(target => target.getAnimations().map(animation => animation.finished)));
+		return targets.map(target => {
+			const { x, y, width, height } = target.getBoundingClientRect();
+			return { x, y, width, height };
+		});
+	});
+	const original = await geometry();
+	for (const theme of ["pink", "red", "blue"]) {
+		await page.keyboard.press("Space");
+		await expect(canvas).toHaveAttribute("data-canvas-theme", theme);
+		expect(await geometry()).toEqual(original);
+	}
+	expect(environment.attempts).toHaveLength(0);
 });
 
 test("Space remains native in note/title editing, composition, checkboxes, buttons and search", async ({ page, context }) => {
@@ -179,6 +225,11 @@ test("shared viewers can cycle themes without gaining edit access or writing con
 	await page.keyboard.press("Space");
 	await expect(page.locator("#canvas")).toHaveAttribute("data-canvas-theme", "pink");
 	await expect(page.locator(".connection-line")).toHaveCSS("stroke", "rgba(168, 54, 113, 0.72)");
+	await expect(page.locator('[data-item-id="theme-note"] .note-checklist-checkbox')).toBeDisabled();
+	await expect(page.locator('[data-item-id="theme-note"] .note-editor')).toHaveAttribute("contenteditable", "false");
+	await page.keyboard.press("Space");
+	await expect(page.locator("#canvas")).toHaveAttribute("data-canvas-theme", "red");
+	await expect(page.locator(".connection-line")).toHaveCSS("stroke", "rgba(168, 54, 54, 0.72)");
 	await expect(page.locator('[data-item-id="theme-note"] .note-checklist-checkbox')).toBeDisabled();
 	await expect(page.locator('[data-item-id="theme-note"] .note-editor')).toHaveAttribute("contenteditable", "false");
 	expect(environment.getCloudWrites()).toHaveLength(0);
@@ -275,7 +326,7 @@ test("runtime themes change highlights and cursors without replacing content or 
 test.describe("theme cursor dimensions", () => {
 	test.use({ deviceScaleFactor: 2 });
 
-	test("a differently sized cursor theme refreshes DPR spacing and releases its owned preload lifecycle", async ({ page, context }) => {
+	test("different cursor dimensions retain fixed DPR spacing and release their owned preload lifecycle", async ({ page, context }) => {
 		await mockBaselineEnvironment(context, themeDocument());
 		await context.route(NOTES_ORIGIN, route => route.fulfill({ contentType: "text/html", body: "<html><head></head><body></body></html>" }));
 		await page.goto(NOTES_ORIGIN);
@@ -291,7 +342,7 @@ test.describe("theme cursor dimensions", () => {
 		const controls = await page.evaluateHandle(createCanvasThemeControls, options);
 		await expect(page.locator("link[data-canvas-cursor-preload]")).toHaveCount(2);
 		await controls.evaluate((controller, theme) => controller.setTheme(theme), defineCanvasTheme(createTestCanvasTheme(32)));
-		expect(await options.evaluate(options => options.canvas.style.getPropertyValue("--canvas-cursor-edge-inset"))).toBe("64px");
+		expect(await options.evaluate(options => options.canvas.style.getPropertyValue("--canvas-cursor-edge-inset"))).toBe("48px");
 		expect(await options.evaluate(options => options.count())).toBe(2);
 		await controls.evaluate((controller, theme) => controller.setTheme(theme), DEFAULT_CANVAS_THEME);
 		expect(await options.evaluate(options => options.canvas.style.getPropertyValue("--canvas-cursor-edge-inset"))).toBe("48px");

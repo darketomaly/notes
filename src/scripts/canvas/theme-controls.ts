@@ -8,6 +8,7 @@ interface CanvasThemeControlsOptions {
 
 export function createCanvasThemeControls({ canvas, theme, onDidChange }: CanvasThemeControlsOptions) {
 	const events = new AbortController();
+	const cursorEdgeInset = theme.cursorEdgeInset;
 	const existingPreloads = document.head.querySelectorAll<HTMLLinkElement>("link[data-canvas-cursor-preload]");
 	const ownedPreloads: HTMLLinkElement[] = [];
 	const preloads = theme.cursorPreloads.map((image, index) => {
@@ -26,7 +27,7 @@ export function createCanvasThemeControls({ canvas, theme, onDidChange }: Canvas
 	let disposed = false;
 
 	const syncEdgeInset = (): boolean => {
-		const inset = `${Math.ceil(activeTheme.cursorSize * Math.max(1, window.devicePixelRatio))}px`;
+		const inset = `${Math.ceil(cursorEdgeInset * Math.max(1, window.devicePixelRatio))}px`;
 		if (canvas.style.getPropertyValue("--canvas-cursor-edge-inset") === inset) return false;
 		canvas.style.setProperty("--canvas-cursor-edge-inset", inset);
 		return true;

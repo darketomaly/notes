@@ -1,5 +1,6 @@
 import { ITEM_TITLE_HEIGHT, NOTE_HEIGHT, type ImageItem, type NoteItem, type OrganizerItem } from "../model";
 import { attachInlineInputListener, isInlineInputComposing } from "./inline-input";
+import { refreshNoteChecklists } from "./note-checklists";
 
 type TitledItem = NoteItem | ImageItem | OrganizerItem;
 
@@ -32,6 +33,7 @@ export function applyOptionalItemTitleSize(element: HTMLElement, item: NoteItem 
 	element.style.height = item.height != null ? `${item.height + height}px` : "";
 	if (item.type === "note") {
 		element.style.minHeight = `${Math.max(NOTE_HEIGHT, item.minHeight ?? NOTE_HEIGHT) + height}px`;
+		refreshNoteChecklists(element);
 	}
 }
 

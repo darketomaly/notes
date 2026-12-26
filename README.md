@@ -10,6 +10,8 @@ All three item types reuse `items/item-title.ts` and `items/item-title.css` for 
 
 Opening **Add title** immediately pushes overlapping items below the original bottom using the same cascading 12-unit-clearance reflow as note auto-height, even before typing. Containing organizers grow and push external items; moved organizers carry their children. Actual geometry changes save while the title is still empty, without persisting placeholder text. An unfilled title disappears when editing finishes; renaming does not push again, and removing a title does not pull external items upward. Unchanged layout creates no extra save.
 
+Checklist checkboxes realign with their existing rows when a title appears or disappears, including empty headers and Undo/Redo, without waiting for another list edit. Native list HTML, checked state, control identity and note scrolling remain intact.
+
 Document schema **3** adds optional title strings through a non-destructive version-2 migration. Existing documents and asset references remain readable. Deploy a schema-3-capable Notes build and keep that capability on rollback; older schema-2 frontends cannot read the new documents. Existing backend JSON persistence is reused, with no database migration or new storage.
 
 ## Sharing model and contracts

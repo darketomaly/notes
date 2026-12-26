@@ -1,4 +1,4 @@
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { mockBaselineEnvironment } from "./fixtures/baseline-environment";
 import { simulateKeyboard } from "./fixtures/keyboard-viewport";
 import { createOwnDocument, mockNotesEnvironment, NOTES_ORIGIN, OWN_HOME_ID, SHARED_BOARD_ID, SHARED_QUERY } from "./fixtures/notes-environment";
@@ -34,6 +34,153 @@ async function open(context: BrowserContext, page: Page, html = checklist, heigh
 	document.camera = { x: 0, y: 0, zoom };
 	return openDocument(context, page, document);
 }
+
+async function expectChecklistAlignment(editor: Locator) {
+	await editor.evaluate(() => new Promise<void>(resolve => {
+		requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+	}));
+	const measurements = await editor.evaluate(element => {
+		const surface = element.parentElement?.querySelector(".note-checklist-controls");
+		if (!(surface instanceof HTMLElement)) throw new Error("Missing checklist controls.");
+		const bounds = element.getBoundingClientRect();
+		const controls = [...surface.querySelectorAll<HTMLInputElement>("input")];
+		const rows = [...element.querySelectorAll('li[data-note-list-style="checklist"]')];
+		return {
+			offset: surface.getBoundingClientRect().top - bounds.top,
+			rows: rows.map((row, index) => {
+				const content = row.querySelector(":scope > span, :scope > b, :scope > br");
+				const control = controls[index];
+				if (!content || !control) throw new Error("Missing checklist row or control.");
+				const range = document.createRange();
+				const text = content.firstChild;
+				if (text?.nodeType === Node.TEXT_NODE) {
+					range.setStart(text, 0);
+					range.setEnd(text, 1);
+				} else range.selectNode(content);
+				const line = range.getClientRects()[0];
+				if (!line) throw new Error("Missing native checklist line.");
+				const box = control.getBoundingClientRect();
+				return {
+					hidden: control.hidden, outside: line.bottom <= bounds.top || line.top >= bounds.bottom,
+					centerOffset: box.top + box.height / 2 - (line.top + line.height / 2),
+					gap: line.left - box.right, text: Boolean(text),
+				};
+			}),
+		};
+	});
+	expect(Math.abs(measurements.offset)).toBeLessThan(1);
+	for (const row of measurements.rows) {
+		expect(row.hidden).toBe(row.outside);
+		if (row.hidden) continue;
+		expect(Math.abs(row.centerOffset)).toBeLessThan(1);
+		if (row.text) expect(row.gap).toBeGreaterThan(0);
+	}
+}
+
+for (const height of [undefined, 260]) {
+	for (const zoom of [0.5, 2]) {
+		test(`${height ? "fixed" : "auto"} checklist title changes align existing rows immediately at ${zoom * 100}%`, async ({ context, page }) => {
+			await page.setViewportSize({ width: 1024, height: 1000 });
+			const html = '<ul><li data-note-list-style="checklist"><span>Parent task</span><ul>' +
+				'<li data-note-list-style="checklist"><span>Child task</span></li>' +
+				'<li data-note-list-style="checklist" data-note-checked="true"><b>A longer child task that wraps across multiple visual lines in this note</b></li>' +
+				'</ul></li><li data-note-list-style="checklist"><span style="color: #60a5fa">Last task</span></li>' +
+				'<li data-note-list-style="checklist"><br></li></ul>';
+			const document = fixture(html, height);
+			document.camera = { x: 0, y: 0, zoom };
+			const environment = await mockBaselineEnvironment(context, document);
+			await page.goto(NOTES_ORIGIN);
+			const editor = page.locator('[data-item-id="check-note"] .note-editor');
+			await expect(editor).toHaveAttribute("contenteditable", "false");
+			const note = page.locator('[data-item-id="check-note"]');
+			const title = note.locator(".item-title-header input");
+			const controls = note.locator(".note-checklist-checkbox");
+			const menu = async () => {
+				const bounds = await note.boundingBox();
+				if (!bounds) throw new Error("Missing checklist note.");
+				await note.click({ button: "right", position: { x: bounds.width / 2, y: 3 } });
+				await expect(page.locator("#context-menu")).toBeVisible();
+			};
+			await expect(controls).toHaveCount(5);
+			await expectChecklistAlignment(editor);
+			const originalHtml = await editor.innerHTML();
+			const originalHeight = await editor.evaluate(element => element.clientHeight);
+			const originalControls = await controls.elementHandles();
+			await menu();
+			await page.locator("[data-item-title-action='edit']").click();
+			await expect(title).toHaveValue("");
+			await expect(title).toBeFocused();
+			await expectChecklistAlignment(editor);
+			expect(await editor.evaluate(element => element.clientHeight)).toBe(originalHeight);
+			expect(environment.attempts).toHaveLength(0);
+			await title.fill("Backlog");
+			await title.press("Enter");
+			await expectChecklistAlignment(editor);
+			await menu();
+			await page.locator("[data-item-title-action='delete']").click();
+			await expect(title).toHaveCount(0);
+			await expectChecklistAlignment(editor);
+			const history = page.locator("#canvas-home-action");
+			await history.press("Control+z");
+			await expect(title).toHaveValue("Backlog");
+			await expectChecklistAlignment(editor);
+			await history.press("Control+Shift+z");
+			await expectChecklistAlignment(editor);
+			await expect(page.locator(".canvas-save-status-label")).toHaveText("Saved");
+			const writes = environment.attempts.length;
+			await menu();
+			await page.locator("[data-item-title-action='edit']").click();
+			await expectChecklistAlignment(editor);
+			await title.press("Escape");
+			await expect(title).toHaveCount(0);
+			await expectChecklistAlignment(editor);
+			await page.waitForTimeout(650);
+			expect(environment.attempts).toHaveLength(writes);
+			expect(await editor.innerHTML()).toBe(originalHtml);
+			for (const control of originalControls) expect(await control.evaluate(node => node.isConnected)).toBe(true);
+			await expect(page.getByRole("checkbox", { name: "A longer child task that wraps across multiple visual lines in this note", exact: true }))
+				.toBeChecked();
+		});
+	}
+}
+
+test("a scrolled checklist retains row alignment and scroll position when adding a title", async ({ context, page }) => {
+	const html = `<ul>${Array.from({ length: 14 }, (_, index) =>
+		`<li data-note-list-style="checklist"><span>Task ${index + 1}</span></li>`).join("")}</ul>`;
+	const document = fixture(html, 100);
+	const environment = await mockBaselineEnvironment(context, document);
+	await page.goto(NOTES_ORIGIN);
+	const note = page.locator('[data-item-id="check-note"]');
+	const editor = note.locator(".note-editor");
+	await expectChecklistAlignment(editor);
+	await editor.dblclick();
+	await editor.press("Control+End");
+	await expectChecklistAlignment(editor);
+	const scrollTop = await editor.evaluate(element => element.scrollTop);
+	expect(scrollTop).toBeGreaterThan(0);
+	const bounds = await note.boundingBox();
+	if (!bounds) throw new Error("Missing scrolled checklist note.");
+	await note.click({ button: "right", position: { x: bounds.width / 2, y: 3 } });
+	await expect(page.locator("#context-menu")).toBeVisible();
+	await page.locator("[data-item-title-action='edit']").click();
+	await expectChecklistAlignment(editor);
+	expect(await editor.evaluate(element => element.scrollTop)).toBe(scrollTop);
+	expect(environment.attempts).toHaveLength(0);
+	const title = note.locator(".item-title-header input");
+	await title.fill("Scrolled checklist");
+	await title.press("Enter");
+	await expectChecklistAlignment(editor);
+	await expect(page.getByRole("checkbox", { name: "Task 1", exact: true })).toBeHidden();
+	const last = page.getByRole("checkbox", { name: "Task 14", exact: true });
+	await last.check();
+	await expect(last).toBeChecked();
+	await expectChecklistAlignment(editor);
+	expect(await editor.evaluate(element => element.scrollTop)).toBe(scrollTop);
+	await expect(editor.locator("li")).toHaveCount(14);
+	await expect(editor.locator("li").last()).toHaveAttribute("data-note-checked", "true");
+	await expect(page.locator(".canvas-save-status-label")).toHaveText("Saved");
+	expect(environment.getDocument().rootBoard.items[0]).toMatchObject({ title: "Scrolled checklist", htmlContent: await editor.innerHTML() });
+});
 
 test("checklist interaction: dragging a note does not dim another note's disabled checks", async ({ context, page }) => {
 	const document = fixture();

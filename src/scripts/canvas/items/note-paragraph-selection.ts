@@ -5,8 +5,17 @@ let warnedUnavailable = false;
 
 export function getNoteParagraphRangeFromPoint(editor: HTMLElement, x: number, y: number): Range | null {
 	const caret = getNoteCaretRangeFromPoint(editor, x, y);
+	const paragraph = caret ? getNoteParagraphRange(editor, caret) : null;
+	if (!paragraph && !warnedUnavailable) {
+		warnedUnavailable = true;
+		console.warn("Note paragraph selection measurement is unavailable; keeping native selection.");
+	}
+	return paragraph;
+}
+
+export function getNoteParagraphRange(editor: HTMLElement, caret: Range): Range | null {
 	let paragraph: Range | null = null;
-	if (caret) {
+	if (editor.contains(caret.startContainer)) {
 		const range = editor.ownerDocument.createRange();
 		range.setStart(editor, 0);
 		range.collapse(true);
@@ -42,10 +51,6 @@ export function getNoteParagraphRangeFromPoint(editor: HTMLElement, x: number, y
 		};
 		visit(editor);
 		if (!paragraph) boundary(editor, editor.childNodes.length, editor, editor.childNodes.length);
-	}
-	if (!paragraph && !warnedUnavailable) {
-		warnedUnavailable = true;
-		console.warn("Note paragraph selection measurement is unavailable; keeping native selection.");
 	}
 	return paragraph;
 }

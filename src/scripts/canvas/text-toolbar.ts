@@ -232,7 +232,7 @@ export function createTextToolbarController({
 	const normalizeRichEditorContent = (editor: HTMLElement): void => {
 		const text = (editor.textContent ?? "").replace(/\u200B/g, "");
 		const isFocused = document.activeElement === editor;
-		if (text.trim() || isFocused || editor.querySelector("ul > li, ol > li")) {
+		if (text.trim() || isFocused || editor.querySelector("ul > li, ol > li, [data-note-indent]:not(:has([data-note-indent-root]))")) {
 			return;
 		}
 

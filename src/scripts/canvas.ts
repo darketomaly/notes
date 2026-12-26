@@ -3684,8 +3684,8 @@ export function initCanvas(): void {
 		undoHistory,
 		redoHistory,
 		isFormattingTarget: target => textToolbarController.isTargetInsideFormattingControls(target),
-		onListError: error => {
-			console.error("Failed to edit a note list.", error);
+		onEditError: error => {
+			console.error("Failed to format note content.", error);
 			statusPillController.show({ message: error.message, tone: "error", icon: "cross" });
 		},
 	};

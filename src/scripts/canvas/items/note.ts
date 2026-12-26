@@ -5,6 +5,7 @@ import { attachNoteSelection } from "./note-selection";
 import { getNoteParagraphRangeFromPoint } from "./note-paragraph-selection";
 import { attachNoteLists } from "./note-lists";
 import { attachNoteChecklists } from "./note-checklists";
+import { attachNoteIndent } from "./note-indent";
 
 export interface NoteItemRenderDeps {
 	canEditCurrentBoard: () => boolean;
@@ -29,7 +30,7 @@ export interface NoteItemRenderDeps {
 	undoHistory: () => boolean;
 	redoHistory: () => boolean;
 	isFormattingTarget: (target: EventTarget | null) => boolean;
-	onListError: (error: Error) => void;
+	onEditError: (error: Error) => void;
 }
 
 const noteScrollbars = new WeakMap<HTMLElement, NoteVerticalScrollbarControls>();
@@ -38,6 +39,7 @@ const noteEditFinishes = new WeakMap<HTMLElement, () => void>();
 const noteSelections = new WeakMap<HTMLElement, ReturnType<typeof attachNoteSelection>>();
 const noteLists = new WeakMap<HTMLElement, ReturnType<typeof attachNoteLists>>();
 const noteChecklists = new WeakMap<HTMLElement, ReturnType<typeof attachNoteChecklists>>();
+const noteIndents = new WeakMap<HTMLElement, ReturnType<typeof attachNoteIndent>>();
 
 export function finishNoteEditor(editor: HTMLElement): void {
 	noteEditFinishes.get(editor)?.();
@@ -56,6 +58,8 @@ export function disposeNoteItemElement(element: HTMLElement): void {
 	noteLists.delete(element);
 	noteChecklists.get(element)?.dispose();
 	noteChecklists.delete(element);
+	noteIndents.get(element)?.dispose();
+	noteIndents.delete(element);
 	noteEditors.delete(element);
 	const editor = element.querySelector<HTMLElement>(".note-editor");
 	if (editor) noteEditFinishes.delete(editor);
@@ -135,7 +139,11 @@ export function createNoteItemElement(
 	});
 	noteLists.set(note, attachNoteLists(editor, {
 		canEdit: () => deps.canEditCurrentBoard() && note.classList.contains("is-editing"),
-		onError: deps.onListError,
+		onError: deps.onEditError,
+	}));
+	noteIndents.set(note, attachNoteIndent(editor, {
+		canEdit: () => deps.canEditCurrentBoard() && note.classList.contains("is-editing"),
+		onError: deps.onEditError,
 	}));
 
 	const edit = (clientX: number, clientY: number): void => {

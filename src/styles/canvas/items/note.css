@@ -22,6 +22,8 @@
 
 .note-editor {
 	--note-list-indent: 1.25em;
+	--note-paragraph-indent: 1.25em;
+	--note-paragraph-min-width: 4em;
 	--note-bullet-marker: "-  ";
 
 	position: relative;
@@ -36,6 +38,18 @@
 	word-break: break-word;
 	overflow: visible;
 	outline: none;
+}
+
+.note-editor [data-note-indent] {
+	display: inline-block;
+	vertical-align: top;
+	margin-inline-start: calc(var(--note-paragraph-indent) * var(--note-indent-level, 1));
+	width: calc(100% - var(--note-paragraph-indent) * var(--note-indent-level, 1));
+}
+
+.note-editor [data-note-indent]:has([data-note-indent-root]) {
+	margin-inline-start: 0;
+	width: 100%;
 }
 
 .note-editor :is(ul, ol) {

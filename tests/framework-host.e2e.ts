@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import { type Page } from "@playwright/test";
+import { expect, test } from "./fixtures/native-scale";
 import { mockBaselineEnvironment } from "./fixtures/baseline-environment";
 import { installBaselineProbe, readBaselineProbe } from "./fixtures/baseline-probe";
 import { createBaselineDocument } from "./fixtures/baseline-document";
@@ -291,26 +292,34 @@ test.describe("responsive actual host", () => {
 			};
 			const environment = await mockBaselineEnvironment(context, document);
 			await installBaselineProbe(context);
-			await page.clock.install();
 			await page.goto(`${HOST_ORIGIN}/tools/${route}`);
 			const app = await appFrame(page);
 			await expect(app.locator(".note")).toBeVisible();
-			await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1_000)));
 			const before = await app.evaluate(() => ({ origin: performance.timeOrigin, url: location.href }));
 			let reloads = 0;
 			page.on("request", request => {
 				if (request.url().startsWith(NOTES_ORIGIN) && request.resourceType() === "document") reloads++;
 			});
 			await app.locator(".note").tap();
-			await page.clock.runFor(100);
-			await app.locator(".note").tap();
+			await expect(app.locator(".note")).toHaveClass(/is-selected/);
+			await app.locator('[data-canvas-action="actions"]').tap();
+			await app.getByRole("button", { name: "Edit note", exact: true }).tap();
 			await expect(app.locator(".note-editor")).toBeFocused();
 			await simulateKeyboard(page, 260);
-			await page.clock.runFor(100);
+			await expect.poll(async () => {
+				const box = await page.locator("[data-tool-frame]").boundingBox();
+				if (!box) throw new Error("Missing Notes iframe.");
+				return box.y + box.height;
+			}).toBeLessThanOrEqual(261);
 			const frame = await page.locator("[data-tool-frame]").boundingBox();
 			if (!frame) throw new Error("Missing Notes iframe.");
 			expect(frame.y + frame.height).toBeLessThanOrEqual(261);
 			for (const action of ["#editing-done-action", "#bold-action"]) {
+				await expect.poll(async () => {
+					const box = await app.locator(action).boundingBox();
+					if (!box) throw new Error("Missing keyboard editing action.");
+					return box.y + box.height;
+				}).toBeLessThanOrEqual(261);
 				const box = await app.locator(action).boundingBox();
 				if (!box) throw new Error("Missing keyboard editing action.");
 				expect(box.y).toBeGreaterThanOrEqual(0);
@@ -328,7 +337,6 @@ test.describe("responsive actual host", () => {
 			await app.locator("#editing-done-action").tap();
 			await expect.poll(() => environment.attempts.map(attempt => attempt.outcome)).toEqual(["committed"]);
 			await simulateKeyboard(page, 844);
-			await page.clock.runFor(1_000);
 			await expect(page.locator(".site-header")).toBeVisible();
 			expect(environment.attempts).toHaveLength(1);
 			expect(environment.getDocument().camera).toEqual({ x: 0, y: 0, zoom: 1 });

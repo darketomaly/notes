@@ -1,4 +1,5 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { type Locator, type Page } from "@playwright/test";
+import { expect, test } from "./fixtures/native-scale";
 import { mockBaselineEnvironment } from "./fixtures/baseline-environment";
 import { readCanvasCursorAssets, selectCanvasTheme } from "./fixtures/canvas-theme";
 import { createOwnDocument, HOST_ORIGIN, NOTES_ORIGIN, OWN_HOME_ID } from "./fixtures/notes-environment";
@@ -40,6 +41,7 @@ async function bounds(element: Locator) {
 }
 
 async function pressAtCenter(page: Page, element: Locator) {
+	await element.hover();
 	const box = await bounds(element);
 	const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 	await page.mouse.move(point.x, point.y);
@@ -232,11 +234,24 @@ test("canvas and note scrollbar tracks/thumbs retain the grip across target boun
 });
 
 for (const axis of ["vertical", "horizontal"]) {
-	test(`embedded ${axis} scrollbar owns its press and cancels on native capture loss`, async ({ page, context }) => {
+	test(`embedded ${axis} scrollbar isolates cursor updates and cancels on native capture loss`, async ({ page, context }) => {
 		const environment = await mockBaselineEnvironment(context, cursorDocument());
-		await page.goto(HOST_ORIGIN);
+		await page.goto(`${HOST_ORIGIN}/tools/note`);
+		if (process.env.NOTES_TEST_HOST_ORIGIN) {
+			await expect(page.locator("[data-tool-embed]")).toHaveClass(/is-loaded/);
+		}
 		const app = page.frameLocator("iframe");
 		await expect(app.locator("#board-breadcrumbs")).toHaveText("Home");
+		const session = await context.newCDPSession(page);
+		try {
+			await expect.poll(async () => {
+				const { targetInfos } = await session.send("Target.getTargets");
+				return targetInfos.some(target =>
+					target.type === "iframe" && target.url.startsWith(`${NOTES_ORIGIN}/`));
+			}).toBe(true);
+		} finally {
+			await session.detach();
+		}
 		const canvas = app.locator("#canvas");
 		const track = app.locator(`#canvas-${axis}-scrollbar`);
 		const thumb = app.locator(`#canvas-${axis}-scrollbar-thumb`);
@@ -281,10 +296,40 @@ for (const axis of ["vertical", "horizontal"]) {
 		await expect(editor).toBeFocused();
 		await page.mouse.up();
 
-		await pressAtCenter(page, thumb);
-		const frame = await bounds(page.locator("iframe"));
-		await page.mouse.move(start.x, frame.y - 4, { steps: 5 });
-		await page.mouse.up();
+		await thumb.hover();
+		const thumbBox = await bounds(thumb);
+		const frameBox = await page.locator("iframe").evaluate(element => {
+			const box = element.getBoundingClientRect();
+			return { x: box.x + element.clientLeft, y: box.y + element.clientTop, top: box.y };
+		});
+		const capturedFrame = page.frames().find(frame => frame.url().startsWith(`${NOTES_ORIGIN}/`));
+		if (!capturedFrame) throw new Error("Missing isolated Notes frame.");
+		const heldPoint = {
+			x: thumbBox.x + thumbBox.width / 2 - frameBox.x,
+			y: thumbBox.y + thumbBox.height / 2 - frameBox.y,
+		};
+		const outsideY = frameBox.top - 4 - frameBox.y;
+		// DevTools re-hit-tests root-page input instead of honoring cross-renderer capture.
+		const input = await context.newCDPSession(capturedFrame);
+		try {
+			await input.send("Input.dispatchMouseEvent", {
+				type: "mousePressed", ...heldPoint, button: "left", buttons: 1, clickCount: 1,
+			});
+			expect(await isCaptured()).toBe(true);
+			for (let step = 1; step <= 5; step++) {
+				await input.send("Input.dispatchMouseEvent", {
+					type: "mouseMoved", x: heldPoint.x,
+					y: heldPoint.y + (outsideY - heldPoint.y) * step / 5,
+					button: "left", buttons: 1,
+				});
+			}
+			await input.send("Input.dispatchMouseEvent", {
+				type: "mouseReleased", x: heldPoint.x, y: outsideY,
+				button: "left", buttons: 0, clickCount: 1,
+			});
+		} finally {
+			await input.detach();
+		}
 		await expect(canvas).not.toHaveAttribute("data-cursor-held", /./);
 		await expect(thumb).not.toHaveClass(/is-dragging/);
 		expect(await isCaptured()).toBe(false);
@@ -307,7 +352,10 @@ for (const { deviceScaleFactor, embedded, theme = "blue", cursorSize = CURSOR_IM
 
 		test("the entire scaled hover/held cursor fits at every canvas scrollbar endpoint", async ({ page, context }) => {
 			const environment = await mockBaselineEnvironment(context, cursorDocument());
-			await page.goto(embedded ? HOST_ORIGIN : NOTES_ORIGIN);
+			await page.goto(embedded ? `${HOST_ORIGIN}/tools/note` : NOTES_ORIGIN);
+			if (embedded && process.env.NOTES_TEST_HOST_ORIGIN) {
+				await expect(page.locator("[data-tool-embed]")).toHaveClass(/is-loaded/);
+			}
 			const app = embedded ? page.frameLocator("iframe") : page;
 			await expect(app.locator("#board-breadcrumbs")).toHaveText("Home");
 			const canvas = app.locator("#canvas");
@@ -355,6 +403,7 @@ for (const { deviceScaleFactor, embedded, theme = "blue", cursorSize = CURSOR_IM
 					await expect(track).toHaveClass(/is-visible/);
 					const box = await bounds(track);
 					await track.hover({ position: { x: box.width / 2, y: box.height / 2 } });
+					await expect.poll(() => track.evaluate(element => element.matches(":hover"))).toBe(true);
 					await expect(track).toHaveCSS("cursor", cursor("scrollbar-hover", "grab", theme));
 					await page.mouse.down();
 					await expect(canvas).toHaveCSS("cursor", cursor("scrollbar-held", "grabbing", theme));

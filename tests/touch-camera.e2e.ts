@@ -1,4 +1,5 @@
-import { expect, test, type Frame, type Page } from "@playwright/test";
+import { type Frame, type Page } from "@playwright/test";
+import { expect, test } from "./fixtures/native-scale";
 import { contact, touchSession } from "./fixtures/touch-input";
 import { mockBaselineEnvironment } from "./fixtures/baseline-environment";
 import { installBaselineProbe, readBaselineProbe } from "./fixtures/baseline-probe";
@@ -34,6 +35,16 @@ async function camera(app: Page | Frame) {
 async function bounds(app: Page | Frame) {
 	const box = await app.locator("#canvas").boundingBox();
 	if (!box) throw new Error("Missing canvas bounds.");
+	if ("page" in app) {
+		const element = await app.frameElement();
+		const border = await element.evaluate(element => {
+			if (!(element instanceof Element)) throw new Error("Missing iframe element.");
+			return { x: element.clientLeft, y: element.clientTop };
+		});
+		await element.dispose();
+		box.x += border.x;
+		box.y += border.y;
+	}
 	return box;
 }
 

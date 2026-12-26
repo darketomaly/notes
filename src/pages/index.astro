@@ -5,6 +5,8 @@ import Canvas from "../components/Canvas.astro";
 import { createNotesSeoMetadata } from "../lib/notes-seo";
 import { DEFAULT_CANVAS_THEME } from "../scripts/canvas/themes";
 
+// Avoid Chromium's cross-frame cursor bounds bug in same-site embeds.
+Astro.response.headers.set("Origin-Agent-Cluster", "?1");
 const seo = createNotesSeoMetadata(Astro.url);
 ---
 

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures/native-scale";
 import { createBaselineDocument } from "./fixtures/baseline-document";
 import { mockBaselineEnvironment } from "./fixtures/baseline-environment";
 import { attachBaseline, distribution, installBaselineProbe, readBaselineProbe } from "./fixtures/baseline-probe";

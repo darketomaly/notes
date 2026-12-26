@@ -91,7 +91,10 @@ export function createItemCommandControls(options: ItemCommandControlsOptions) {
 				return;
 			}
 			if (!ids.size) return;
-			if (item && (item.type === "note" || item.type === "group")) button(menu, item.type === "group" ? "Open group" : "Edit note", () => { closeMenu(); options.edit(item); });
+			if (item && (item.type === "note" || item.type === "group")) {
+				const edit = button(menu, item.type === "group" ? "Open group" : "Edit note", () => { closeMenu(); options.edit(item); });
+				if (item.type === "note") edit.classList.add("item-command-edit-note");
+			}
 			button(menu, ids.size > 1 ? "Copy selected items" : "Copy item", () => { options.copy(ids); closeMenu(); });
 			button(menu, "Move to...", () => open("Move to", ids, () => {
 				const destinations = actions.moveDestinations(ids);

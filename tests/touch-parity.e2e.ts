@@ -108,6 +108,21 @@ test("Select yields to explicit Rename and Add so native editors never inherit s
 	await expect(toolbar(page, "select")).toHaveAttribute("aria-pressed", "false");
 });
 
+for (const viewport of [{ width: 390, height: 844 }, { width: 1024, height: 768 }]) {
+	test(`touch Edit note remains available and exits Select at ${viewport.width}px`, async ({ context, page }) => {
+		await page.setViewportSize(viewport);
+		const environment = await open(context, page);
+		await toolbar(page, "select").tap();
+		await actions(page, "first");
+		await action(page, "Edit note").tap();
+		await expect(item(page, "first").locator(".note-editor")).toBeFocused();
+		await expect(toolbar(page, "select")).toHaveAttribute("aria-pressed", "false");
+		await page.locator("#editing-done-action").tap();
+		await page.clock.runFor(2_500);
+		expect(environment.attempts).toHaveLength(0);
+	});
+}
+
 test("marquee selects in world coordinates, while pinch/cancel restores the prior selection", async ({ context, page }) => {
 	const environment = await open(context, page);
 	await toolbar(page, "select").tap();
@@ -377,8 +392,27 @@ test("connection cancellation and movement yield to the camera without opening a
 	await session.detach();
 });
 
-test.describe("desktop connection actions", () => {
+test.describe("desktop item and connection actions", () => {
 	test.use({ viewport: { width: 1024, height: 768 }, isMobile: false, hasTouch: false });
+	for (const viewport of [{ width: 1024, height: 768 }, { width: 390, height: 844 }]) {
+		test(`desktop menus omit Edit note while retaining double-click editing at ${viewport.width}px`, async ({ context, page }) => {
+			await page.setViewportSize(viewport);
+			const environment = await open(context, page);
+			await item(page, "first").click({ button: "right" });
+			await expect(page.locator("#context-menu")).toBeVisible();
+			await expect(action(page, "Edit note")).toBeHidden();
+			await expect(page.getByRole("button", { name: "Edit note", exact: true })).toHaveCount(0);
+			await expect(action(page, "Move to...")).toBeVisible();
+			await action(page, "Copy item").click();
+			await item(page, "group").click({ button: "right" });
+			await expect(action(page, "Open group")).toBeVisible();
+			await action(page, "Copy item").click();
+			await item(page, "first").locator(".note-editor").dblclick();
+			await expect(item(page, "first").locator(".note-editor")).toBeFocused();
+			await page.clock.runFor(2_500);
+			expect(environment.attempts).toHaveLength(0);
+		});
+	}
 	test("right click retains direct deletion and rendered undo/redo", async ({ context, page }) => {
 		const environment = await open(context, page);
 		const point = await connectionPoint(page, 6);

@@ -99,7 +99,10 @@ export function createItemCommandControls(options: ItemCommandControlsOptions) {
 			button(menu, "Move to...", () => open("Move to", ids, () => {
 				const destinations = actions.moveDestinations(ids);
 				if (!destinations.length) body.textContent = "No editable group or ancestor destinations.";
-				for (const target of destinations) button(body, target.label, () => perform(() => { actions.move(ids, target.board.id); close(); }));
+				for (const target of destinations) {
+					const control = button(body, target.label, () => perform(() => { actions.move(ids, target.board.id); close(); }));
+					control.className = "canvas-action-button";
+				}
 			}));
 		},
 		close,

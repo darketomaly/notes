@@ -3,6 +3,7 @@ import { mockBaselineEnvironment } from "./fixtures/baseline-environment";
 import { installBaselineProbe, readBaselineProbe } from "./fixtures/baseline-probe";
 import { contact, touchSession } from "./fixtures/touch-input";
 import { assertChromeLayout } from "./fixtures/responsive-chrome";
+import { selectCanvasTheme } from "./fixtures/canvas-theme";
 import { createOwnDocument, HOST_ORIGIN, mockNotesEnvironment, NOTES_ORIGIN, OWN_HOME_ID, SHARED_QUERY } from "./fixtures/notes-environment";
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -223,6 +224,88 @@ test("item menus retain Move to without the unrequested actions or zoom steps", 
 	await expect(page.locator("#zoom-menu button")).toHaveText(["Reset to 100%", "Center screen"]);
 	await page.clock.runFor(2_500);
 	expect(environment.attempts).toHaveLength(0);
+});
+
+test.describe("Move to submenu appearance", () => {
+	test.use({ hasTouch: false, isMobile: false });
+	for (const viewport of [{ width: 1280, height: 720 }, { width: 320, height: 480 }]) {
+		test(`right-click Move to matches Invite styles at ${viewport.width}px`, async ({ context, page }) => {
+			await page.setViewportSize(viewport);
+			const environment = await mockBaselineEnvironment(context, fixture());
+			await installBaselineProbe(context);
+			await page.goto(NOTES_ORIGIN);
+			await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
+			const appearance = (selector: string) => page.locator(selector).evaluate(async element => {
+				await Promise.all(element.getAnimations().map(animation => animation.finished));
+				const style = getComputedStyle(element);
+				return {
+					height: element.getBoundingClientRect().height,
+					surface: [style.padding, style.borderWidth, style.borderColor, style.borderStyle,
+						style.borderRadius, style.backgroundColor, style.boxShadow],
+					text: [style.color, style.fontFamily, style.fontSize, style.fontWeight,
+						style.lineHeight, style.letterSpacing],
+					outline: style.outline,
+				};
+			});
+			for (const theme of ["blue", "pink", "red"]) {
+				if (theme !== "blue") await selectCanvasTheme(page.locator("#canvas"), theme);
+				await item(page, "first").click({ button: "right" });
+				await action(page, "Move to...").click();
+				await expect(panel(page)).toBeVisible();
+				const close = panel(page).getByRole("button", { name: "Close item actions" });
+				const destination = panel(page).getByRole("button", { name: "Group: Child", exact: true });
+				const destinationSelector = "#item-command-panel [data-command-body] > button";
+				await page.mouse.move(0, 0);
+				await close.evaluate(button => button.blur());
+				const normal = await appearance(destinationSelector);
+				expect(await appearance("[data-command-close]")).toEqual(normal);
+				const surface = (await appearance("#item-command-panel")).surface;
+				const title = (await appearance("#item-command-title")).text;
+				if (viewport.width === 320) {
+					for (const control of [close, destination]) {
+						const bounds = await control.boundingBox();
+						if (!bounds) throw new Error("Missing Move to control.");
+						expect(bounds.width).toBeGreaterThanOrEqual(44);
+						expect(bounds.height).toBeGreaterThanOrEqual(44);
+					}
+				}
+				await destination.hover();
+				const hovered = await appearance(destinationSelector);
+				expect(hovered).not.toEqual(normal);
+				await close.hover();
+				expect(await appearance("[data-command-close]")).toEqual(hovered);
+				await page.mouse.move(0, 0);
+				await close.focus();
+				await page.keyboard.press("Tab");
+				await expect(destination).toBeFocused();
+				const focused = await appearance(destinationSelector);
+				await page.keyboard.press("Shift+Tab");
+				await expect(close).toBeFocused();
+				expect(await appearance("[data-command-close]")).toEqual(focused);
+				await page.keyboard.press("Escape");
+				await expect(panel(page)).toBeHidden();
+				await page.locator("#share-invite-button").click();
+				await expect(page.locator("#share-invite-popover")).toBeVisible();
+				expect((await appearance("#share-invite-popover")).surface).toEqual(surface);
+				expect((await appearance("#share-invite-title")).text).toEqual(title);
+				const cancel = page.locator("#share-invite-cancel-action");
+				expect(await appearance("#share-invite-cancel-action")).toEqual(normal);
+				await cancel.hover();
+				expect(await appearance("#share-invite-cancel-action")).toEqual(hovered);
+				await page.mouse.move(0, 0);
+				await page.locator("#share-link-button").focus();
+				await page.keyboard.press("Tab");
+				await expect(cancel).toBeFocused();
+				expect(await appearance("#share-invite-cancel-action")).toEqual(focused);
+				await cancel.press("Enter");
+				await expect(page.locator("#share-invite-popover")).toBeHidden();
+			}
+			expect(environment.attempts).toHaveLength(0);
+			const probe = await readBaselineProbe(page);
+			expect(probe.broadcasts).toBe(0);
+			expect(probe.storage).toHaveLength(0);
+		});
+	}
 });
 
 test("Move to carries an organizer's children/internal links and provides an ancestor return route", async ({ context, page }) => {

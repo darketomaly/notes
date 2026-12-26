@@ -47,7 +47,7 @@
 .canvas-chrome-footer .canvas-asset-upload { bottom: calc(100% + 8px); }
 .canvas-action-toolbar { display: none; }
 .canvas-action-toolbar[hidden], .share-roster-popover[hidden] { display: none; }
-.canvas-action-toolbar button, .share-roster-trigger, .share-roster-popover button {
+.canvas-action-toolbar button, .share-roster-trigger {
 	border: 1px solid #3b3d42;
 	border-radius: 0.4rem;
 	background: #232323;
@@ -56,7 +56,7 @@
 	cursor: var(--canvas-cursor-click, pointer);
 }
 .canvas-action-toolbar button:disabled { opacity: 0.45; cursor: var(--canvas-cursor-default, default); }
-.canvas-action-toolbar button:focus-visible, .share-roster-trigger:focus-visible, .share-roster-popover button:focus-visible {
+.canvas-action-toolbar button:focus-visible, .share-roster-trigger:focus-visible {
 	outline: 2px solid rgb(var(--canvas-focus-ring-rgb));
 	outline-offset: -2px;
 }
@@ -83,11 +83,10 @@
 	gap: 8px;
 	width: 100%;
 	margin-top: 4px;
-	padding: 6px;
 	text-align: left;
 	overflow-wrap: anywhere;
 }
-.share-roster-member .share-collaborators-avatar { flex-shrink: 0; }
+.share-roster-member .share-collaborators-avatar { width: 1rem; height: 1rem; flex-shrink: 0; }
 .context-menu, .share-invite-popover, .share-collaborator-popover { overflow: auto; overscroll-behavior: contain; min-width: 0; }
 .context-menu { width: 160px; }
 .share-invite-popover, .share-collaborator-popover { overflow-wrap: anywhere; }

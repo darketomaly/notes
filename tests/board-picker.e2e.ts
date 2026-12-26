@@ -78,7 +78,8 @@ for (const theme of ["blue", "pink", "red"]) {
 			expect(normal.background).toBe("rgba(255, 255, 255, 0.03)");
 			const panel = await appearance("#share-board-picker");
 			const target = row(page, 7, OWN_HOME_ID);
-			expect(await target.evaluate(element => getComputedStyle(element).fontSize)).toBe("16px");
+			const targetHeight = await target.evaluate(element => element.getBoundingClientRect().height);
+			const targetFontSize = await target.evaluate(element => getComputedStyle(element).fontSize);
 			if (width === 320) expect((await target.boundingBox())?.height).toBeGreaterThanOrEqual(44);
 			await target.hover();
 			const hover = await appearance(selector);
@@ -93,6 +94,10 @@ for (const theme of ["blue", "pink", "red"]) {
 			await expect(page.locator("#share-invite-popover")).toBeVisible();
 			expect(await appearance("#share-invite-popover")).toEqual(panel);
 			expect(await appearance("#share-invite-cancel-action")).toEqual(normal);
+			expect(await page.locator("#share-invite-cancel-action").evaluate(element =>
+				element.getBoundingClientRect().height)).toBe(targetHeight);
+			expect(await page.locator("#share-invite-cancel-action").evaluate(element =>
+				getComputedStyle(element).fontSize)).toBe(targetFontSize);
 			await page.locator("#share-invite-cancel-action").hover();
 			expect(await appearance("#share-invite-cancel-action")).toEqual(hover);
 			await page.mouse.move(0, 0);

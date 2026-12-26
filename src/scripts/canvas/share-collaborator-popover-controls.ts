@@ -88,7 +88,7 @@ export function createShareCollaboratorPopoverControls({
 					: "Removing this grant affects this board and its subboards. Other grants may still provide access.";
 				const button = document.createElement("button");
 				button.type = "button";
-				button.className = "share-collaborator-remove-action";
+				button.className = "canvas-action-button share-collaborator-remove-action";
 				button.dataset.grantIndex = String(index);
 				button.dataset.grantId = grant.grantId;
 				button.textContent = grant.isInherited ? "Remove inherited access"

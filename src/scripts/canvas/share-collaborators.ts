@@ -76,7 +76,7 @@ export function createShareCollaboratorsController({
 			const item = document.createElement("li");
 			const button = document.createElement("button");
 			button.type = "button";
-			button.className = "share-roster-member";
+			button.className = "canvas-action-button share-roster-member";
 			button.dataset.principalId = String(collaborator.principalUserId);
 			button.setAttribute("aria-haspopup", "dialog");
 			const label = document.createElement("span");

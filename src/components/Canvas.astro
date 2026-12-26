@@ -118,7 +118,7 @@ import CanvasActionButton from "./CanvasActionButton.astro";
 		aria-labelledby="share-roster-title" hidden>
 		<div class="share-roster-heading">
 			<h2 id="share-roster-title">Collaborators</h2>
-			<button type="button" data-roster-close>Close</button>
+			<CanvasActionButton data-roster-close="">Close</CanvasActionButton>
 		</div>
 		<ul data-roster-list aria-label="All collaborators"></ul>
 	</section>
@@ -307,13 +307,13 @@ import CanvasActionButton from "./CanvasActionButton.astro";
 	</div>
 	<div id="text-color-picker" class="text-color-picker" role="menu" aria-labelledby="text-color-title" hidden>
 		<p id="text-color-title" class="text-color-title">Text color</p>
-		<button type="button" class="text-color-default" role="menuitemradio" aria-checked="false"
+		<CanvasActionButton class="text-color-default" role="menuitemradio" aria-checked="false"
 			data-text-color="default" data-tooltip="Default" tabindex="0">
 			<span class="text-color-icon" aria-hidden="true">A</span>
 			Default
 			<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
 				stroke-width="2" aria-hidden="true"><path d="m5 12 4 4L19 6"></path></svg>
-		</button>
+		</CanvasActionButton>
 		<div class="text-color-grid" role="group" aria-label="Color palette">
 			{TEXT_COLOR_PALETTE.map(color => (
 				<button type="button" class="text-color-swatch" role="menuitemradio" aria-label={color.name}
@@ -329,17 +329,17 @@ import CanvasActionButton from "./CanvasActionButton.astro";
 	<div id="text-list-menu" class="text-list-menu" role="menu" aria-labelledby="text-list-title" hidden>
 		<p id="text-list-title" class="text-list-title">List style</p>
 		{NOTE_LIST_FORMATS.map(format => (
-			<button type="button" role="menuitemradio" aria-checked="false" data-note-list-style={format.style}
+			<CanvasActionButton role="menuitemradio" aria-checked="false" data-note-list-style={format.style}
 				data-tooltip={format.style === "checklist" ? format.label : `${format.label} list`} tabindex="-1">
 				<span class="text-list-option-icon" aria-hidden="true">
 					<span>{format.marker}</span>
-					<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor"
+					<svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor"
 						stroke-width="1.5" stroke-linecap="round"><path d="M1 4h16M1 9h16M1 14h16"></path></svg>
 				</span>
 				{format.label}
 				<svg class="text-list-check" width="16" height="16" viewBox="0 0 24 24" fill="none"
 					stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m5 12 4 4L19 6"></path></svg>
-			</button>
+			</CanvasActionButton>
 		))}
 	</div>
 	<div class="context-menu" id="context-menu" hidden>

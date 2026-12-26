@@ -72,22 +72,7 @@
 	align-items: center;
 	gap: 10px;
 	flex-shrink: 0;
-	min-height: 44px;
-	border: 1px solid transparent;
-	border-radius: 8px;
-	padding: 0 10px;
-	color: #e5e7ee;
-	background: transparent;
-	font: inherit;
 	text-align: left;
-	cursor: var(--canvas-cursor-click, pointer);
-}
-
-.text-list-menu button:hover,
-.text-list-menu button:focus-visible {
-	outline: 2px solid var(--glow-soft);
-	outline-offset: -2px;
-	background: rgba(255, 255, 255, 0.07);
 }
 
 .text-list-menu button[aria-checked="true"] {
@@ -96,7 +81,7 @@
 }
 
 .text-list-option-icon { display: inline-flex; align-items: center; gap: 5px; }
-.text-list-option-icon > span { width: 14px; text-align: center; }
+.text-list-option-icon > span { width: 14px; line-height: 1; text-align: center; }
 .text-list-check { margin-left: auto; visibility: hidden; }
 .text-list-menu button[aria-checked="true"] .text-list-check { visibility: visible; }
 

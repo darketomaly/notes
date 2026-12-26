@@ -22,6 +22,54 @@ function grantFor(boardId: string, login: string): NotesShareGrant {
 }
 
 for (const compact of [false, true]) {
+	test(`collaborator roster and removal buttons match Invite sizing (${compact ? "compact" : "desktop"})`, async ({ page, context }) => {
+		await page.setViewportSize(compact ? { width: 390, height: 844 } : { width: 1280, height: 800 });
+		const environment = await mockBaselineEnvironment(context, createBaselineDocument("workspace"));
+		environment.setGrants(OWN_HOME_ID, Array.from({ length: 6 }, (_, index) => ({
+			...grantFor(OWN_HOME_ID, `collaborator-${index}`),
+			grantId: String(901 + index), principalUserId: 901 + index,
+		})));
+		await installBaselineProbe(context);
+		await page.goto(NOTES_ORIGIN);
+		await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
+		const sizing = (selector: string) => page.locator(selector).evaluate(element => {
+			const style = getComputedStyle(element);
+			return { height: element.getBoundingClientRect().height, padding: style.padding, fontSize: style.fontSize };
+		});
+		await page.locator("#share-invite-button").click();
+		await expect(page.locator("#share-invite-popover")).toBeVisible();
+		await page.locator("#share-invite-popover").evaluate(async element => {
+			await Promise.all(element.getAnimations().map(animation => animation.finished));
+		});
+		const expected = await sizing("#share-invite-cancel-action");
+		await page.locator("#share-invite-cancel-action").click();
+		await page.getByRole("button", { name: "Show all 6 collaborators", exact: true }).click();
+		const roster = page.locator("#share-roster-popover");
+		await expect(roster).toBeVisible();
+		expect(await sizing("[data-roster-close]")).toEqual(expected);
+		await expect(roster.locator(".share-roster-member")).toHaveCount(6);
+		for (const member of await roster.locator(".share-roster-member").all()) {
+			expect(await member.evaluate(element => {
+				const style = getComputedStyle(element);
+				return { height: element.getBoundingClientRect().height, padding: style.padding, fontSize: style.fontSize };
+			})).toEqual(expected);
+		}
+		if (compact) expect(expected.height).toBeGreaterThanOrEqual(44);
+		await roster.getByRole("button", { name: "collaborator-0", exact: true }).click();
+		await expect(page.locator("#share-collaborator-popover")).toBeVisible();
+		await page.locator("#share-collaborator-popover").evaluate(async element => {
+			await Promise.all(element.getAnimations().map(animation => animation.finished));
+		});
+		expect(await sizing(".share-collaborator-remove-action")).toEqual(expected);
+		await expect(page.locator(".share-collaborator-remove-action")).toHaveCSS("color", "rgb(255, 213, 219)");
+		expect(environment.attempts).toHaveLength(0);
+		const probe = await readBaselineProbe(page);
+		expect(probe.broadcasts).toBe(0);
+		expect(probe.storage).toHaveLength(0);
+	});
+}
+
+for (const compact of [false, true]) {
 	test(`collaborator profile omits role labels and extra bottom space (${compact ? "compact" : "desktop"})`, async ({ page, context }) => {
 		await page.setViewportSize(compact ? { width: 390, height: 844 } : { width: 1280, height: 800 });
 		const environment = await mockBaselineEnvironment(context, createBaselineDocument("workspace"));

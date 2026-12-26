@@ -55,6 +55,47 @@ async function clickHidden(button: Locator) {
 	});
 }
 
+for (const viewport of [{ width: 1024, height: 900 }, { width: 390, height: 844 }]) {
+	test(`List choices and Default color match Invite height at ${viewport.width}px`, async ({ page, context }) => {
+		await page.setViewportSize(viewport);
+		const { app, editor, environment } = await open(context, page);
+		await page.clock.resume();
+		await app.locator("#share-invite-button").click();
+		await expect(app.locator("#share-invite-popover")).toBeVisible();
+		await app.locator("#share-invite-popover").evaluate(async element => {
+			await Promise.all(element.getAnimations().map(animation => animation.finished));
+		});
+		const height = await app.locator("#share-invite-cancel-action").evaluate(element =>
+			element.getBoundingClientRect().height);
+		await app.locator("#share-invite-cancel-action").click();
+		await editor.dblclick();
+		await expect(editor).toBeFocused();
+		await selectContents(editor, true);
+		const selected = await editor.evaluate(() => window.getSelection()?.toString());
+		await app.locator("#text-list-menu-action").click();
+		await expect(app.locator("#text-list-menu")).toBeVisible();
+		expect(await app.locator("#text-list-menu button").evaluateAll(elements => elements.map(element => ({
+			style: element.getAttribute("data-note-list-style"), height: element.getBoundingClientRect().height,
+		})))).toEqual(formats.map(format => ({ style: format.style, height })));
+		if (viewport.width === 390) expect(height).toBeGreaterThanOrEqual(44);
+		await page.keyboard.press("Escape");
+		await expect(editor).toBeFocused();
+		expect(await editor.evaluate(() => window.getSelection()?.toString())).toBe(selected);
+		await app.locator("#text-color-action").click();
+		await expect(app.locator("#text-color-picker")).toBeVisible();
+		expect(await app.locator(".text-color-default").evaluate(element =>
+			element.getBoundingClientRect().height)).toBe(height);
+		expect(await app.locator(".text-color-swatch").evaluateAll(elements => elements.every(element => {
+			const bounds = element.getBoundingClientRect();
+			return bounds.width >= 44 && bounds.height >= 44;
+		}))).toBe(true);
+		await page.keyboard.press("Escape");
+		await expect(editor).toBeFocused();
+		expect(await editor.evaluate(() => window.getSelection()?.toString())).toBe(selected);
+		expect(environment.attempts).toHaveLength(0);
+	});
+}
+
 for (const id of ["text-list-action", "text-list-menu-action"]) {
 	test(`double-clicking ${id}'s SVG does not create a canvas note`, async ({ page, context }) => {
 		const { app, editor, environment } = await open(context, page);

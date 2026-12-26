@@ -99,34 +99,23 @@ span.share-collaborator-profile-avatar {
 	color: #aeb6c5;
 }
 
-.share-collaborator-remove-action {
+.canvas-action-button.share-collaborator-remove-action {
 	margin-top: 0.5rem;
 	width: 100%;
-	border: 1px solid #6b3f47;
-	border-radius: 0.42rem;
-	padding: 0.38rem 0.62rem;
-	font: inherit;
-	font-size: 0.8rem;
-	font-weight: 600;
-	letter-spacing: 0.015em;
+	border-color: #6b3f47;
 	color: #ffd5db;
 	background: rgba(179, 71, 84, 0.2);
-	cursor: var(--canvas-cursor-click, pointer);
-	transition:
-		background-color 140ms ease,
-		border-color 140ms ease,
-		box-shadow 140ms ease;
 }
 
-.share-collaborator-remove-action:hover,
-.share-collaborator-remove-action:focus-visible {
+.canvas-action-button.share-collaborator-remove-action:hover,
+.canvas-action-button.share-collaborator-remove-action:focus-visible {
 	border-color: #825059;
 	background: rgba(179, 71, 84, 0.32);
 	box-shadow: 0 0 0 1px rgba(179, 71, 84, 0.3);
 	outline: none;
 }
 
-.share-collaborator-remove-action:disabled {
+.canvas-action-button.share-collaborator-remove-action:disabled {
 	opacity: 0.56;
 	cursor: var(--canvas-cursor-default, default);
 	box-shadow: none;

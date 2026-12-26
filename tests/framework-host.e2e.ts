@@ -9,6 +9,7 @@ import { mockAssetEnvironment } from "./fixtures/asset-environment";
 import { contact, touchSession } from "./fixtures/touch-input";
 import {
 	createOwnDocument, HOST_ORIGIN, mockNotesEnvironment, NOTES_ORIGIN, OWN_HOME_ID, SHARED_BOARD_ID, SHARED_QUERY,
+	SYNC_NAMESPACE,
 } from "./fixtures/notes-environment";
 
 declare global {
@@ -22,10 +23,57 @@ test.skip(!siteOrigin, "Requires the separately built framework-site loopback se
 
 async function appFrame(page: Page) {
 	await expect(page.locator("[data-tool-embed]")).toHaveClass(/is-loaded/);
+	await expect.poll(() => page.frames().some(candidate => candidate.url().startsWith(NOTES_ORIGIN))).toBe(true);
 	const frame = page.frames().find(candidate => candidate.url().startsWith(NOTES_ORIGIN));
 	if (!frame) throw new Error("Missing real ToolEmbed Notes frame.");
 	return frame;
 }
+
+test.describe("server-rendered embed links", () => {
+	test.use({ javaScriptEnabled: false });
+	for (const route of ["note", "notes"]) {
+		test(`real ${route} ToolEmbed starts at the requested board before host scripts run`, async ({ page, context }) => {
+			await mockNotesEnvironment(context, { authenticated: false });
+			const documentRequests: string[] = [];
+			page.on("request", request => {
+				if (request.url().startsWith(NOTES_ORIGIN) && request.resourceType() === "document") {
+					documentRequests.push(request.url());
+				}
+			});
+			await page.goto(`${HOST_ORIGIN}/tools/${route}?${SHARED_QUERY}&ownerUserId=42&workspaceId=other`);
+			const expectedUrl = `${NOTES_ORIGIN}/?${SHARED_QUERY}`;
+			await expect(page.locator("[data-tool-frame]")).toHaveAttribute("src", expectedUrl);
+			expect(documentRequests).toEqual([expectedUrl]);
+		});
+	}
+});
+
+test("the real host ignores a ready title from another board", async ({ page, context }) => {
+	await mockNotesEnvironment(context, { authenticated: false, sharedRole: "viewer" });
+	const url = `${HOST_ORIGIN}/tools/note?${SHARED_QUERY}`;
+	await page.goto(url);
+	const app = await appFrame(page);
+	await expect(app.locator("#canvas-no-access-title")).toHaveText("Please log in to view your cloud notes");
+	await expect(page).toHaveTitle(/Company/);
+	const title = await page.title();
+	const received = page.evaluate(({ namespace, origin }) => new Promise<void>(resolve => {
+		const onMessage = (event: MessageEvent) => {
+			if (event.origin !== origin || event.data?.namespace !== namespace ||
+				event.data?.kind !== "ready" || event.data?.boardId !== "stale-board") return;
+			window.removeEventListener("message", onMessage);
+			resolve();
+		};
+		window.addEventListener("message", onMessage);
+	}), { namespace: SYNC_NAMESPACE, origin: NOTES_ORIGIN });
+	await app.evaluate(namespace => {
+		parent.postMessage({
+			namespace, kind: "ready", boardId: "stale-board", pageTitle: "Notes",
+		}, "*");
+	}, SYNC_NAMESPACE);
+	await received;
+	await expect(page).toHaveURL(url);
+	await expect(page).toHaveTitle(title);
+});
 
 test("the real host preserves deep links, local navigation, saving and refresh", async ({ page, context }) => {
 	const document = createOwnDocument();
@@ -44,6 +92,7 @@ test("the real host preserves deep links, local navigation, saving and refresh",
 	});
 	await page.goto(`${HOST_ORIGIN}/tools/note?board=own-child&title=Child&ownerUserId=42&workspaceId=other`);
 	const app = await appFrame(page);
+	expect(documentRequests).toBe(1);
 	await expect(app.locator("#board-breadcrumbs")).toHaveText("Home/Child");
 	expect(await app.evaluate(() => {
 		const policy: unknown = Reflect.get(window.document, "permissionsPolicy") ??
@@ -88,6 +137,7 @@ test("the real host preserves deep links, local navigation, saving and refresh",
 	const refreshed = await appFrame(page);
 	await expect(refreshed.locator("#board-breadcrumbs")).toHaveText("Home");
 	await expect(refreshed.locator('[data-item-id="private-note"] .note-editor')).toHaveText("Saved through the real host");
+	expect(documentRequests).toBe(2);
 	expect(environment.getCloudWrites()).toHaveLength(1);
 });
 

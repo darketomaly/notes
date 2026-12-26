@@ -98,23 +98,28 @@ test("account changes hide the previous document before a shared-link resolver c
 	await expect(canvas.locator("#canvas-items-layer")).toContainText("Shared company note");
 });
 
-test("a logged-out shared link stays intact and resolves after login", async ({ page, context }) => {
-	const environment = await mockNotesEnvironment(context, {
-		authenticated: false,
-		sharedRole: "viewer",
-	});
-	const url = `${HOST_ORIGIN}/tools/note?${SHARED_QUERY}`;
-	await page.goto(url);
-	const canvas = page.frameLocator("iframe");
-	await expect(canvas.locator("#canvas-no-access-title")).toHaveText(LOGIN_MESSAGE);
-	await expect(page).toHaveURL(url);
+for (const route of ["note", "notes"]) {
+	for (const hashFallback of [false, true]) {
+		test(`a logged-out shared link stays intact and resolves after login (${route}, ${hashFallback ? "hash" : "query"})`, async ({ page, context }) => {
+			const environment = await mockNotesEnvironment(context, {
+				authenticated: false,
+				sharedRole: "viewer",
+			});
+			const suffix = hashFallback ? `?title=Company#board=${SHARED_BOARD_ID}` : `?${SHARED_QUERY}`;
+			const url = `${HOST_ORIGIN}/tools/${route}${suffix}`;
+			await page.goto(url);
+			const canvas = page.frameLocator("iframe");
+			await expect(canvas.locator("#canvas-no-access-title")).toHaveText(LOGIN_MESSAGE);
+			await expect(page).toHaveURL(url);
 
-	environment.setSession(true);
-	await canvas.locator("#canvas").evaluate(() => window.dispatchEvent(new Event("focus")));
-	await expect(canvas.locator("#board-breadcrumbs")).toHaveText("Company");
-	await expect(canvas.locator("#canvas-items-layer")).toContainText("Shared company note");
-	await expect(canvas.locator("#canvas-no-access-state")).toBeHidden();
-});
+			environment.setSession(true);
+			await canvas.locator("#canvas").evaluate(() => window.dispatchEvent(new Event("focus")));
+			await expect(canvas.locator("#board-breadcrumbs")).toHaveText("Company");
+			await expect(canvas.locator("#canvas-items-layer")).toContainText("Shared company note");
+			await expect(canvas.locator("#canvas-no-access-state")).toBeHidden();
+		});
+	}
+}
 
 for (const status of [401, 503]) {
 	test(`cloud load ${status} never exposes stored local notes`, async ({ page, context }) => {

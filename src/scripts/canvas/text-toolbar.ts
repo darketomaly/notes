@@ -158,9 +158,8 @@ export function createTextToolbarController({
 	};
 
 	const hide = (): void => {
-		colorControls.close();
+		colorControls.reset();
 		listControls.reset();
-		colorAction.style.removeProperty("--text-color-current");
 		textToolbar.hidden = true;
 		activeRichEditor = null;
 		activeRichNote = null;

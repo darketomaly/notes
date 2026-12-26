@@ -31,6 +31,7 @@
 	line-height: 1.35;
 	font: inherit;
 	color: #f5f5f5;
+	caret-color: var(--note-caret-color, auto);
 	white-space: pre-wrap;
 	word-break: break-word;
 	overflow: visible;

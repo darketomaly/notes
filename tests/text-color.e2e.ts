@@ -216,6 +216,7 @@ test("caret color changes only new typing and keeps native undo", async ({ page,
 	await select(editor, 5, 5);
 	await page.locator("#text-color-action").click();
 	await page.getByRole("menuitemradio", { name: "Blue", exact: true }).click();
+	await expect(editor).toHaveCSS("caret-color", "rgb(96, 165, 250)");
 	await page.clock.runFor(500);
 	expect(await editor.innerHTML()).toBe("Alpha");
 	expect(environment.attempts).toHaveLength(0);
@@ -225,6 +226,7 @@ test("caret color changes only new typing and keeps native undo", async ({ page,
 	await editor.press("Control+a");
 	await page.locator("#text-color-action").click();
 	await page.getByRole("menuitemradio", { name: "Default", exact: true }).click();
+	await expect(editor).toHaveCSS("caret-color", "rgb(245, 245, 245)");
 	expect((await renderedText(editor)).every(part => part.color === "rgb(245, 245, 245)")).toBe(true);
 	await saved(page, page.locator(".canvas-save-status-label"), environment, 2);
 	await editor.press("Control+z");
@@ -232,6 +234,83 @@ test("caret color changes only new typing and keeps native undo", async ({ page,
 	expect((await renderedText(editor)).some(part => part.color === "rgb(96, 165, 250)")).toBe(true);
 	await saved(page, page.locator(".canvas-save-status-label"), environment, 3);
 });
+
+test("an empty note paints the chosen caret color before typing without saving", async ({ page, context }) => {
+	const { editor, environment } = await open(context, page, "");
+	await page.locator("#text-color-action").click();
+	await page.getByRole("menuitemradio", { name: "Blue", exact: true }).click();
+	await expect(editor).toHaveCSS("caret-color", "rgb(96, 165, 250)");
+	await editor.evaluate(element => element.style.setProperty("caret-animation", "manual"));
+	const screenshot = await editor.screenshot({ caret: "initial", scale: "css" });
+	const bluePixels = await editor.evaluate(async (_, base64) => {
+		const image = new Image();
+		image.src = `data:image/png;base64,${base64}`;
+		await image.decode();
+		const canvas = document.createElement("canvas");
+		canvas.width = image.width;
+		canvas.height = image.height;
+		const context = canvas.getContext("2d");
+		if (!context) throw new Error("Caret screenshot pixel inspection is unavailable.");
+		context.drawImage(image, 0, 0);
+		const pixels = context.getImageData(0, 0, image.width, image.height).data;
+		let count = 0;
+		for (let offset = 0; offset < pixels.length; offset += 4) {
+			if (pixels[offset] === 96 && pixels[offset + 1] === 165 && pixels[offset + 2] === 250) count++;
+		}
+		return count;
+	}, screenshot.toString("base64"));
+	expect(bluePixels).toBeGreaterThanOrEqual(8);
+	await editor.evaluate(element => element.style.removeProperty("caret-animation"));
+	expect(await editor.innerHTML()).toBe("");
+	await page.clock.runFor(2_500);
+	expect(environment.attempts).toHaveLength(0);
+	const probe = await readBaselineProbe(page);
+	expect(probe.broadcasts).toBe(0);
+	expect(probe.storage).toHaveLength(0);
+	await page.locator("#text-color-action").click();
+	await page.getByRole("menuitemradio", { name: "Default", exact: true }).click();
+	await expect(editor).toHaveCSS("caret-color", "rgb(245, 245, 245)");
+	await page.keyboard.insertText("plain");
+	await saved(page, page.locator(".canvas-save-status-label"), environment, 1);
+	expect(await renderedText(editor)).toContainEqual({ text: "plain", color: "rgb(245, 245, 245)", bold: false });
+});
+
+for (const embedded of [false, true]) {
+	test(`caret follows recolored text at the empty right edge (${embedded ? "iframe" : "standalone"})`, async ({ page, context }) => {
+		const { app, editor, environment } = await open(context, page, "Alpha", embedded);
+		const color = app.locator("#text-color-action");
+		const picker = app.locator("#text-color-picker");
+		await editor.press("Control+a");
+		await color.click();
+		await picker.getByRole("menuitemradio", { name: "Red", exact: true }).click();
+		await editor.press("ArrowRight");
+		await expect(editor).toHaveCSS("caret-color", "rgb(248, 113, 113)");
+		expect(await editor.evaluate(() => window.getSelection()?.isCollapsed)).toBe(true);
+		await editor.press("Enter");
+		await expect(editor).toHaveCSS("caret-color", "rgb(248, 113, 113)");
+		const html = await editor.innerHTML();
+		await saved(page, app.locator(".canvas-save-status-label"), environment, 1);
+		await color.click();
+		await picker.getByRole("menuitemradio", { name: "Default", exact: true }).click();
+		await expect(editor).toHaveCSS("caret-color", "rgb(245, 245, 245)");
+		expect(await editor.innerHTML()).toBe(html);
+		await page.clock.runFor(500);
+		expect(environment.attempts).toHaveLength(1);
+		await page.keyboard.insertText("plain");
+		await saved(page, app.locator(".canvas-save-status-label"), environment, 2);
+		expect(await renderedText(editor)).toContainEqual({ text: "plain", color: "rgb(245, 245, 245)", bold: false });
+		await editor.press("ArrowUp");
+		await editor.press("Home");
+		await expect(editor).toHaveCSS("caret-color", "rgb(248, 113, 113)");
+		await editor.press("ArrowDown");
+		await editor.press("End");
+		await expect(editor).toHaveCSS("caret-color", "rgb(245, 245, 245)");
+		await page.clock.runFor(500);
+		expect(environment.attempts).toHaveLength(2);
+		await editor.blur();
+		expect(await editor.evaluate(element => element.style.getPropertyValue("--note-caret-color"))).toBe("");
+	});
+}
 
 test("Default resets only text color and retains existing Bold", async ({ page, context }) => {
 	const { editor, environment } = await open(context, page, "<b>Bold</b> plain");

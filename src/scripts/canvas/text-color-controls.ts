@@ -45,7 +45,12 @@ export function createTextColorControls({
 	const buttons = Array.from(picker.querySelectorAll<HTMLButtonElement>("button[data-text-color]"));
 	if (buttons.length !== TEXT_COLOR_PALETTE.length + 1) throw new Error("Missing text color choices.");
 	let session: FormattingSelection | null = null;
+	let caretEditor: HTMLElement | null = null;
 
+	const clearCaretColor = (): void => {
+		caretEditor?.style.removeProperty("--note-caret-color");
+		caretEditor = null;
+	};
 	const containsTarget = (target: EventTarget | null): boolean =>
 		target instanceof Node && picker.contains(target);
 	const isCurrent = (editor: HTMLElement): boolean => editor === getEditor() && editor.isConnected &&
@@ -79,13 +84,21 @@ export function createTextColorControls({
 	const refresh = (): void => {
 		const editor = getEditor();
 		if (!editor || !isCurrent(editor)) {
+			clearCaretColor();
 			close();
 			return;
 		}
 		const selection = window.getSelection();
-		if (!selection?.rangeCount || !editor.contains(selection.anchorNode) || !editor.contains(selection.focusNode)) return;
+		if (!selection?.rangeCount || !editor.contains(selection.anchorNode) || !editor.contains(selection.focusNode)) {
+			clearCaretColor();
+			return;
+		}
 		const color = normalizeColor(document.queryCommandValue("foreColor"));
 		const defaultColor = normalizeColor(getComputedStyle(editor).color);
+		if (caretEditor !== editor) clearCaretColor();
+		caretEditor = editor;
+		if (color) editor.style.setProperty("--note-caret-color", color);
+		else clearCaretColor();
 		action.style.setProperty("--text-color-current", color ?? "currentColor");
 		if (!session) return;
 		for (const button of buttons) {
@@ -189,11 +202,17 @@ export function createTextColorControls({
 	}, { signal: events.signal });
 	window.addEventListener("blur", () => close(), { signal: events.signal });
 	window.addEventListener("pagehide", () => close(), { signal: events.signal });
+	const reset = (): void => {
+		close();
+		clearCaretColor();
+		action.style.removeProperty("--text-color-current");
+	};
 	return {
 		close,
+		reset,
 		refresh,
 		position,
 		containsTarget,
-		dispose: (): void => { close(); events.abort(); },
+		dispose: (): void => { reset(); events.abort(); },
 	};
 }

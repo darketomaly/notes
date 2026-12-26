@@ -35,7 +35,7 @@ export function createEditingControls({
 	const isEditor = (element: Element | null): element is HTMLElement => element instanceof HTMLElement &&
 		canvas.contains(element) && Boolean(element.closest(".item.is-editing")) &&
 		(element.matches(".note-editor[contenteditable='true']") ||
-			element.matches(".group-item input:enabled, .organizer-header input:enabled"));
+			element.matches(".group-item input:enabled, .item-title-header input:enabled"));
 	const ownsFocus = (editor: HTMLElement): boolean => document.activeElement === editor ||
 		(editor.matches(".note-editor") &&
 			(toolbar.contains(document.activeElement) || colorPicker.contains(document.activeElement) || listMenu.contains(document.activeElement)));

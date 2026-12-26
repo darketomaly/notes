@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { type Board, type OrganizerItem, ORGANIZER_HEADER_HEIGHT } from "./model";
+import { type Board, type OrganizerItem, getItemFallbackSize, ORGANIZER_HEADER_HEIGHT } from "./model";
 import {
 	getOrganizerBodyBounds,
 	getOrganizerVerticalInsertIndex,
+	layoutOrganizerItems,
 	moveContainedItemToOrganizerIndex,
 	resolveOrganizerForPoint,
 } from "./organizer-layout";
@@ -24,6 +25,30 @@ function fixture() {
 }
 
 describe("organizer drop targeting", () => {
+	it("reports only real layout changes so empty-header growth and cleanup save without repeated writes", () => {
+		const { board, organizer } = fixture();
+		let headerHeight = 0;
+		const layout = () => layoutOrganizerItems({
+			board, organizerId: organizer.id, headerHeight: ORGANIZER_HEADER_HEIGHT,
+			getElement: () => undefined,
+			getItemFallbackSize: item => {
+				const size = getItemFallbackSize(item);
+				return { ...size, height: size.height + (item.id === "first" ? headerHeight : 0) };
+			},
+		});
+		expect(layout()).toBe(false);
+		headerHeight = 38;
+		expect(layout()).toBe(true);
+		expect(board.items.map(item => item.y)).toEqual([80, 128, 240, 314]);
+		expect(organizer.height).toBe(304);
+		expect(layout()).toBe(false);
+		headerHeight = 0;
+		expect(layout()).toBe(true);
+		expect(board.items.map(item => item.y)).toEqual([80, 128, 202, 276]);
+		expect(organizer.height).toBe(266);
+		expect(layout()).toBe(false);
+	});
+
 	it.each([
 		{ name: "first", pointerY: 123, expectedOrder: ["middle", "first", "last"] },
 		{ name: "last", pointerY: 341, expectedOrder: ["first", "last", "middle"] },

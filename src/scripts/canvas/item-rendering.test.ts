@@ -18,6 +18,21 @@ function fixture() {
 }
 
 describe("affected item rendering", () => {
+	it("updates retained note/image presentation when an optional title is added, edited or removed", () => {
+		const { rendering, board, note, create, remove } = fixture();
+		const image = { id: "image", type: "image" as const, x: 0, y: 0, width: 100, height: 80, title: "Photo" };
+		board.items.push(image);
+		rendering.sync(board);
+		create.mockClear();
+		note.title = "Plan";
+		image.title = "New photo";
+		expect(rendering.sync(board).updated).toEqual(["note", "image"]);
+		delete note.title;
+		expect(rendering.sync(board).updated).toEqual(["note"]);
+		expect(create).not.toHaveBeenCalled();
+		expect(remove).not.toHaveBeenCalled();
+	});
+
 	it("updates only a changed presentation and ignores unrelated child-board content", () => {
 		const { rendering, board, note, child, create, update, remove } = fixture();
 		child.title = "Changed descendant metadata";

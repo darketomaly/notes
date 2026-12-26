@@ -3,8 +3,9 @@ import type { Board, CanvasItem } from "./model";
 export function editorContentChanged(item: CanvasItem, incoming: CanvasItem | undefined): boolean {
 	if (!incoming || incoming.type !== item.type) return false;
 	if (item.type === "note" && incoming.type === "note") {
-		return item.htmlContent !== incoming.htmlContent || item.typingBold !== incoming.typingBold;
+		return item.htmlContent !== incoming.htmlContent || item.typingBold !== incoming.typingBold || item.title !== incoming.title;
 	}
+	if (item.type === "image" && incoming.type === "image") return item.title !== incoming.title;
 	if (item.type === "group" && incoming.type === "group") return item.title !== incoming.title;
 	if (item.type === "organizer" && incoming.type === "organizer") return item.title !== incoming.title;
 	return true;
@@ -19,6 +20,7 @@ function updateItem(target: CanvasItem, source: CanvasItem, resolveBoard: (board
 	target.x = source.x;
 	target.y = source.y;
 	if (target.type === "note" && source.type === "note") {
+		target.title = source.title;
 		target.htmlContent = source.htmlContent;
 		target.typingBold = source.typingBold;
 		target.width = source.width;
@@ -33,6 +35,7 @@ function updateItem(target: CanvasItem, source: CanvasItem, resolveBoard: (board
 		target.parentOrganizerId = source.parentOrganizerId;
 		target.board = resolveBoard(source.board);
 	} else if (target.type === "image" && source.type === "image") {
+		target.title = source.title;
 		target.src = source.src;
 		target.assetId = source.assetId;
 		target.width = source.width;

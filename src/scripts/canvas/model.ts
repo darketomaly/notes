@@ -4,7 +4,8 @@ export const GROUP_WIDTH = 150;
 export const GROUP_HEIGHT = 44;
 export const ORGANIZER_WIDTH = 360;
 export const ORGANIZER_HEIGHT = 220;
-export const ORGANIZER_HEADER_HEIGHT = 38;
+export const ITEM_TITLE_HEIGHT = 38;
+export const ORGANIZER_HEADER_HEIGHT = ITEM_TITLE_HEIGHT;
 export const ORGANIZER_BODY_INSET = 10;
 export const ORGANIZER_GRID_SIZE = 14;
 export const EDGE_PADDING = 12;
@@ -33,6 +34,7 @@ export interface BaseItem {
 
 export interface NoteItem extends BaseItem {
 	type: "note";
+	title?: string;
 	htmlContent: string;
 	typingBold: boolean;
 	width?: number;
@@ -53,6 +55,7 @@ export interface GroupItem extends BaseItem {
 
 export interface ImageItem extends BaseItem {
 	type: "image";
+	title?: string;
 	src?: string;
 	assetId?: string;
 	width: number;
@@ -113,17 +116,18 @@ export function getRelativePoint(
 }
 
 export function getItemFallbackSize(item: CanvasItem): { width: number; height: number } {
+	const titleHeight = (item.type === "note" || item.type === "image") && item.title?.trim() ? ITEM_TITLE_HEIGHT : 0;
 	if (item.type === "note") {
 		return {
 			width: item.width ?? NOTE_WIDTH,
-			height: item.height ?? item.minHeight ?? NOTE_HEIGHT,
+			height: (item.height ?? item.minHeight ?? NOTE_HEIGHT) + titleHeight,
 		};
 	}
 	if (item.type === "group") {
 		return { width: item.width ?? GROUP_WIDTH, height: GROUP_HEIGHT };
 	}
 	if (item.type === "image") {
-		return { width: item.width, height: item.height };
+		return { width: item.width, height: item.height + titleHeight };
 	}
 	return { width: item.width, height: item.height };
 }

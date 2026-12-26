@@ -17,6 +17,26 @@ function createRootBoardPayload(): Record<string, unknown> {
 }
 
 describe("parseCanvasDocumentValue", () => {
+	it("migrates version 2 and round-trips optional titles without changing content, assets or geometry", () => {
+		const original = {
+			version: 2, rootBoard: { ...createRootBoardPayload(), items: [
+				{ id: "note", type: "note", x: 10, y: 20, title: "Plan", htmlContent: "<b>Body</b>", typingBold: true, height: 80 },
+				{ id: "image", type: "image", x: 30, y: 40, title: "Photo", src: "original.png", width: 200, height: 100 },
+				{ id: "empty", type: "note", x: 0, y: 0, title: "   ", htmlContent: "", typingBold: false },
+			] }, boardPathIds: ["root"],
+		};
+		const parsed = parseCanvasDocumentValue(original);
+		expect(parsed).toMatchObject({ version: CANVAS_DOCUMENT_VERSION, rootBoard: { items: [
+			original.rootBoard.items[0], original.rootBoard.items[1], { id: "empty", title: undefined },
+		] } });
+		expect(original.version).toBe(2);
+		const wire = JSON.parse(serializeCanvasDocument(parsed!));
+		expect(wire.rootBoard.items[0].title).toBe("Plan");
+		expect(wire.rootBoard.items[1].title).toBe("Photo");
+		expect(wire.rootBoard.items[2]).not.toHaveProperty("title");
+		expect(parseCanvasDocumentValue(wire)).toEqual(parsed);
+	});
+
 	it("migrates version 1 without rewriting legacy image/background originals or view metadata", () => {
 		const original = {
 			version: 1,
@@ -32,7 +52,7 @@ describe("parseCanvasDocumentValue", () => {
 			metadata: { ownerId: "7", workspaceId: "default", updatedAt: "2026-01-01T00:00:00.000Z" },
 		};
 		const migrated = parseCanvasDocumentValue(original);
-		expect(migrated).toMatchObject({ ...original, version: 2 });
+		expect(migrated).toMatchObject({ ...original, version: CANVAS_DOCUMENT_VERSION });
 		expect(original.version).toBe(1);
 	});
 

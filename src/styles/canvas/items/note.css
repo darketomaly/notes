@@ -16,7 +16,7 @@
 	width: 240px;
 	min-width: 170px;
 	min-height: 46px;
-	padding: 0.55rem 0.65rem;
+	padding: calc(0.55rem + var(--optional-item-title-height, 0px)) 0.65rem 0.55rem;
 	overflow: hidden;
 }
 
@@ -68,7 +68,7 @@
 	cursor: var(--canvas-cursor-default, default);
 }
 
-.note.is-editing .note-editor {
+.note.is-editing:not(.is-title-editing) .note-editor {
 	cursor: text;
 	pointer-events: auto;
 	user-select: text;
@@ -83,7 +83,7 @@
 	-ms-overflow-style: none;
 }
 
-.note.is-height-locked.is-editing .note-editor {
+.note.is-height-locked.is-editing:not(.is-title-editing) .note-editor {
 	overflow: auto;
 }
 
@@ -93,7 +93,7 @@
 }
 
 .note-vertical-scrollbar {
-	top: 0.55rem;
+	top: calc(0.55rem + var(--optional-item-title-height, 0px));
 	right: 0.3rem;
 	bottom: 0.55rem;
 	z-index: 2;

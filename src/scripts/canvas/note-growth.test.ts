@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { type Board, type CanvasItem, type NoteItem, getItemFallbackSize } from "./model";
+import { type Board, type CanvasItem, type ImageItem, type NoteItem, getItemFallbackSize } from "./model";
 import { createNoteGrowthReflow } from "./note-growth";
 
 function note(id: string, x: number, y: number, width = 100): NoteItem {
@@ -20,6 +20,30 @@ function setup(items: CanvasItem[]) {
 }
 
 describe("note growth reflow", () => {
+	it.each(["note", "image"] as const)("pushes immediately for an empty %s title without repeating on typing or pulling on removal", type => {
+		const source: NoteItem | ImageItem = type === "note" ? note("source", 0, 0)
+			: { id: "source", type, x: 0, y: 0, width: 100, height: 80 };
+		const height = getItemFallbackSize(source).height;
+		const below = note("below", 0, height + 12);
+		const tail = note("tail", 0, height + 70);
+		const overlapping = note("overlapping", 0, height - 10);
+		const lateral = note("lateral", 100, height + 12);
+		const { reflow, moveItem, sizes } = setup([tail, overlapping, source, lateral, below]);
+		reflow.begin(source);
+		sizes.set(source.id, { width: 100, height: height + 38 });
+		expect(reflow.reflow(source)).toBe(true);
+		expect([below.y, tail.y]).toEqual([height + 50, height + 108]);
+		expect([overlapping.y, lateral.y]).toEqual([height - 10, height + 12]);
+		source.title = "Title";
+		expect(reflow.reflow(source)).toBe(false);
+		delete source.title;
+		sizes.delete(source.id);
+		expect(reflow.reflow(source)).toBe(false);
+		expect([below.y, tail.y]).toEqual([height + 50, height + 108]);
+		expect(moveItem).toHaveBeenCalledTimes(2);
+		reflow.finish(source);
+	});
+
 	it("pushes multiple branches and their downstream collisions regardless of board order", () => {
 		const source = note("source", 0, 0, 240);
 		const left = note("left", 0, 60);

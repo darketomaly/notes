@@ -1,7 +1,11 @@
 import { createCanvasDocumentSnapshot } from "./document";
-import { type Board, type CanvasItem, type NoteItem } from "./model";
+import { type Board, type CanvasItem, type ImageItem, type NoteItem } from "./model";
 
 export type CanvasNoteHistoryContent = Pick<NoteItem, "htmlContent" | "typingBold"> & {
+	displacedItemYs?: ReadonlyMap<string, number>;
+};
+
+export type CanvasTitleHistoryContent = Pick<NoteItem, "title"> & {
 	displacedItemYs?: ReadonlyMap<string, number>;
 };
 
@@ -32,6 +36,7 @@ export interface CanvasHistoryController {
 	commitTransaction: (token: number) => boolean;
 	abortTransaction: (token: number) => void;
 	recordNoteEdit: (boardId: string, noteId: string, before: CanvasNoteHistoryContent) => boolean;
+	recordTitleEdit: (boardId: string, itemId: string, before: CanvasTitleHistoryContent) => boolean;
 	undo: () => CanvasHistorySnapshot | null;
 	redo: () => CanvasHistorySnapshot | null;
 	canUndo: () => boolean;
@@ -114,22 +119,33 @@ export function createCanvasHistoryController({
 		return true;
 	};
 
-	const recordNoteEdit = (boardId: string, noteId: string, content: CanvasNoteHistoryContent): boolean => {
+	const recordItemEdit = (boardId: string, itemId: string, content: CanvasNoteHistoryContent | CanvasTitleHistoryContent): boolean => {
 		const live = getLiveState();
 		const path = resolveBoardPathById(live.rootBoard, boardId);
 		const board = path?.[path.length - 1];
-		const note = board?.items.find((item): item is NoteItem => item.id === noteId && item.type === "note");
+		const matchesItem = (item: CanvasItem): item is NoteItem | ImageItem => item.id === itemId &&
+			(item.type === "note" || (!("htmlContent" in content) && item.type === "image"));
+		const item = board?.items.find(matchesItem);
 		const moved = board?.items.some(item => content.displacedItemYs?.has(item.id) &&
 			content.displacedItemYs.get(item.id) !== item.y);
-		if (!note || (!moved && note.htmlContent === content.htmlContent && note.typingBold === content.typingBold)) return false;
+		if (!item) return false;
+		const changed = "htmlContent" in content
+			? item.type === "note" && (item.htmlContent !== content.htmlContent || item.typingBold !== content.typingBold)
+			: item.title !== content.title;
+		if (!moved && !changed) return false;
 		const after = snapshotFromLiveState(live);
 		const before = cloneSnapshot(after);
 		const previousPath = resolveBoardPathById(before.rootBoard, boardId);
 		const previousBoard = previousPath?.[previousPath.length - 1];
-		const previousNote = previousBoard?.items.find((item): item is NoteItem => item.id === noteId && item.type === "note");
-		if (!previousBoard || !previousNote) throw new Error("The edited note is missing from its normalized history snapshot.");
-		previousNote.htmlContent = content.htmlContent;
-		previousNote.typingBold = content.typingBold;
+		const previousItem = previousBoard?.items.find(matchesItem);
+		if (!previousBoard || !previousItem) throw new Error("The edited item is missing from its normalized history snapshot.");
+		if ("htmlContent" in content) {
+			if (previousItem.type !== "note") throw new Error("The edited note changed type in its history snapshot.");
+			previousItem.htmlContent = content.htmlContent;
+			previousItem.typingBold = content.typingBold;
+		} else {
+			previousItem.title = content.title;
+		}
 		for (const item of previousBoard.items) {
 			const y = content.displacedItemYs?.get(item.id);
 			if (y !== undefined) item.y = y;
@@ -166,7 +182,8 @@ export function createCanvasHistoryController({
 		beginTransaction,
 		commitTransaction,
 		abortTransaction,
-		recordNoteEdit,
+		recordNoteEdit: recordItemEdit,
+		recordTitleEdit: recordItemEdit,
 		undo,
 		redo,
 		canUndo: () => undoStack.length > 0,

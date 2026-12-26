@@ -254,6 +254,10 @@ export function createCanvasContextMenu({
 			}
 			showOrganizerMenu(organizerId, true);
 		} else if (imageTarget instanceof HTMLElement) {
+			if (imageTarget.classList.contains("is-editing")) {
+				close();
+				return;
+			}
 			const imageId = imageTarget.dataset.itemId;
 			if (!imageId || !deps.findImage(imageId)) {
 				close();

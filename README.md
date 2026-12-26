@@ -2,6 +2,16 @@
 
 Visual note-making canvas app for `notes.darketomaly.com`, with authenticated cloud persistence and multi-tab sync.
 
+## Optional note and image titles
+
+Untitled notes/images offer **Add title** in their item menu. Once titled, they offer **Edit title** and **Delete title**; double-click or double-tap the header to edit. Empty titles disappear. Native Enter/Escape/blur or mobile Done finishes editing, and title input saves while focused just like organizer names.
+
+All three item types reuse `items/item-title.ts` and `items/item-title.css` for organizer-style headers. Optional headers add 38 canvas units without replacing note text, shrinking image bodies or changing stored body dimensions; resizing, scrollbars, organizers and connections include that extra height. Adding, editing or clearing a note/image title records one Undo/Redo entry when editing finishes, including pushed items; Delete title remains a separate action. Toolbar Undo can finish a pending title edit, while Ctrl/Cmd+Z inside the focused title retains native text undo. Unchanged edits preserve redo and create no entry or extra save.
+
+Opening **Add title** immediately pushes overlapping items below the original bottom using the same cascading 12-unit-clearance reflow as note auto-height, even before typing. Containing organizers grow and push external items; moved organizers carry their children. Actual geometry changes save while the title is still empty, without persisting placeholder text. An unfilled title disappears when editing finishes; renaming does not push again, and removing a title does not pull external items upward. Unchanged layout creates no extra save.
+
+Document schema **3** adds optional title strings through a non-destructive version-2 migration. Existing documents and asset references remain readable. Deploy a schema-3-capable Notes build and keep that capability on rollback; older schema-2 frontends cannot read the new documents. Existing backend JSON persistence is reused, with no database migration or new storage.
+
 ## Sharing model and contracts
 
 - The client includes a typed sharing contract module at `src/scripts/canvas/sharing/contracts.ts`.
@@ -146,7 +156,7 @@ Deploy the schema-compatible backend first, then rebuild/deploy Notes. Use a dis
 
 `AGENTS.md` documents current behavior; `Live sync plan.md` is the authoritative roadmap. The obsolete local-saving handoff and the temporary TXT download have been removed after the operator verified the export. The 2E.3 legacy converter was discarded; future live sync starts with explicitly approved fresh content, not an HTML/image import or a permanent compatibility writer.
 
-Cleanup does not reset cloud notes or delete database/bucket data. Current authentication, snapshot saving, tab sync, schema-2 parsing and local-development image support remain active until their live replacements are verified. Backend SQL used to initialize those services is not obsolete migration tooling.
+Cleanup does not reset cloud notes or delete database/bucket data. Current authentication, snapshot saving, tab sync, schema-3 parsing (including legacy versions) and local-development image support remain active until their live replacements are verified. Backend SQL used to initialize those services is not obsolete migration tooling.
 
 ## Tooltip policy (mandatory for all future features)
 
@@ -235,6 +245,6 @@ Keep existing service variables unchanged. The Notes flag is the only additional
 ### 5) Rollback plan
 
 1. If backend sync is degraded, keep `framework-site` auth live and roll back `framework-backend` to last healthy release.
-2. If needed, roll back `notes` to a healthy authenticated-cloud, schema-2-capable build. Disable new private uploads with a rebuilt `PUBLIC_NOTES_PRIVATE_ASSETS_ENABLED=false` frontend if necessary; keep backend storage enabled for existing references. Do not deploy a pre-2E.2 reader or downgrade stored documents.
+2. If needed, roll back `notes` to a healthy authenticated-cloud, schema-3-capable build. Disable new private uploads with a rebuilt `PUBLIC_NOTES_PRIVATE_ASSETS_ENABLED=false` frontend if necessary; keep backend storage enabled for existing references. Do not deploy an older schema reader or downgrade stored documents.
 3. Keep session-secret compatibility (`AUTH_SESSION_SECRET`) unchanged during rollback.
 4. Re-run smoke test script after rollback confirmation.

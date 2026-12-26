@@ -5,9 +5,9 @@ import {
 	type CanvasDocumentCamera,
 	type CanvasDocument,
 } from "./document";
-import { createBoard, type Board } from "./model";
+import { createBoard, type Board, type ImageItem, type NoteItem } from "./model";
 import { createCanvasStateController } from "./state";
-import { createNoteEditHistoryController } from "./note-edit-history";
+import { createItemEditHistoryController } from "./item-edit-history";
 
 function createCameraNavigationFixture() {
 	const root = createBoard("Home");
@@ -60,11 +60,134 @@ function createCameraNavigationFixture() {
 }
 
 describe("createCanvasStateController", () => {
+	for (const type of ["note", "image"] as const) {
+		const titleFixture = () => {
+			const root = createBoard("Home");
+			const item: NoteItem | ImageItem = type === "note"
+				? { id: "item", type, x: 0, y: 0, htmlContent: "Body", typingBold: false }
+				: { id: "item", type, x: 0, y: 0, src: "original.png", width: 100, height: 80 };
+			const peer: NoteItem = { id: "peer", type: "note", x: 0, y: 100, htmlContent: "Peer", typingBold: false };
+			root.items.push(item, peer);
+			return { root, item, peer };
+		};
+
+		it(`records ${type} titles and pushed positions without reverting unrelated current content or saving again`, () => {
+			const { root, item, peer } = titleFixture();
+			const onDidChange = vi.fn();
+			const state = createCanvasStateController({ initialRootBoard: root, selectedItemIds: new Set(), onDidChange });
+			const edits = createItemEditHistoryController({ state, getScope: () => "own", onChange: vi.fn() });
+			edits.beginTitle(item);
+			const incoming = state.createDocumentSnapshot();
+			const incomingPeer = incoming.rootBoard.items[1];
+			if (incomingPeer.type !== "note") throw new Error("Missing peer note.");
+			incomingPeer.htmlContent = "Applied peer edit";
+			state.applyDocumentSnapshot(incoming, { preserveView: true });
+			item.title = "Edited title";
+			edits.trackItemMove(peer);
+			peer.y += 38;
+			edits.trackItemMove(peer);
+			peer.y += 20;
+			edits.update(item);
+			state.markDocumentMutation();
+			const revision = state.getRevision();
+			const metadata = state.getDocumentMetadata();
+			onDidChange.mockClear();
+			edits.finish(item);
+			expect(state.getRevision()).toBe(revision);
+			expect(state.getDocumentMetadata()).toEqual(metadata);
+			expect(onDidChange).not.toHaveBeenCalled();
+			state.undoHistory();
+			expect(root.items).toMatchObject([{ title: undefined }, { y: 100, htmlContent: "Applied peer edit" }]);
+			expect(state.canUndoHistory()).toBe(false);
+			state.redoHistory();
+			expect(root.items).toMatchObject([{ title: "Edited title" }, { y: 158, htmlContent: "Applied peer edit" }]);
+			expect(item.type === "note" ? item.htmlContent : item.src).toBe(type === "note" ? "Body" : "original.png");
+		});
+
+		it(`checkpoints ${type} title edits separately from intervening structural actions`, () => {
+			const { root, item } = titleFixture();
+			const state = createCanvasStateController({ initialRootBoard: root, selectedItemIds: new Set() });
+			const edits = createItemEditHistoryController({ state, getScope: () => "own", onChange: vi.fn() });
+			edits.beginTitle(item);
+			item.title = "Before action";
+			edits.update(item);
+			expect(edits.hasChanges()).toBe(true);
+			expect(edits.hasTextChanges()).toBe(false);
+			edits.checkpoint();
+			expect(edits.hasActive()).toBe(true);
+			expect(edits.hasChanges()).toBe(false);
+			const token = state.beginHistoryTransaction();
+			root.items.push({ id: "created", type: "note", x: 100, y: 0, htmlContent: "", typingBold: false });
+			state.commitHistoryTransaction(token);
+			item.title = "After action";
+			edits.update(item);
+			edits.finish(item);
+			state.undoHistory();
+			expect(item.title).toBe("Before action");
+			expect(root.items).toHaveLength(3);
+			state.undoHistory();
+			expect(root.items).toHaveLength(2);
+			state.undoHistory();
+			expect(item.title).toBeUndefined();
+			state.redoHistory();
+			state.redoHistory();
+			state.redoHistory();
+			expect(item.title).toBe("After action");
+			expect(root.items).toHaveLength(3);
+		});
+
+		it(`ignores unchanged ${type} titles, retains geometry-only undo and cancels invalid sessions`, () => {
+			const { root, item, peer } = titleFixture();
+			const state = createCanvasStateController({ initialRootBoard: root, selectedItemIds: new Set() });
+			let scope: string | null = "own";
+			const edits = createItemEditHistoryController({ state, getScope: () => scope, onChange: vi.fn() });
+			edits.beginTitle(item);
+			item.title = "Temporary";
+			edits.update(item);
+			item.title = undefined;
+			edits.update(item);
+			expect(edits.hasChanges()).toBe(false);
+			edits.finish(item);
+			expect(state.canUndoHistory()).toBe(false);
+			edits.beginTitle(item);
+			edits.trackItemMove(peer);
+			peer.y += 38;
+			edits.update(item);
+			expect(edits.hasChanges()).toBe(true);
+			edits.finish(item);
+			state.undoHistory();
+			expect(peer.y).toBe(100);
+			edits.beginTitle(item);
+			edits.finish(item);
+			expect(state.canRedoHistory()).toBe(true);
+			edits.beginTitle(item);
+			item.title = "New branch";
+			edits.update(item);
+			edits.finish(item);
+			expect(state.canRedoHistory()).toBe(false);
+			state.clearHistory();
+			edits.beginTitle(item);
+			item.title = "Outgoing";
+			edits.update(item);
+			scope = null;
+			edits.sync();
+			edits.finish(item);
+			expect(state.canUndoHistory()).toBe(false);
+			scope = "own";
+			edits.beginTitle(item);
+			item.title = "Removed";
+			root.items.splice(0, 1);
+			edits.finish(item);
+			expect(state.canUndoHistory()).toBe(false);
+			expect(root.items).toEqual([peer]);
+		});
+	}
+
 	it("checkpoints modeled input before an intervening structural action without closing editing", () => {
 		const root = createBoard("Home");
 		root.items.push({ id: "note", type: "note", x: 0, y: 0, htmlContent: "Original", typingBold: false });
 		const state = createCanvasStateController({ initialRootBoard: root, selectedItemIds: new Set() });
-		const edits = createNoteEditHistoryController({ state, getScope: () => "own", onChange: vi.fn() });
+		const edits = createItemEditHistoryController({ state, getScope: () => "own", onChange: vi.fn() });
 		const note = root.items[0];
 		if (note.type !== "note") throw new Error("Missing note.");
 		edits.begin(note);
@@ -98,7 +221,7 @@ describe("createCanvasStateController", () => {
 		const state = createCanvasStateController({ initialRootBoard: root, selectedItemIds: new Set(), onDidChange });
 		const snapshot = vi.spyOn(state, "createDocumentSnapshot");
 		let scope: string | null = "own";
-		const edits = createNoteEditHistoryController({ state, getScope: () => scope, onChange: vi.fn() });
+		const edits = createItemEditHistoryController({ state, getScope: () => scope, onChange: vi.fn() });
 		const note = root.items[0];
 		if (note.type !== "note") throw new Error("Missing note.");
 		edits.begin(note);
@@ -174,7 +297,7 @@ describe("createCanvasStateController", () => {
 			{ id: "last", type: "note", x: 0, y: 140, htmlContent: "Last", typingBold: false },
 		);
 		const state = createCanvasStateController({ initialRootBoard: root, selectedItemIds: new Set() });
-		const edits = createNoteEditHistoryController({ state, getScope: () => "own", onChange: vi.fn() });
+		const edits = createItemEditHistoryController({ state, getScope: () => "own", onChange: vi.fn() });
 		const [note, below, last] = root.items;
 		if (note.type !== "note" || below.type !== "note") throw new Error("Missing notes.");
 		edits.begin(note);
@@ -206,7 +329,7 @@ describe("createCanvasStateController", () => {
 			{ id: "below", type: "note", x: 0, y: 70, htmlContent: "Below", typingBold: false },
 		);
 		const state = createCanvasStateController({ initialRootBoard: root, selectedItemIds: new Set() });
-		const edits = createNoteEditHistoryController({ state, getScope: () => "own", onChange: vi.fn() });
+		const edits = createItemEditHistoryController({ state, getScope: () => "own", onChange: vi.fn() });
 		const [note, below] = root.items;
 		if (note.type !== "note") throw new Error("Missing note.");
 		edits.begin(note);

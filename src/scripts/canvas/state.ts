@@ -14,6 +14,7 @@ import {
 	resolveBoardPathByIds,
 	type CanvasHistorySnapshot,
 	type CanvasNoteHistoryContent,
+	type CanvasTitleHistoryContent,
 } from "./history";
 import { createBoard, type Board } from "./model";
 import { reconcileBoardContent } from "./content-reconcile";
@@ -65,6 +66,7 @@ export interface CanvasStateController {
 	commitHistoryTransaction: (token: number | null) => boolean;
 	cancelHistoryTransaction: (token: number | null) => void;
 	recordNoteEditHistory: (boardId: string, noteId: string, before: CanvasNoteHistoryContent) => boolean;
+	recordTitleEditHistory: (boardId: string, itemId: string, before: CanvasTitleHistoryContent) => boolean;
 	undoHistory: () => boolean;
 	redoHistory: () => boolean;
 	clearHistory: () => void;
@@ -218,6 +220,7 @@ export function createCanvasStateController({
 			historyController.abortTransaction(token);
 		},
 		recordNoteEditHistory: historyController.recordNoteEdit,
+		recordTitleEditHistory: historyController.recordTitleEdit,
 		undoHistory: () => {
 			const snapshot = historyController.undo();
 			if (!snapshot) {

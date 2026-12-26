@@ -24,10 +24,10 @@ export function getCanvasTouchSurface(
 	const element = item ?? connection ?? canvas;
 	if (!identities.has(element)) identities.set(element, nextIdentity++);
 	const resize = Boolean(target.closest(".item-resize-handle"));
-	const header = item?.querySelector(".organizer-header")?.getBoundingClientRect();
+	const header = item?.querySelector(".item-title-header")?.getBoundingClientRect();
 	const region = header && client.y <= header.bottom ? "header" : "body";
 	return {
-		key: `${identities.get(element)}:${item?.dataset.itemType === "organizer" ? region : "body"}`,
+		key: `${identities.get(element)}:${region}`,
 		element,
 		itemId: item?.dataset.itemId ?? null,
 		region,

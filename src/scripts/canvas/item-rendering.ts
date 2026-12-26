@@ -10,10 +10,10 @@ export interface CanvasBoardRenderChanges {
 function itemPresentation(item: CanvasItem): readonly unknown[] {
 	const position = [item.x, item.y, item.type === "organizer" ? undefined : item.parentOrganizerId];
 	switch (item.type) {
-		case "note": return [...position, item.width, item.height, item.minHeight, item.htmlContent, item.typingBold];
+		case "note": return [...position, item.width, item.height, item.minHeight, item.htmlContent, item.typingBold, item.title];
 		case "group": return [...position, item.width, item.title, item.board.id, item.backgroundImageUrl, item.backgroundAssetId];
 		case "organizer": return [...position, item.width, item.height, item.minWidth, item.minHeight, item.title];
-		case "image": return [...position, item.width, item.height, item.src, item.assetId];
+		case "image": return [...position, item.width, item.height, item.src, item.assetId, item.title];
 	}
 }
 

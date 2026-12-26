@@ -77,7 +77,7 @@ export function createCanvasTouchControls({
 			onBeforeCanvasGesture?.();
 			const active = document.activeElement;
 			if (active instanceof HTMLInputElement && canvas.contains(active) &&
-				active.closest(".group-item.is-editing, .organizer-item.is-editing") && getScope() !== null) {
+				active.closest(".group-item.is-editing, .item.is-title-editing") && getScope() !== null) {
 				active.blur();
 			}
 		}

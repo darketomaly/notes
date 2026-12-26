@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { createCanvasDocumentSnapshot } from "../src/scripts/canvas/document";
+import { CANVAS_DOCUMENT_VERSION, createCanvasDocumentSnapshot } from "../src/scripts/canvas/document";
 import { createOwnDocument, NOTES_ORIGIN, SHARED_QUERY, SHARED_BOARD_ID } from "./fixtures/notes-environment";
 import { mockAssetEnvironment, type ImageFilePayload } from "./fixtures/asset-environment";
 
@@ -50,7 +50,7 @@ test("new cloud images commit only finalized references, reload, duplicate and r
 	const image = saved.rootBoard.items.find(item => item.type === "image")!;
 	expect(image).toMatchObject({ assetId: expect.any(String), width: 100, height: 80 });
 	expect(image.src).toBeUndefined();
-	expect(saved.version).toBe(2);
+	expect(saved.version).toBe(CANVAS_DOCUMENT_VERSION);
 	await expect(page.locator(".image-item")).toHaveAttribute("data-asset-state", "ready");
 	await page.reload();
 	await expect(page.locator(".image-item")).toHaveAttribute("data-asset-state", "ready");

@@ -1,4 +1,4 @@
-import { type Board, type CanvasItem, type NoteItem } from "./model";
+import { type Board, type CanvasItem, type ImageItem, type NoteItem } from "./model";
 
 const NOTE_GROWTH_GAP = 12;
 
@@ -18,37 +18,39 @@ interface NoteGrowthOptions {
 	gap?: number;
 }
 
+type GrowingItem = NoteItem | ImageItem;
+
 export function createNoteGrowthReflow({
 	getBoard, getScope, getSize, moveItem, gap = NOTE_GROWTH_GAP,
 }: NoteGrowthOptions) {
-	let pending: { note: NoteItem; board: Board; scope: string; bounds: ItemBounds } | null = null;
+	let pending: { item: GrowingItem; board: Board; scope: string; bounds: ItemBounds } | null = null;
 	const measure = (item: CanvasItem): ItemBounds => ({ item, x: item.x, y: item.y, ...getSize(item) });
-	const getRoot = (note: NoteItem, board: Board): CanvasItem => note.parentOrganizerId
-		? board.items.find(item => item.type === "organizer" && item.id === note.parentOrganizerId) ?? note
-		: note;
+	const getRoot = (item: GrowingItem, board: Board): CanvasItem => item.parentOrganizerId
+		? board.items.find(candidate => candidate.type === "organizer" && candidate.id === item.parentOrganizerId) ?? item
+		: item;
 	const isCurrent = (): boolean => pending !== null && getScope() === pending.scope &&
-		getBoard() === pending.board && pending.board.items.includes(pending.note) &&
-		getRoot(pending.note, pending.board) === pending.bounds.item;
+		getBoard() === pending.board && pending.board.items.includes(pending.item) &&
+		getRoot(pending.item, pending.board) === pending.bounds.item;
 
 	return {
-		begin(note: NoteItem): void {
+		begin(item: GrowingItem): void {
 			const scope = getScope();
 			const board = getBoard();
-			if (pending?.note === note && isCurrent()) return;
-			pending = scope && board.items.includes(note)
-				? { note, board, scope, bounds: measure(getRoot(note, board)) }
+			if (pending?.item === item && isCurrent()) return;
+			pending = scope && board.items.includes(item)
+				? { item, board, scope, bounds: measure(getRoot(item, board)) }
 				: null;
 		},
-		reflow(note: NoteItem): void {
-			if (!pending || pending.note !== note) return;
+		reflow(item: GrowingItem): boolean {
+			if (!pending || pending.item !== item) return false;
 			const { board, bounds: previous } = pending;
 			if (!isCurrent()) {
 				pending = null;
-				return;
+				return false;
 			}
 			const current = measure(previous.item);
 			pending.bounds = current;
-			if (current.y !== previous.y || current.height <= previous.height) return;
+			if (current.y !== previous.y || current.height <= previous.height) return false;
 
 			const organizers = new Set(board.items.filter(item => item.type === "organizer").map(item => item.id));
 			const candidates = board.items.filter(item => item !== current.item &&
@@ -56,6 +58,7 @@ export function createNoteGrowthReflow({
 				.map(measure).sort((left, right) => left.y - right.y || left.item.id.localeCompare(right.item.id));
 			// Original bounds retain downward ordering even when growth crosses several rows.
 			const affected = [{ ...previous, width: current.width, bottom: current.y + current.height }];
+			let changed = false;
 			for (const candidate of candidates) {
 				let y = candidate.y;
 				for (const blocker of affected) {
@@ -65,6 +68,7 @@ export function createNoteGrowthReflow({
 					}
 				}
 				if (y === candidate.y) continue;
+				changed = true;
 				moveItem(candidate.item, y);
 				if (candidate.item.type === "organizer") {
 					for (const child of board.items) {
@@ -75,9 +79,10 @@ export function createNoteGrowthReflow({
 				}
 				affected.push({ ...candidate, bottom: y + candidate.height });
 			}
+			return changed;
 		},
-		finish(note: NoteItem): void {
-			if (pending?.note === note) pending = null;
+		finish(item: GrowingItem): void {
+			if (pending?.item === item) pending = null;
 		},
 		sync(): void {
 			if (pending && !isCurrent()) pending = null;

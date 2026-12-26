@@ -1,6 +1,7 @@
 import { GROUP_WIDTH, NOTE_WIDTH, type CanvasItem } from "../model";
 import { refreshImageResizeHandleContrast } from "./image";
 import { refreshNoteChecklists } from "./note-checklists";
+import { refreshItemTitle } from "./item-title";
 
 export function updateCanvasItemPresentation(element: HTMLElement, item: CanvasItem): void {
 	element.style.left = `${item.x}px`;
@@ -44,4 +45,5 @@ export function updateCanvasItemPresentation(element: HTMLElement, item: CanvasI
 			refreshImageResizeHandleContrast(element);
 		}
 	}
+	if (item.type !== "group") refreshItemTitle(element);
 }

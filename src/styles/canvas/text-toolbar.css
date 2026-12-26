@@ -46,7 +46,7 @@
 }
 
 @media (any-pointer: coarse), (max-width: 760px), (max-height: 500px) {
-	.note-editor[contenteditable="true"], .group-item input:enabled, .organizer-header input:enabled {
+	.note-editor[contenteditable="true"], .group-item input:enabled, .item-title-header input:enabled {
 		font-size: max(1rem, 16px);
 	}
 }

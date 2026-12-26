@@ -19,7 +19,8 @@
 .image-item img {
 	display: block;
 	width: 100%;
-	height: 100%;
+	height: calc(100% - var(--optional-item-title-height, 0px));
+	margin-top: var(--optional-item-title-height, 0px);
 	object-fit: cover;
 	pointer-events: none;
 	user-select: none;

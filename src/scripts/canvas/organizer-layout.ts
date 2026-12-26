@@ -65,13 +65,13 @@ export function layoutOrganizerItems({
 	getElement: (id: string) => HTMLElement | undefined;
 	getItemFallbackSize: (item: CanvasItem) => { width: number; height: number };
 	headerHeight: number;
-}): void {
+}): boolean {
 	const organizer = board.items.find(
 		(candidate): candidate is OrganizerItem =>
 			candidate.type === "organizer" && candidate.id === organizerId,
 	);
 	if (!organizer) {
-		return;
+		return false;
 	}
 	if (!organizer.minWidth) {
 		organizer.minWidth = organizer.width;
@@ -84,6 +84,7 @@ export function layoutOrganizerItems({
 	let cursorY = bounds.top;
 	let usedRight = bounds.left;
 	let usedBottom = bounds.top;
+	let changed = false;
 
 	const containedItems = board.items.filter(
 		(candidate): candidate is ContainableItem =>
@@ -96,6 +97,7 @@ export function layoutOrganizerItems({
 		const itemWidth = element?.offsetWidth ?? fallbackSize.width;
 		const itemHeight = element?.offsetHeight ?? fallbackSize.height;
 
+		if (contained.x !== bounds.left || contained.y !== cursorY) changed = true;
 		contained.x = bounds.left;
 		contained.y = cursorY;
 
@@ -119,6 +121,7 @@ export function layoutOrganizerItems({
 		Math.ceil(usedBottom - organizer.y + ORGANIZER_BODY_INSET),
 	);
 	if (requiredWidth !== organizer.width || requiredHeight !== organizer.height) {
+		changed = true;
 		organizer.width = requiredWidth;
 		organizer.height = requiredHeight;
 		const organizerElement = getElement(organizer.id);
@@ -127,6 +130,7 @@ export function layoutOrganizerItems({
 			organizerElement.style.height = `${organizer.height}px`;
 		}
 	}
+	return changed;
 }
 
 export interface OrganizerContainedItemBounds {

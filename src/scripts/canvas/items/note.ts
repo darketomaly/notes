@@ -134,15 +134,15 @@ export function createNoteItemElement(
 	});
 	noteChecklists.set(note, checklistControls);
 	const inputControls = attachInlineInputListener(editor, {
-		canEdit: () => deps.canEditCurrentBoard() && note.classList.contains("is-editing"),
+		canEdit: () => deps.canEditCurrentBoard() && note.classList.contains("is-editing") && editor.contentEditable === "true",
 		onInput: updateContent,
 	});
 	noteLists.set(note, attachNoteLists(editor, {
-		canEdit: () => deps.canEditCurrentBoard() && note.classList.contains("is-editing"),
+		canEdit: () => deps.canEditCurrentBoard() && note.classList.contains("is-editing") && editor.contentEditable === "true",
 		onError: deps.onEditError,
 	}));
 	noteIndents.set(note, attachNoteIndent(editor, {
-		canEdit: () => deps.canEditCurrentBoard() && note.classList.contains("is-editing"),
+		canEdit: () => deps.canEditCurrentBoard() && note.classList.contains("is-editing") && editor.contentEditable === "true",
 		onError: deps.onEditError,
 	}));
 
@@ -172,7 +172,7 @@ export function createNoteItemElement(
 	});
 
 	const finish = (): void => {
-		if (!note.classList.contains("is-editing")) return;
+		if (!note.classList.contains("is-editing") || editor.contentEditable !== "true") return;
 		checklistControls.resetHistoryCheckpoint();
 		deps.normalizeRichEditorContent(editor);
 		editor.contentEditable = "false";

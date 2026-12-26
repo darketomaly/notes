@@ -1,7 +1,7 @@
 import { type Board, type CanvasItem, type Connection } from "./model";
 import { isAssetId } from "./assets/contracts";
 
-export const CANVAS_DOCUMENT_VERSION = 2 as const;
+export const CANVAS_DOCUMENT_VERSION = 3 as const;
 export const LEGACY_CANVAS_DOCUMENT_VERSION = 0 as const;
 export const MIN_CANVAS_ZOOM = 0.25;
 export const MAX_CANVAS_ZOOM = 4;
@@ -64,6 +64,11 @@ export const CANVAS_DOCUMENT_MIGRATIONS: ReadonlyArray<CanvasDocumentMigrationSt
 	},
 	{
 		fromVersion: 1,
+		toVersion: 2,
+		migrate: document => ({ ...document, version: 2 }),
+	},
+	{
+		fromVersion: 2,
 		toVersion: CANVAS_DOCUMENT_VERSION,
 		migrate: document => ({ ...document, version: CANVAS_DOCUMENT_VERSION }),
 	},
@@ -470,6 +475,7 @@ function parseCanvasItem(value: unknown, activeBoardIds: Set<string>): CanvasIte
 		return {
 			...base,
 			type: "note",
+			title: parseString(value.title)?.trim() || undefined,
 			htmlContent: parseString(value.htmlContent) ?? "",
 			typingBold: Boolean(value.typingBold),
 			width: parseOptionalNumber(value.width),
@@ -500,6 +506,7 @@ function parseCanvasItem(value: unknown, activeBoardIds: Set<string>): CanvasIte
 		return {
 			...base,
 			type: "image",
+			title: parseString(value.title)?.trim() || undefined,
 			src: parseString(value.src) ?? (isAssetId(value.assetId) ? undefined : ""),
 			assetId: isAssetId(value.assetId) ? value.assetId.toLowerCase() : undefined,
 			width: parseNumber(value.width, 220),

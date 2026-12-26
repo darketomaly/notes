@@ -26,44 +26,6 @@
 		0 0 18px rgba(var(--glow-rgb), 0.26);
 }
 
-.organizer-header {
-	display: flex;
-	align-items: center;
-	height: 38px;
-	padding: 0 0.7rem;
-	border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-	background: #181818;
-}
-
-.organizer-header input {
-	width: 100%;
-	border: 0;
-	outline: 0;
-	padding: 0;
-	font: inherit;
-	font-weight: 700;
-	letter-spacing: 0.02em;
-	color: #f0f3fb;
-	background: transparent;
-}
-
-.organizer-header input:disabled {
-	opacity: 1;
-	cursor: var(--canvas-cursor-move, move);
-	pointer-events: none;
-}
-
-.organizer-item.is-editing {
-	cursor: var(--canvas-cursor-default, default);
-}
-
-.organizer-item.is-editing .organizer-header input {
-	cursor: text;
-	pointer-events: auto;
-	user-select: text;
-	-webkit-user-select: text;
-}
-
 .organizer-body {
 	height: calc(100% - 38px);
 	background: #1e1e1e;

@@ -33,7 +33,7 @@ export function createImageItemElement(item: ImageItem): HTMLElement {
 	imageItem.appendChild(image);
 	imageItem.appendChild(resizeHandle);
 
-	const updateHandleContrast = createImageHandleContrastUpdater(imageItem, image, resizeHandle);
+	const updateHandleContrast = createImageHandleContrastUpdater(image, resizeHandle);
 	imageHandleContrastUpdaters.set(imageItem, updateHandleContrast);
 	updateHandleContrast();
 
@@ -53,13 +53,12 @@ export function refreshImageResizeHandleContrast(imageItem: HTMLElement): void {
 		return;
 	}
 
-	const updateHandleContrast = createImageHandleContrastUpdater(imageItem, image, resizeHandle);
+	const updateHandleContrast = createImageHandleContrastUpdater(image, resizeHandle);
 	imageHandleContrastUpdaters.set(imageItem, updateHandleContrast);
 	updateHandleContrast();
 }
 
 function createImageHandleContrastUpdater(
-	imageItem: HTMLElement,
 	image: HTMLImageElement,
 	resizeHandle: HTMLElement,
 ): HandleContrastUpdater {
@@ -81,7 +80,7 @@ function createImageHandleContrastUpdater(
 		}
 
 		try {
-			const averageLuminance = getImageCornerLuminance(imageItem, image, sampleContext);
+			const averageLuminance = getImageCornerLuminance(image, sampleContext);
 			if (averageLuminance === null) {
 				return;
 			}
@@ -125,12 +124,11 @@ function createImageHandleContrastUpdater(
 }
 
 function getImageCornerLuminance(
-	imageItem: HTMLElement,
 	image: HTMLImageElement,
 	context: CanvasRenderingContext2D,
 ): number | null {
-	const targetWidth = Math.max(1, Math.round(imageItem.clientWidth));
-	const targetHeight = Math.max(1, Math.round(imageItem.clientHeight));
+	const targetWidth = Math.max(1, Math.round(image.clientWidth));
+	const targetHeight = Math.max(1, Math.round(image.clientHeight));
 	if (targetWidth <= 0 || targetHeight <= 0) {
 		return null;
 	}

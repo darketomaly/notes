@@ -63,6 +63,8 @@ import {
 import { createCanvasContextMenu } from "./canvas/context-menu";
 import { createCanvasChromeControls } from "./canvas/chrome-controls";
 import { createItemCommandControls } from "./canvas/item-command-controls";
+import { createItemTitleControls } from "./canvas/item-title-controls";
+import { editItemTitleElement } from "./canvas/items/item-title";
 import { resizeCanvasItem } from "./canvas/items/resize";
 import { createCanvasChromeLayout } from "./canvas/chrome-layout";
 import { createCanvasItemRendering } from "./canvas/item-rendering";
@@ -124,7 +126,7 @@ import { createCanvasSaveStatusController } from "./canvas/save-status";
 import { createCanvasRecoveryDocument, downloadCanvasRecoveryDocument } from "./canvas/recovery";
 import { createTextToolbarController } from "./canvas/text-toolbar";
 import { createEditingControls } from "./canvas/editing-controls";
-import { createNoteEditHistoryController } from "./canvas/note-edit-history";
+import { createItemEditHistoryController } from "./canvas/item-edit-history";
 import { createNoteGrowthReflow } from "./canvas/note-growth";
 import { createShareInviteControls } from "./canvas/share-invite-controls";
 import { createShareLinkControls } from "./canvas/share-link-controls";
@@ -517,7 +519,7 @@ export function initCanvas(): void {
 	let touchControls: ReturnType<typeof createCanvasTouchControls> | null = null;
 	const cursorControls = createCanvasCursorControls(dom.canvas);
 	let editingControls: ReturnType<typeof createEditingControls> | null = null;
-	let noteEditHistory: ReturnType<typeof createNoteEditHistoryController> | null = null;
+	let itemEditHistory: ReturnType<typeof createItemEditHistoryController> | null = null;
 	const finishInlineEditing = (editor: HTMLElement): void => { editor.blur(); finishNoteEditor(editor); };
 	const textToolbarController = createTextToolbarController({
 		canvas: dom.canvas,
@@ -643,10 +645,7 @@ export function initCanvas(): void {
 	const canvasState = createCanvasStateController({
 		selectedItemIds,
 		onWillNavigate: () => {
-			if (noteEditHistory?.hasActive()) {
-				if (editingControls?.isComposing()) noteEditHistory.checkpoint();
-				else textToolbarController.blurActiveEditor();
-			}
+			finishActiveItemEdit();
 		},
 		onDidApplyHistory: () => {
 			clearConnectionPreview();
@@ -1208,11 +1207,18 @@ export function initCanvas(): void {
 		},
 	});
 
-	function beginHistoryTransaction(): number {
-		if (noteEditHistory?.hasActive()) {
-			if (editingControls?.isComposing()) noteEditHistory.checkpoint();
-			else textToolbarController.blurActiveEditor();
+	function finishActiveItemEdit(): void {
+		if (!itemEditHistory?.hasActive()) return;
+		if (editingControls?.isComposing()) itemEditHistory.checkpoint();
+		else {
+			textToolbarController.blurActiveEditor();
+			const active = document.activeElement;
+			if (active instanceof HTMLElement && active.closest(".item.is-title-editing")) active.blur();
 		}
+	}
+
+	function beginHistoryTransaction(): number {
+		finishActiveItemEdit();
 		const token = canvasState.beginHistoryTransaction();
 		activeHistoryTransactions.add(token);
 		syncNoteChecklistAccess();
@@ -1240,19 +1246,19 @@ export function initCanvas(): void {
 	}
 
 	function undoHistory(): boolean {
-		if (!canEditCurrentBoard()) {
+		if (!canEditCurrentBoard() || editingControls?.isComposing()) {
 			return false;
 		}
-		if (noteEditHistory?.hasActive()) textToolbarController.blurActiveEditor();
+		finishActiveItemEdit();
 		itemRendering.captureLivePresentation();
 		return canvasState.undoHistory();
 	}
 
 	function redoHistory(): boolean {
-		if (!canEditCurrentBoard()) {
+		if (!canEditCurrentBoard() || editingControls?.isComposing()) {
 			return false;
 		}
-		if (noteEditHistory?.hasActive()) textToolbarController.blurActiveEditor();
+		finishActiveItemEdit();
 		itemRendering.captureLivePresentation();
 		return canvasState.redoHistory();
 	}
@@ -1328,7 +1334,7 @@ export function initCanvas(): void {
 				!activeElement.disabled) return true;
 		}
 		for (const input of dom.canvas.querySelectorAll(
-			".group-item.is-editing input, .organizer-item.is-editing .organizer-header input",
+			".group-item.is-editing input, .item.is-title-editing .item-title-header input",
 		)) {
 			if (input instanceof HTMLInputElement && !input.disabled) return true;
 		}
@@ -2088,6 +2094,7 @@ export function initCanvas(): void {
 			onOpen: state => {
 				themePickerControls?.close();
 				itemCommandControls?.refreshMenu(state);
+				itemTitleControls.refreshMenu(state);
 			},
 			getViewportPoint,
 			viewportToWorldPoint,
@@ -2131,7 +2138,7 @@ export function initCanvas(): void {
 			closeContextMenu();
 		},
 	});
-	noteEditHistory = createNoteEditHistoryController({
+	itemEditHistory = createItemEditHistoryController({
 		state: canvasState, getScope: () => canEditCurrentBoard() ? getTabSyncScopeKey() : null,
 		onChange: () => chromeControls?.refresh(),
 	});
@@ -2157,8 +2164,8 @@ export function initCanvas(): void {
 		getState: () => ({
 			readable: canReadBoardById(currentBoard().id) && !isHydratingPersistenceDocument && !isNavigatingDocument && !returnToOwnHomeAfterHydration,
 			editable: canEditCurrentBoard() && activeHistoryTransactions.size === 0 && !editingControls?.isComposing(),
-			canUndo: canvasState.canUndoHistory() || Boolean(noteEditHistory?.hasChanges()),
-			canRedo: canvasState.canRedoHistory() && !noteEditHistory?.hasChanges(),
+			canUndo: canvasState.canUndoHistory() || Boolean(itemEditHistory?.hasChanges()),
+			canRedo: canvasState.canRedoHistory() && !itemEditHistory?.hasChanges(),
 			hasSelection: selectedItemIds.size > 0,
 			selecting: Boolean(selectionMode?.isActive()),
 			canSelect: activeHistoryTransactions.size === 0 && !editingControls?.isComposing(),
@@ -2350,14 +2357,15 @@ export function initCanvas(): void {
 		}
 	}
 
-	function reflowContainingOrganizer(item: ContainableItem): void {
+	function reflowContainingOrganizer(item: ContainableItem): boolean {
 		if (!item.parentOrganizerId) {
-			return;
+			return false;
 		}
 
-		layoutOrganizerItems(item.parentOrganizerId);
+		const changed = layoutOrganizerItems(item.parentOrganizerId);
 		renderConnections();
 		refreshConnectionPreview();
+		return changed;
 	}
 
 	function findImageInCurrentBoard(imageId: string): ImageItem | undefined {
@@ -2413,8 +2421,8 @@ export function initCanvas(): void {
 		itemElement.style.top = `${item.y}px`;
 	}
 
-	function layoutOrganizerItems(organizerId: string): void {
-		layoutOrganizerItemsImpl({
+	function layoutOrganizerItems(organizerId: string): boolean {
+		return layoutOrganizerItemsImpl({
 			board: currentBoard(),
 			organizerId,
 			getElement: (id) => itemElements.get(id),
@@ -3032,25 +3040,8 @@ export function initCanvas(): void {
 		if (!canEditCurrentBoard()) {
 			return;
 		}
-		for (const candidate of dom.canvas.querySelectorAll(".organizer-item")) {
-			if (!(candidate instanceof HTMLElement)) {
-				continue;
-			}
-			if (candidate.dataset.itemId !== organizerId) {
-				continue;
-			}
-
-			const input = candidate.querySelector(".organizer-header input");
-			if (!(input instanceof HTMLInputElement)) {
-				return;
-			}
-
-			candidate.classList.add("is-editing");
-			input.disabled = false;
-			input.focus();
-			input.select();
-			return;
-		}
+		const element = itemElements.get(organizerId);
+		if (element) editItemTitleElement(element);
 	}
 
 	function makeDraggable(element: HTMLElement, item: CanvasItem): void {
@@ -3643,7 +3634,7 @@ export function initCanvas(): void {
 			return element ? { width: element.offsetWidth, height: element.offsetHeight } : getItemFallbackSize(item);
 		},
 		moveItem: (item, y) => {
-			noteEditHistory?.trackItemMove(item);
+			itemEditHistory?.trackItemMove(item);
 			item.y = y;
 			const element = itemElements.get(item.id);
 			if (element) element.style.top = `${y}px`;
@@ -3672,15 +3663,15 @@ export function initCanvas(): void {
 		notifyDocumentInput,
 		flushDocumentInput,
 		beginDocumentEdit: item => {
-			noteEditHistory?.begin(item);
+			itemEditHistory?.begin(item);
 			noteGrowth.begin(item);
 		},
-		updateDocumentEdit: item => noteEditHistory?.update(item),
+		updateDocumentEdit: item => itemEditHistory?.update(item),
 		finishDocumentEdit: item => {
-			noteEditHistory?.finish(item);
+			itemEditHistory?.finish(item);
 			noteGrowth.finish(item);
 		},
-		hasDocumentEditTextChanges: () => Boolean(noteEditHistory?.hasTextChanges()),
+		hasDocumentEditTextChanges: () => Boolean(itemEditHistory?.hasTextChanges()),
 		undoHistory,
 		redoHistory,
 		isFormattingTarget: target => textToolbarController.isTargetInsideFormattingControls(target),
@@ -3710,7 +3701,6 @@ export function initCanvas(): void {
 	const organizerItemRenderDeps: OrganizerItemRenderDeps = {
 		canEditCurrentBoard,
 		exitInlineEditMode,
-		headerHeight: ORGANIZER_HEADER_HEIGHT,
 		notifyDocumentInput,
 		flushDocumentInput,
 	};
@@ -3730,6 +3720,40 @@ export function initCanvas(): void {
 			element.remove();
 			itemElements.delete(id);
 			noteElements.delete(id);
+		},
+	});
+	const itemTitleControls = createItemTitleControls({
+		canvas: dom.canvas,
+		getBoard: currentBoard,
+		getElement: id => itemElements.get(id),
+		contextMenu: contextMenuController,
+		canEditCurrentBoard,
+		exitInlineEditMode,
+		notifyDocumentInput,
+		flushDocumentInput,
+		exitSelection: () => selectionMode?.exit(),
+		beginHistory: beginHistoryTransaction,
+		commitHistory: commitHistoryTransaction,
+		beginItemEdit: item => {
+			itemEditHistory?.beginTitle(item);
+			noteGrowth.begin(item);
+		},
+		finishItemEdit: item => {
+			itemEditHistory?.finish(item);
+			noteGrowth.finish(item);
+		},
+		refreshItemLayout: item => {
+			if (!currentBoard().items.includes(item)) return false;
+			let changed = false;
+			if (canEditCurrentBoard() && item.type !== "organizer" && item.type !== "group") {
+				changed = reflowContainingOrganizer(item);
+				changed = noteGrowth.reflow(item) || changed;
+				itemEditHistory?.update(item);
+			}
+			renderConnections();
+			refreshConnectionPreview();
+			scrollbarsControls.scheduleRefresh();
+			return changed;
 		},
 	});
 	const structuralGestures = createTouchStructuralGestures({
@@ -3774,6 +3798,7 @@ export function initCanvas(): void {
 		}
 		dom.itemsLayer.appendChild(element);
 		itemElements.set(item.id, element);
+		itemTitleControls.attach(item, element);
 		itemRendering.remember(item);
 		bindItemAsset(item, element);
 		if (item.type === "note") {
@@ -3831,7 +3856,7 @@ export function initCanvas(): void {
 		syncItemClipboard();
 		if (connectionDraft && (connectionDraft.scope !== getInteractionScope() ||
 			!currentBoard().items.some(item => item.id === connectionDraft?.fixedItemId && canConnectItem(item)))) clearConnectionPreview();
-		noteEditHistory?.sync();
+		itemEditHistory?.sync();
 		noteGrowth.sync();
 		touchControls?.syncScope();
 		editingControls?.sync();
@@ -4005,7 +4030,10 @@ export function initCanvas(): void {
 			const item = currentBoard().items.find(candidate => candidate.id === surface.itemId);
 			if (!item) return;
 			if (item.type === "group") groupItemRenderDeps.openBoard(item);
-			else if (canEditCurrentBoard() && item.type === "organizer" && surface.region === "header") {
+			else if (canEditCurrentBoard() && surface.region === "header" &&
+				(item.type === "note" || item.type === "image") && surface.element instanceof HTMLElement) {
+				editItemTitleElement(surface.element);
+			} else if (canEditCurrentBoard() && item.type === "organizer" && surface.region === "header") {
 				startOrganizerEditingById(item.id);
 			} else if (item.type === "note" && surface.element instanceof HTMLElement) {
 				const bounds = dom.canvas.getBoundingClientRect();
@@ -4757,7 +4785,7 @@ export function initCanvas(): void {
 		chromeLayout.dispose();
 		editingControls?.dispose();
 		textToolbarController.dispose();
-		noteEditHistory?.reset();
+		itemEditHistory?.reset();
 		noteGrowth.reset();
 		shareCollaboratorsController.dispose();
 		assetRendering?.reset();

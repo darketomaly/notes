@@ -27,12 +27,13 @@ async function beginResize(page: Page, item: Locator) {
 }
 
 for (const type of ["note", "image"] as const) {
-	for (const zoom of [0.5, 1, 2]) {
-		test(`${type} resizing tracks the pointer, constraints and saved history at ${zoom * 100}% zoom`, async ({ page, context }) => {
+	for (const { zoom, titled } of [0.5, 1, 2].flatMap(zoom =>
+		(zoom === 1 ? [false] : [false, true]).map(titled => ({ zoom, titled })))) {
+		test(`${titled ? "titled " : ""}${type} resizing tracks the pointer, constraints and saved history at ${zoom * 100}% zoom`, async ({ page, context }) => {
 			const initialDocument = createOwnDocument();
 			initialDocument.boardPathIds = [OWN_HOME_ID];
 			initialDocument.camera = { x: 70, y: 90, zoom };
-			const geometry = { id: "resize-item", x: 100, y: 80, width: 240, height: 140 };
+			const geometry = { id: "resize-item", x: 100, y: 80, width: 240, height: 140, ...(titled ? { title: "Resize title" } : {}) };
 			initialDocument.rootBoard.items = [type === "note" ? {
 				...geometry, type, htmlContent: "Resize me.", typingBold: false,
 			} : {
@@ -69,6 +70,7 @@ for (const type of ["note", "image"] as const) {
 				expect(savedItem.width).toBeCloseTo(width, 2);
 				expect(savedItem.type === "note" ? savedItem.height ?? savedItem.minHeight : savedItem.height).toBeCloseTo(height, 2);
 				expect({ x: savedItem.x, y: savedItem.y }).toEqual({ x: geometry.x, y: geometry.y });
+				if (titled) expect(savedItem.title).toBe("Resize title");
 				expect(environment.attempts).toHaveLength(count);
 			};
 			await expectSavedSize(1, geometry.width + 40 / zoom, geometry.height + 30 / zoom);
@@ -89,7 +91,7 @@ for (const type of ["note", "image"] as const) {
 			await page.mouse.up();
 			const minWidth = type === "note" ? 170 : 100;
 			const minHeight = type === "note" ? 46 : 80;
-			const minimumBounds = { ...originalBounds, width: minWidth * zoom, height: minHeight * zoom };
+			const minimumBounds = { ...originalBounds, width: minWidth * zoom, height: (minHeight + (titled ? 38 : 0)) * zoom };
 			await expectBounds(item, minimumBounds);
 			await expectSavedSize(4, minWidth, minHeight);
 

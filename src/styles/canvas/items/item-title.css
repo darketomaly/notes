@@ -1,0 +1,49 @@
+.item-title-header {
+	display: flex;
+	align-items: center;
+	height: 38px;
+	padding: 0 0.7rem;
+	border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+	background: #181818;
+}
+
+.item:not(.is-title-editing) > .item-title-header {
+	touch-action: none;
+}
+
+.item-title-header input {
+	width: 100%;
+	border: 0;
+	outline: 0;
+	padding: 0;
+	font: inherit;
+	font-weight: 700;
+	letter-spacing: 0.02em;
+	color: #f0f3fb;
+	background: transparent;
+}
+
+.item-title-header input:disabled {
+	opacity: 1;
+	cursor: var(--canvas-cursor-move, move);
+	pointer-events: none;
+}
+
+.item.is-title-editing {
+	cursor: var(--canvas-cursor-default, default);
+}
+
+.item.is-title-editing .item-title-header input {
+	cursor: text;
+	pointer-events: auto;
+	user-select: text;
+	-webkit-user-select: text;
+	touch-action: auto;
+}
+
+.has-item-title > .item-title-header {
+	position: absolute;
+	inset: 0 0 auto;
+	z-index: 3;
+	border-radius: calc(var(--item-radius) - 1px) calc(var(--item-radius) - 1px) 0 0;
+}

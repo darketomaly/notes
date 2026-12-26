@@ -1,4 +1,5 @@
 import { isInlineInputComposing } from "./inline-input";
+import { getNoteListRowTextNodes } from "./note-list-format";
 
 const CHECKLIST_ROWS = 'li[data-note-list-style="checklist"]';
 
@@ -106,18 +107,27 @@ export function attachNoteChecklists(
 				surface.appendChild(control);
 			}
 			control.checked = row.dataset.noteChecked === "true";
-			control.setAttribute("aria-label", row.textContent?.trim() || "Checklist item");
+			const texts = getNoteListRowTextNodes(row);
+			control.setAttribute("aria-label", texts.map(text => text.textContent).join("").trim() || "Checklist item");
 			const rect = row.getBoundingClientRect();
 			const styles = getComputedStyle(row);
 			const fontSize = parseFloat(styles.fontSize);
 			const indent = parseFloat(getComputedStyle(row.parentElement ?? editor).paddingInlineStart);
-			const text = document.createTreeWalker(row, NodeFilter.SHOW_TEXT).nextNode();
+			const text = texts[0];
 			const line = document.createRange();
 			if (text) {
 				line.setStart(text, 0);
 				line.setEnd(text, Math.min(1, text.textContent?.length ?? 0));
-			} else line.selectNodeContents(row);
-			const firstLine = line.getClientRects()[0] ?? rect;
+			} else {
+				const placeholder = Array.from(row.querySelectorAll("br")).find(br => br.closest("li") === row);
+				if (placeholder) line.selectNode(placeholder);
+				else {
+					line.setStart(row, 0);
+					line.collapse(true);
+				}
+			}
+			const height = parseFloat(styles.lineHeight) * scale;
+			const firstLine = line.getClientRects()[0] ?? { top: rect.top, bottom: rect.top + height, height };
 			control.style.fontSize = `${fontSize}px`;
 			control.style.left = `${(rect.left - bounds.left) / scale - indent}px`;
 			control.style.top = `${(firstLine.top - bounds.top) / scale + (firstLine.height / scale - fontSize) / 2}px`;

@@ -1,6 +1,6 @@
 import { isInlineInputComposing } from "./inline-input";
 import { NOTE_PARAGRAPH_TAGS } from "./note-paragraph-selection";
-import { caretElement, listRowAtCaret, NOTE_LIST_FORMATS, type NoteListFormat } from "./note-list-format";
+import { caretElement, listRowAtCaret, getNoteListParentRow, NOTE_LIST_FORMATS, type NoteListFormat } from "./note-list-format";
 
 const LIST_SHORTCUTS = new Map<string, NoteListFormat>(
 	NOTE_LIST_FORMATS.filter(format => format.shortcut !== null).map(format => [format.shortcut, format]),
@@ -70,6 +70,7 @@ export function attachNoteLists(
 		if (backspace) {
 			const row = listRowAtCaret(caret);
 			if (!row || !editor.contains(row) || row.textContent || row.querySelector(`ul, ol, ${EMBEDDED_CONTENT}`)) return;
+			if (getNoteListParentRow(row)) return;
 			event.preventDefault();
 			if (!document.execCommand("insertParagraph")) {
 				onError(new Error("Could not remove the empty list row. Please press Enter to leave the list."));

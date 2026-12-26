@@ -1,3 +1,7 @@
+import {
+	captureNativeTextPosition, restoreNativeTextPosition, captureNativeTypingFormat, restoreNativeTypingFormat,
+} from "./native-edit-selection";
+
 const INDENT_SELECTOR = "[data-note-indent]";
 const ROOT_ATTRIBUTE = "data-note-indent-root";
 const PARAGRAPH_CLASS = "note-paragraph";
@@ -136,14 +140,12 @@ export function applyNoteIndent(
 		const local = original || paragraph.comparePoint(node, offset) === 0;
 		const prefix = local ? (original ? selectionParagraph : paragraph).cloneRange() : document.createRange();
 		if (!local) prefix.setStart(editor, 0);
-		prefix.setEnd(node, offset);
-		return { range, position: { local, offset: prefix.toString().length, next: node.nodeType === Node.TEXT_NODE && offset === 0 } };
+		return { range, position: { local, ...captureNativeTextPosition(prefix, node, offset) } };
 	};
 	const anchor = capturePoint(selection.anchorNode, selection.anchorOffset);
 	const focus = capturePoint(selection.focusNode, selection.focusOffset);
 	const collapsed = selection.isCollapsed;
-	const bold = document.queryCommandState("bold");
-	const color = document.queryCommandValue("foreColor");
+	const typingFormat = captureNativeTypingFormat(document);
 	const previous = new Set(editor.querySelectorAll(`.${PARAGRAPH_CLASS}`));
 	selection.removeAllRanges();
 	selection.addRange(changed);
@@ -163,31 +165,13 @@ export function applyNoteIndent(
 	}
 	const restorePoint = ({ range, position }: ReturnType<typeof capturePoint>): Range => {
 		if (!position) return range;
-		let offset = position.offset;
-		const root = position.local ? inserted : editor;
-		const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-		let last: Node | null = null;
-		for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-			const length = node.textContent?.length ?? 0;
-			last = node;
-			if (offset < length || (offset === length && !position.next)) {
-				range.setStart(node, offset);
-				range.collapse(true);
-				return range;
-			}
-			offset -= length;
-		}
-		range.setStart(last ?? root, last?.textContent?.length ?? 0);
-		range.collapse(true);
-		return range;
+		return restoreNativeTextPosition(position.local ? inserted : editor, position);
 	};
 	const restoredAnchor = restorePoint(anchor);
 	const restoredFocus = restorePoint(focus);
 	selection.setBaseAndExtent(restoredAnchor.startContainer, restoredAnchor.startOffset,
 		restoredFocus.startContainer, restoredFocus.startOffset);
-	if (collapsed &&
-		((document.queryCommandState("bold") !== bold && !document.execCommand("bold")) ||
-			(document.queryCommandValue("foreColor") !== color && !document.execCommand("foreColor", false, color)))) {
+	if (collapsed && !restoreNativeTypingFormat(document, typingFormat)) {
 		onError(new Error("The indentation changed, but the paragraph's typing format could not be restored."));
 	}
 	editor.dispatchEvent(new Event("input", { bubbles: true }));

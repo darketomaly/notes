@@ -1,0 +1,38 @@
+.note-editor :is(ul, ol) {
+	margin-block: 0;
+	padding-inline-start: var(--note-list-indent);
+	list-style-position: outside;
+}
+
+.note-editor ul,
+.note-editor li[data-note-list-style="dash"] {
+	list-style-type: var(--note-bullet-marker);
+}
+
+.note-editor li[data-note-list-style="bullet"] {
+	list-style-type: disc;
+}
+
+.note-editor ol:not([type]),
+.note-editor li[data-note-list-style="numbered"] {
+	list-style-type: decimal;
+}
+
+.note-editor :is(ul, ol) :is(ul, ol) > li[data-note-list-style="numbered"],
+.note-editor :is(ul, ol) ol:not([type]) > li:not([data-note-list-style]) {
+	list-style-position: inside;
+}
+
+.note-editor :is(ul, ol) :is(ul, ol) > li[data-note-list-style="numbered"]::marker,
+.note-editor :is(ul, ol) ol:not([type]) > li:not([data-note-list-style])::marker {
+	content: counters(list-item, ".") ". ";
+	/* Counter alternative text also exposes the complete path to assistive technology. */
+	content: counters(list-item, ".") ". " / counters(list-item, ".") ". ";
+}
+
+@supports (counter-set: list-item attr(value type(<integer>), 1)) {
+	.note-editor ol > li[value] {
+		counter-reset: none;
+		counter-set: list-item attr(value type(<integer>), 1);
+	}
+}

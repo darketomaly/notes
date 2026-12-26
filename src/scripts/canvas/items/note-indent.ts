@@ -2,10 +2,10 @@ import { isInlineInputComposing } from "./inline-input";
 import { listRowAtCaret } from "./note-list-format";
 import { getNoteParagraphRange, NOTE_PARAGRAPH_TAGS } from "./note-paragraph-selection";
 import { applyNoteIndent, getNoteIndentLevel } from "./note-indent-format";
+import { getNoteContentWidth, getNoteIndentLength } from "./note-indent-spacing";
+import { changeNoteListIndent } from "./note-list-indent";
 
 function hasIndentRoom(editor: HTMLElement, paragraph: Range, level: number): boolean {
-	const view = editor.ownerDocument.defaultView;
-	if (!view) throw new Error("Could not measure room for paragraph indentation.");
 	const start = paragraph.startContainer;
 	const context = start instanceof Element ? start : start.parentElement;
 	let container = paragraph.commonAncestorContainer instanceof Element
@@ -13,26 +13,9 @@ function hasIndentRoom(editor: HTMLElement, paragraph: Range, level: number): bo
 	while (container && container !== editor && !NOTE_PARAGRAPH_TAGS.has(container.tagName)) {
 		container = container.parentElement;
 	}
-	const style = view.getComputedStyle(context ?? editor);
-	const fontSize = Number.parseFloat(style.fontSize);
-	const pixels = (property: string): number => {
-		const value = style.getPropertyValue(property).trim().match(/^(\d+(?:\.\d+)?|\.\d+)(em|px)$/);
-		const length = value ? Number(value[1]) * (value[2] === "em" ? fontSize : 1) : NaN;
-		if (!Number.isFinite(length) || length <= 0) throw new Error("The paragraph indentation spacing is invalid.");
-		return length;
-	};
-	const contentWidth = (element: Element): number => {
-		const box = view.getComputedStyle(element);
-		let width = Number.parseFloat(box.width);
-		if (box.boxSizing === "border-box") {
-			width -= Number.parseFloat(box.paddingLeft) + Number.parseFloat(box.paddingRight) +
-				Number.parseFloat(box.borderLeftWidth) + Number.parseFloat(box.borderRightWidth);
-		}
-		return width;
-	};
-	const width = Math.min(contentWidth(editor), contentWidth(container ?? editor));
-	if (!Number.isFinite(width)) throw new Error("Could not measure room for paragraph indentation.");
-	return width - pixels("--note-paragraph-indent") * level >= pixels("--note-paragraph-min-width");
+	const width = Math.min(getNoteContentWidth(editor), getNoteContentWidth(container ?? editor));
+	return width - getNoteIndentLength(context ?? editor, "--note-paragraph-indent") * level >=
+		getNoteIndentLength(context ?? editor, "--note-paragraph-min-width");
 }
 
 export function attachNoteIndent(
@@ -41,7 +24,9 @@ export function attachNoteIndent(
 ): { dispose: () => void } {
 	const document = editor.ownerDocument;
 	const events = new AbortController();
-	const changeIndent = (event: KeyboardEvent | InputEvent, outdent: boolean, backspace = false): void => {
+	const changeIndent = (
+		event: KeyboardEvent | InputEvent, outdent: boolean, backspace = false, emptyEnter = false,
+	): void => {
 		if (event.defaultPrevented || !event.cancelable || event.isComposing || isInlineInputComposing(editor) ||
 			document.activeElement !== editor || !editor.isContentEditable || !canEdit()) return;
 		const selection = document.getSelection();
@@ -50,8 +35,12 @@ export function attachNoteIndent(
 		const caret = document.createRange();
 		caret.setStart(selection.focusNode, selection.focusOffset);
 		caret.collapse(true);
-		// List hierarchy and marker indentation belong to the subsequent list feature.
-		if (listRowAtCaret(caret)) return;
+		const row = listRowAtCaret(caret);
+		if (row) {
+			changeNoteListIndent(editor, row, caret, event, { outdent, backspace, emptyEnter, onError });
+			return;
+		}
+		if (emptyEnter) return;
 		const paragraph = getNoteParagraphRange(editor, caret);
 		if (!paragraph) {
 			onError(new Error("Could not find the paragraph to indent or outdent. Your text has been kept."));
@@ -89,9 +78,9 @@ export function attachNoteIndent(
 		}
 	}, { signal: events.signal });
 	editor.addEventListener("beforeinput", event => {
-		if (event instanceof InputEvent && event.inputType === "deleteContentBackward") {
-			changeIndent(event, true, true);
-		}
+		if (!(event instanceof InputEvent)) return;
+		if (event.inputType === "deleteContentBackward") changeIndent(event, true, true);
+		else if (event.inputType === "insertParagraph") changeIndent(event, true, false, true);
 	}, { signal: events.signal });
 	return { dispose: () => events.abort() };
 }

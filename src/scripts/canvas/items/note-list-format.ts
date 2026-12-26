@@ -29,6 +29,38 @@ export function listRowAtCaret(caret: Range): HTMLLIElement | null {
 		edgeRow(caret.startOffset > 0 ? caret.startContainer.childNodes.item(caret.startOffset - 1) : null, false);
 }
 
+export function getNoteListParentRow(row: HTMLLIElement): HTMLLIElement | null {
+	const list = row.parentElement;
+	const parent = list?.parentElement?.closest<HTMLLIElement>("li");
+	if (parent) return parent;
+	if (!list?.parentElement?.matches("ul, ol")) return null;
+	for (let sibling = list.previousElementSibling; sibling; sibling = sibling.previousElementSibling) {
+		if (sibling instanceof HTMLLIElement) return sibling;
+	}
+	return null;
+}
+
+export function getPreviousNoteListRow(row: HTMLLIElement): HTMLLIElement | null {
+	for (let sibling = row.previousElementSibling; sibling; sibling = sibling.previousElementSibling) {
+		if (sibling instanceof HTMLLIElement) return sibling;
+		if (!sibling.matches("ul, ol")) break;
+	}
+	return null;
+}
+
+export function getNoteListRowTextNodes(row: HTMLLIElement): Text[] {
+	const walker = row.ownerDocument.createTreeWalker(row, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+		acceptNode: node => node instanceof Element
+			? (node.matches("ul, ol") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP)
+			: NodeFilter.FILTER_ACCEPT,
+	});
+	const texts: Text[] = [];
+	for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+		if (node instanceof Text) texts.push(node);
+	}
+	return texts;
+}
+
 export function getNoteListStyle(editor: HTMLElement): NoteListStyle | null {
 	const selection = editor.ownerDocument.getSelection();
 	if (!selection?.rangeCount || !editor.contains(selection.anchorNode) || !editor.contains(selection.focusNode)) return null;

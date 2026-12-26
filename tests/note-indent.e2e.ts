@@ -621,16 +621,16 @@ test("empty paragraphs keep their indentation and caret-only Bold/Color through 
 	await expect(editor).toHaveJSProperty("innerHTML", saved);
 });
 
-test("list-row Tab retains native navigation without changing markers or nesting", async ({ context, page }) => {
+test("first list-row Tab and root Shift+Tab keep editing without nesting or writes", async ({ context, page }) => {
 	const html = '<ul><li data-note-list-style="checklist" data-note-checked="true">Checked row</li><li>Next row</li></ul>';
 	const { editor, environment } = await open(context, page, html);
-	await selectText(editor, "Next row", 3);
+	await selectText(editor, "Checked row", 3);
 	await editor.press("Tab");
 	expect(await editor.innerHTML()).toBe(html);
-	await editor.dblclick();
 	await editor.press("Shift+Tab");
 	expect(await editor.innerHTML()).toBe(html);
 	await expect(editor.locator("[data-note-indent]")).toHaveCount(0);
+	await expect(editor).toBeFocused();
 	expect(environment.attempts).toHaveLength(0);
 });
 

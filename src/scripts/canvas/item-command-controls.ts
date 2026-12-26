@@ -87,7 +87,7 @@ export function createItemCommandControls(options: ItemCommandControlsOptions) {
 			const ids = getTargets();
 			const item = ids.size === 1 ? getBoard().items.find(candidate => ids.has(candidate.id)) : null;
 			if (state.type === "canvas") {
-				button(menu, "Paste items here", () => { options.paste(state.point); closeMenu(); }, !options.canPaste());
+				if (options.canPaste()) button(menu, "Paste items here", () => { options.paste(state.point); closeMenu(); });
 				return;
 			}
 			if (!ids.size) return;

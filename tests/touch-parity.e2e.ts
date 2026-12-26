@@ -189,6 +189,10 @@ test("multi-select duplicate/delete each commit once and undo restores the whole
 test("internal item Copy/Paste works across boards without system clipboard access", async ({ context, page }) => {
 	const environment = await open(context, page);
 	await page.evaluate(() => { Object.defineProperty(navigator, "clipboard", { get() { throw new Error("System clipboard must not be used."); } }); });
+	await toolbar(page, "add").tap();
+	await expect(page.locator("#context-menu")).toBeVisible();
+	await expect(action(page, "Paste items here")).toHaveCount(0);
+	await expect(page.locator("#create-note-action")).toBeVisible();
 	await actions(page, "first");
 	await action(page, "Copy item").tap();
 	await actions(page, "group");
@@ -395,6 +399,27 @@ test("connection cancellation and movement yield to the camera without opening a
 
 test.describe("desktop item and connection actions", () => {
 	test.use({ viewport: { width: 1024, height: 768 }, isMobile: false, hasTouch: false });
+	test("blank canvas Paste is absent until items are copied and remains available after pasting", async ({ context, page }) => {
+		const environment = await open(context, page);
+		await page.mouse.click(600, 300, { button: "right" });
+		await expect(page.locator("#context-menu")).toBeVisible();
+		await expect(action(page, "Paste items here")).toHaveCount(0);
+		await expect(page.locator("#create-note-action")).toBeVisible();
+		await item(page, "first").click({ button: "right" });
+		await action(page, "Copy item").click();
+		await page.mouse.click(600, 300, { button: "right" });
+		await expect(action(page, "Paste items here")).toBeVisible();
+		await expect(action(page, "Paste items here")).toBeEnabled();
+		expect(environment.attempts).toHaveLength(0);
+		expect((await readBaselineProbe(page)).broadcasts).toBe(0);
+		await action(page, "Paste items here").click();
+		await expect(page.locator(".item")).toHaveCount(7);
+		await expect(page.locator(".note-editor").getByText("First note", { exact: true })).toHaveCount(2);
+		await saved(page, environment, 1);
+		await page.mouse.click(600, 430, { button: "right" });
+		await expect(action(page, "Paste items here")).toBeVisible();
+		await expect(action(page, "Paste items here")).toBeEnabled();
+	});
 	for (const [id, type] of [["first", "note"], ["picture", "image"], ["group", "group"], ["organizer", "organizer"]]) {
 		test(`one Delete action removes the right-clicked ${type} without a selection and supports undo/redo/reload`, async ({ context, page }) => {
 			const environment = await open(context, page);
@@ -506,7 +531,8 @@ test("logout cancels modes/panels and clears the internal clipboard before anoth
 	await page.clock.runFor(100);
 	await expect(toolbar(page, "add")).toBeEnabled();
 	await toolbar(page, "add").tap();
-	await expect(action(page, "Paste items here")).toBeDisabled();
+	await expect(page.locator("#context-menu")).toBeVisible();
+	await expect(action(page, "Paste items here")).toHaveCount(0);
 	expect(environment.attempts).toHaveLength(0);
 });
 

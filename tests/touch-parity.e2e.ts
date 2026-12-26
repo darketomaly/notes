@@ -174,7 +174,8 @@ test("multi-select duplicate/delete each commit once and undo restores the whole
 	await saved(page, environment, 1);
 	await expect(page.locator("[data-selection-count]")).toHaveText("2 selected");
 	await toolbar(page, "actions").tap();
-	await page.locator("#delete-selection-action").tap();
+	await expect(page.locator("#context-menu").getByRole("button", { name: /^Delete/ })).toHaveText(["Delete"]);
+	await action(page, "Delete").tap();
 	await expect(page.locator(".item")).toHaveCount(6);
 	await saved(page, environment, 2);
 	await toolbar(page, "undo").tap();
@@ -394,6 +395,54 @@ test("connection cancellation and movement yield to the camera without opening a
 
 test.describe("desktop item and connection actions", () => {
 	test.use({ viewport: { width: 1024, height: 768 }, isMobile: false, hasTouch: false });
+	for (const [id, type] of [["first", "note"], ["picture", "image"], ["group", "group"], ["organizer", "organizer"]]) {
+		test(`one Delete action removes the right-clicked ${type} without a selection and supports undo/redo/reload`, async ({ context, page }) => {
+			const environment = await open(context, page);
+			await item(page, id).click({ button: "right", position: { x: 20, y: 15 } });
+			const menu = page.locator("#context-menu");
+			await expect(menu).toBeVisible();
+			await expect(page.locator(".item.is-selected")).toHaveCount(0);
+			await expect(menu.getByRole("button", { name: /^Delete/ })).toHaveText(["Delete"]);
+			await action(page, "Delete").click();
+			await expect(item(page, id)).toHaveCount(0);
+			await expect(page.locator(".item")).toHaveCount(5);
+			await expect(page.locator(".connection-line")).toHaveCount(id === "first" ? 0 : 1);
+			await saved(page, environment, 1);
+			await page.keyboard.press("Control+z");
+			await expect(item(page, id)).toBeVisible();
+			await expect(page.locator(".item")).toHaveCount(6);
+			await expect(page.locator(".connection-line")).toHaveCount(1);
+			await saved(page, environment, 2);
+			await page.keyboard.press("Control+Shift+z");
+			await expect(item(page, id)).toHaveCount(0);
+			await saved(page, environment, 3);
+			await page.reload();
+			await expect(page.locator("#board-breadcrumbs")).toHaveText("Home");
+			await expect(item(page, id)).toHaveCount(0);
+			await expect(page.locator(".item")).toHaveCount(5);
+		});
+	}
+	for (const count of [1, 2]) {
+		test(`Delete targets the ${count}-item selection even when right-clicking an unselected item`, async ({ context, page }) => {
+			const environment = await open(context, page);
+			await item(page, "first").click();
+			if (count === 2) await item(page, "second").click({ modifiers: ["Control"] });
+			await expect(page.locator(".item.is-selected")).toHaveCount(count);
+			await item(page, "group").click({ button: "right", position: { x: 20, y: 15 } });
+			await expect(page.locator(".item.is-selected")).toHaveCount(count);
+			await expect(item(page, "group")).not.toHaveClass(/is-selected/);
+			await expect(page.locator("#context-menu").getByRole("button", { name: /^Delete/ })).toHaveText(["Delete"]);
+			await action(page, "Delete").click();
+			await expect(item(page, "first")).toHaveCount(0);
+			await expect(item(page, "second")).toHaveCount(count === 2 ? 0 : 1);
+			await expect(item(page, "group")).toBeVisible();
+			await saved(page, environment, 1);
+			await page.keyboard.press("Control+z");
+			await expect(page.locator(".item")).toHaveCount(6);
+			await expect(page.locator(".connection-line")).toHaveCount(1);
+			await saved(page, environment, 2);
+		});
+	}
 	for (const viewport of [{ width: 1024, height: 768 }, { width: 390, height: 844 }]) {
 		test(`desktop menus omit Edit note while retaining double-click editing at ${viewport.width}px`, async ({ context, page }) => {
 			await page.setViewportSize(viewport);

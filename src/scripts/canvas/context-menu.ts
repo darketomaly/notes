@@ -19,12 +19,8 @@ interface CanvasContextMenuDomRefs {
 	renameGroupAction: HTMLButtonElement;
 	renameOrganizerAction: HTMLButtonElement;
 	replaceGroupBgAction: HTMLButtonElement;
-	deleteGroupAction: HTMLButtonElement;
-	deleteOrganizerAction: HTMLButtonElement;
 	connectNoteAction: HTMLButtonElement;
-	deleteImageAction: HTMLButtonElement;
 	deleteConnectionAction: HTMLButtonElement;
-	deleteNoteAction: HTMLButtonElement;
 	duplicateSelectionAction: HTMLButtonElement;
 	deleteSelectionAction: HTMLButtonElement;
 }
@@ -52,6 +48,7 @@ export interface CanvasContextMenuController {
 	close: () => void;
 	getState: () => ContextMenuState | null;
 	getActionTargetIds: (selectedItemIds: Set<string>) => Set<string>;
+	getDeleteTargetIds: (selectedItemIds: Set<string>) => Set<string>;
 	handleContextMenuEvent: (event: MouseEvent) => void;
 	openAt: (target: EventTarget | null, clientX: number, clientY: number) => void;
 	openCanvasAt: (clientX: number, clientY: number) => void;
@@ -95,7 +92,7 @@ export function createCanvasContextMenu({
 		return null;
 	};
 
-	const refreshSelectionActionLabels = (): void => {
+	const refreshDuplicateActionLabel = (): void => {
 		const contextItemId = getContextMenuItemId();
 		const usingSelection = contextItemId
 			? deps.isSelectionContextItem(contextItemId)
@@ -103,9 +100,6 @@ export function createCanvasContextMenu({
 		dom.duplicateSelectionAction.textContent = usingSelection
 			? "Duplicate selection"
 			: "Duplicate";
-		dom.deleteSelectionAction.textContent = usingSelection
-			? "Delete selection"
-			: "Delete";
 	};
 
 	const showCanvasMenu = (point: Point): void => {
@@ -117,12 +111,8 @@ export function createCanvasContextMenu({
 		dom.renameGroupAction.hidden = true;
 		dom.renameOrganizerAction.hidden = true;
 		dom.replaceGroupBgAction.hidden = true;
-		dom.deleteGroupAction.hidden = true;
-		dom.deleteOrganizerAction.hidden = true;
 		dom.connectNoteAction.hidden = true;
-		dom.deleteImageAction.hidden = true;
 		dom.deleteConnectionAction.hidden = true;
-		dom.deleteNoteAction.hidden = true;
 		setSelectionActionsVisibility(false);
 	};
 
@@ -135,14 +125,10 @@ export function createCanvasContextMenu({
 		dom.renameGroupAction.hidden = false;
 		dom.renameOrganizerAction.hidden = true;
 		dom.replaceGroupBgAction.hidden = false;
-		dom.deleteGroupAction.hidden = false;
-		dom.deleteOrganizerAction.hidden = true;
 		dom.connectNoteAction.hidden = true;
-		dom.deleteImageAction.hidden = true;
 		dom.deleteConnectionAction.hidden = true;
-		dom.deleteNoteAction.hidden = true;
 		setSelectionActionsVisibility(showSelectionActions);
-		refreshSelectionActionLabels();
+		refreshDuplicateActionLabel();
 	};
 
 	const showOrganizerMenu = (organizerId: string, showSelectionActions = false): void => {
@@ -154,14 +140,10 @@ export function createCanvasContextMenu({
 		dom.renameGroupAction.hidden = true;
 		dom.renameOrganizerAction.hidden = false;
 		dom.replaceGroupBgAction.hidden = true;
-		dom.deleteGroupAction.hidden = true;
-		dom.deleteOrganizerAction.hidden = false;
 		dom.connectNoteAction.hidden = true;
-		dom.deleteImageAction.hidden = true;
 		dom.deleteConnectionAction.hidden = true;
-		dom.deleteNoteAction.hidden = true;
 		setSelectionActionsVisibility(showSelectionActions);
-		refreshSelectionActionLabels();
+		refreshDuplicateActionLabel();
 	};
 
 	const showNoteMenu = (noteId: string, showSelectionActions = false): void => {
@@ -173,14 +155,10 @@ export function createCanvasContextMenu({
 		dom.renameGroupAction.hidden = true;
 		dom.renameOrganizerAction.hidden = true;
 		dom.replaceGroupBgAction.hidden = true;
-		dom.deleteGroupAction.hidden = true;
-		dom.deleteOrganizerAction.hidden = true;
 		dom.connectNoteAction.hidden = false;
-		dom.deleteImageAction.hidden = true;
 		dom.deleteConnectionAction.hidden = true;
-		dom.deleteNoteAction.hidden = false;
 		setSelectionActionsVisibility(showSelectionActions);
-		refreshSelectionActionLabels();
+		refreshDuplicateActionLabel();
 	};
 
 	const showImageMenu = (imageId: string, showSelectionActions = false): void => {
@@ -192,14 +170,10 @@ export function createCanvasContextMenu({
 		dom.renameGroupAction.hidden = true;
 		dom.renameOrganizerAction.hidden = true;
 		dom.replaceGroupBgAction.hidden = true;
-		dom.deleteGroupAction.hidden = true;
-		dom.deleteOrganizerAction.hidden = true;
 		dom.connectNoteAction.hidden = false;
-		dom.deleteImageAction.hidden = false;
 		dom.deleteConnectionAction.hidden = true;
-		dom.deleteNoteAction.hidden = true;
 		setSelectionActionsVisibility(showSelectionActions);
-		refreshSelectionActionLabels();
+		refreshDuplicateActionLabel();
 	};
 
 	const showConnectionMenu = (connectionId: string): void => {
@@ -211,12 +185,8 @@ export function createCanvasContextMenu({
 		dom.renameGroupAction.hidden = true;
 		dom.renameOrganizerAction.hidden = true;
 		dom.replaceGroupBgAction.hidden = true;
-		dom.deleteGroupAction.hidden = true;
-		dom.deleteOrganizerAction.hidden = true;
 		dom.connectNoteAction.hidden = true;
-		dom.deleteImageAction.hidden = true;
 		dom.deleteConnectionAction.hidden = false;
-		dom.deleteNoteAction.hidden = true;
 		setSelectionActionsVisibility(false);
 	};
 
@@ -321,10 +291,17 @@ export function createCanvasContextMenu({
 		return new Set([contextItemId]);
 	};
 
+	const getDeleteTargetIds = (selectedItemIds: Set<string>): Set<string> => {
+		const contextItemId = getContextMenuItemId();
+		if (!contextItemId) return new Set<string>();
+		return selectedItemIds.size ? new Set(selectedItemIds) : new Set([contextItemId]);
+	};
+
 	return {
 		close,
 		getState,
 		getActionTargetIds,
+		getDeleteTargetIds,
 		handleContextMenuEvent,
 		openAt,
 		openCanvasAt: (clientX, clientY) => {

@@ -197,12 +197,8 @@ interface DomRefs {
 	renameGroupAction: HTMLButtonElement;
 	renameOrganizerAction: HTMLButtonElement;
 	replaceGroupBgAction: HTMLButtonElement;
-	deleteGroupAction: HTMLButtonElement;
-	deleteOrganizerAction: HTMLButtonElement;
 	connectNoteAction: HTMLButtonElement;
-	deleteImageAction: HTMLButtonElement;
 	deleteConnectionAction: HTMLButtonElement;
-	deleteNoteAction: HTMLButtonElement;
 	duplicateSelectionAction: HTMLButtonElement;
 	deleteSelectionAction: HTMLButtonElement;
 	boardBreadcrumbs: HTMLElement;
@@ -272,12 +268,8 @@ export function initCanvas(): void {
 	const renameGroupAction = document.getElementById("rename-group-action");
 	const renameOrganizerAction = document.getElementById("rename-organizer-action");
 	const replaceGroupBgAction = document.getElementById("replace-group-bg-action");
-	const deleteGroupAction = document.getElementById("delete-group-action");
-	const deleteOrganizerAction = document.getElementById("delete-organizer-action");
 	const connectNoteAction = document.getElementById("connect-note-action");
-	const deleteImageAction = document.getElementById("delete-image-action");
 	const deleteConnectionAction = document.getElementById("delete-connection-action");
-	const deleteNoteAction = document.getElementById("delete-note-action");
 	const duplicateSelectionAction = document.getElementById("duplicate-selection-action");
 	const deleteSelectionAction = document.getElementById("delete-selection-action");
 	const boardBreadcrumbs = document.getElementById("board-breadcrumbs");
@@ -340,12 +332,8 @@ export function initCanvas(): void {
 		!(renameGroupAction instanceof HTMLButtonElement) ||
 		!(renameOrganizerAction instanceof HTMLButtonElement) ||
 		!(replaceGroupBgAction instanceof HTMLButtonElement) ||
-		!(deleteGroupAction instanceof HTMLButtonElement) ||
-		!(deleteOrganizerAction instanceof HTMLButtonElement) ||
 		!(connectNoteAction instanceof HTMLButtonElement) ||
-		!(deleteImageAction instanceof HTMLButtonElement) ||
 		!(deleteConnectionAction instanceof HTMLButtonElement) ||
-		!(deleteNoteAction instanceof HTMLButtonElement) ||
 		!(duplicateSelectionAction instanceof HTMLButtonElement) ||
 		!(deleteSelectionAction instanceof HTMLButtonElement) ||
 		!(boardBreadcrumbs instanceof HTMLElement) ||
@@ -416,12 +404,8 @@ export function initCanvas(): void {
 		renameGroupAction,
 		renameOrganizerAction,
 		replaceGroupBgAction,
-		deleteGroupAction,
-		deleteOrganizerAction,
 		connectNoteAction,
-		deleteImageAction,
 		deleteConnectionAction,
-		deleteNoteAction,
 		duplicateSelectionAction,
 		deleteSelectionAction,
 		boardBreadcrumbs,
@@ -2095,12 +2079,8 @@ export function initCanvas(): void {
 			renameGroupAction: dom.renameGroupAction,
 			renameOrganizerAction: dom.renameOrganizerAction,
 			replaceGroupBgAction: dom.replaceGroupBgAction,
-			deleteGroupAction: dom.deleteGroupAction,
-			deleteOrganizerAction: dom.deleteOrganizerAction,
 			connectNoteAction: dom.connectNoteAction,
-			deleteImageAction: dom.deleteImageAction,
 			deleteConnectionAction: dom.deleteConnectionAction,
-			deleteNoteAction: dom.deleteNoteAction,
 			duplicateSelectionAction: dom.duplicateSelectionAction,
 			deleteSelectionAction: dom.deleteSelectionAction,
 		},
@@ -2903,62 +2883,6 @@ export function initCanvas(): void {
 			}
 		},
 	});
-
-	function removeNoteById(noteId: string): boolean {
-		if (!canEditCurrentBoard()) {
-			return false;
-		}
-		const historyToken = beginHistoryTransaction();
-		const removed = itemActions.removeNoteById(noteId);
-		if (!removed) {
-			cancelHistoryTransaction(historyToken);
-			return false;
-		}
-		commitHistoryTransaction(historyToken);
-		return true;
-	}
-
-	function removeGroupById(groupId: string): boolean {
-		if (!canEditCurrentBoard()) {
-			return false;
-		}
-		const historyToken = beginHistoryTransaction();
-		const removed = itemActions.removeGroupById(groupId);
-		if (!removed) {
-			cancelHistoryTransaction(historyToken);
-			return false;
-		}
-		commitHistoryTransaction(historyToken);
-		return true;
-	}
-
-	function removeImageById(imageId: string): boolean {
-		if (!canEditCurrentBoard()) {
-			return false;
-		}
-		const historyToken = beginHistoryTransaction();
-		const removed = itemActions.removeImageById(imageId);
-		if (!removed) {
-			cancelHistoryTransaction(historyToken);
-			return false;
-		}
-		commitHistoryTransaction(historyToken);
-		return true;
-	}
-
-	function removeOrganizerById(organizerId: string): boolean {
-		if (!canEditCurrentBoard()) {
-			return false;
-		}
-		const historyToken = beginHistoryTransaction();
-		const removed = itemActions.removeOrganizerById(organizerId);
-		if (!removed) {
-			cancelHistoryTransaction(historyToken);
-			return false;
-		}
-		commitHistoryTransaction(historyToken);
-		return true;
-	}
 
 	function deleteSelectedItems(): boolean {
 		if (!canEditCurrentBoard()) {
@@ -4617,62 +4541,6 @@ export function initCanvas(): void {
 		);
 	});
 
-	dom.deleteGroupAction.addEventListener("click", () => {
-		const contextMenuState = contextMenuController.getState();
-		if (!contextMenuState || contextMenuState.type !== "group") {
-			return;
-		}
-
-		if (!removeGroupById(contextMenuState.groupId)) {
-			closeContextMenu();
-			return;
-		}
-		renderBoard();
-		closeContextMenu();
-	});
-
-	dom.deleteOrganizerAction.addEventListener("click", () => {
-		const contextMenuState = contextMenuController.getState();
-		if (!contextMenuState || contextMenuState.type !== "organizer") {
-			return;
-		}
-
-		if (!removeOrganizerById(contextMenuState.organizerId)) {
-			closeContextMenu();
-			return;
-		}
-		renderBoard();
-		closeContextMenu();
-	});
-
-	dom.deleteNoteAction.addEventListener("click", () => {
-		const contextMenuState = contextMenuController.getState();
-		if (!contextMenuState || contextMenuState.type !== "note") {
-			return;
-		}
-
-		if (!removeNoteById(contextMenuState.noteId)) {
-			closeContextMenu();
-			return;
-		}
-		renderBoard();
-		closeContextMenu();
-	});
-
-	dom.deleteImageAction.addEventListener("click", () => {
-		const contextMenuState = contextMenuController.getState();
-		if (!contextMenuState || contextMenuState.type !== "image") {
-			return;
-		}
-
-		if (!removeImageById(contextMenuState.imageId)) {
-			closeContextMenu();
-			return;
-		}
-		renderBoard();
-		closeContextMenu();
-	});
-
 	dom.deleteConnectionAction.addEventListener("click", () => {
 		if (!canEditCurrentBoard()) {
 			closeContextMenu();
@@ -4709,7 +4577,7 @@ export function initCanvas(): void {
 	});
 
 	dom.deleteSelectionAction.addEventListener("click", () => {
-		const targetIds = contextMenuController.getActionTargetIds(selectedItemIds);
+		const targetIds = contextMenuController.getDeleteTargetIds(selectedItemIds);
 		if (!deleteItemsByIds(targetIds)) {
 			closeContextMenu();
 			return;

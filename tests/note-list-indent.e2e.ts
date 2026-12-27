@@ -64,6 +64,17 @@ async function rows(editor: Locator) {
 	}));
 }
 
+async function nativeSelection(editor: Locator) {
+	return editor.evaluate(() => {
+		const selection = window.getSelection();
+		return {
+			anchor: selection?.anchorNode?.textContent, anchorOffset: selection?.anchorOffset,
+			focus: selection?.focusNode?.textContent, focusOffset: selection?.focusOffset,
+			collapsed: selection?.isCollapsed,
+		};
+	});
+}
+
 async function expectNumbers(context: BrowserContext, page: Page, expected: string[]) {
 	const session = await context.newCDPSession(page);
 	try {
@@ -104,6 +115,7 @@ for (const style of ["dash", "bullet", "numbered", "checklist"]) {
 			[style, null], [style, "true"], [style, null],
 		]);
 		expect(await editor.locator("font").getAttribute("color")).toBe("#60a5fa");
+		const caret = await nativeSelection(editor);
 		expect(await editor.evaluate(() => {
 			const selection = window.getSelection();
 			return [selection?.focusNode?.textContent, selection?.focusOffset, selection?.isCollapsed];
@@ -116,9 +128,10 @@ for (const style of ["dash", "bullet", "numbered", "checklist"]) {
 		const nested = await editor.innerHTML();
 		await editor.press("Control+z");
 		expect(await editor.innerHTML()).toBe(html);
+		expect(await nativeSelection(editor)).toEqual(caret);
 		await editor.press("Control+Shift+z");
 		expect(await editor.innerHTML()).toBe(nested);
-		await selectText(editor, "Beta", 2);
+		expect(await nativeSelection(editor)).toEqual(caret);
 		await editor.press("Shift+Tab");
 		expect(await editor.innerHTML()).toBe(html);
 		await editor.press("Control+z");
@@ -150,6 +163,117 @@ test("numbered children follow the actual parent number, list starts and explici
 	await editor.press("Enter");
 	await page.keyboard.insertText("Sibling");
 	await expectNumbers(context, page, ["3. ", "7. ", "7.1. ", "7.2. ", "8. "]);
+});
+
+for (const layout of ["breaks", "paragraphs", "inline formatting"]) {
+	test(`mixed checklist nesting preserves ${layout}, other rows and native Undo caret`, async ({ context, page }) => {
+		const checklist = '<ul><li data-note-list-style="checklist" data-note-checked="true"><b>Custom cursor</b></li>' +
+			'<li data-note-list-style="checklist" data-note-checked="true"><b>Optional frost, pink and demon theme</b></li>' +
+			'<li data-note-list-style="checklist"><b>Add center button</b></li></ul>';
+		const prefix = layout === "paragraphs"
+			? '<div>// Conquer All</div><div><br></div><ul><li data-note-list-style="checklist">Other board</li></ul>' +
+				'<div><br></div><div>// Notes tool</div><div><br></div>'
+			: '// Conquer All<br><br><ul><li data-note-list-style="checklist">Other board</li></ul>' +
+				'<br>// Notes tool<br><br>';
+		const content = prefix + checklist + (layout === "paragraphs" ? "<div><br></div>" : "<br>");
+		const html = layout === "inline formatting" ? `<font color="#60a5fa">${content}</font>` : content;
+		const { editor, app } = await open(context, page, html);
+		const before = await editor.innerHTML();
+		const expected = await editor.evaluate(element => {
+			const copy = element.cloneNode(true);
+			if (!(copy instanceof Element)) throw new Error("Missing mixed checklist fixture.");
+			const list = copy.querySelectorAll("ul")[1];
+			const nested = document.createElement("ul");
+			nested.append(list.children[1]);
+			list.firstElementChild?.append(nested);
+			return copy.innerHTML;
+		});
+		await editor.getByText("Optional frost, pink and demon theme", { exact: true }).click();
+		const caret = await nativeSelection(editor);
+		const top = await editor.getByText("Custom cursor", { exact: true }).boundingBox();
+		if (!top) throw new Error("Missing first checklist row.");
+		await editor.press("Tab");
+		expect(await editor.innerHTML()).toBe(expected);
+		expect(await nativeSelection(editor)).toEqual(caret);
+		expect(await rows(editor)).toEqual([
+			{ text: "Other board", parent: null }, { text: "Custom cursor", parent: null },
+			{ text: "Optional frost, pink and demon theme", parent: "Custom cursor" },
+			{ text: "Add center button", parent: null },
+		]);
+		expect((await editor.getByText("Custom cursor", { exact: true }).boundingBox())?.y).toBeCloseTo(top.y, 1);
+		await editor.press("Control+z");
+		expect(await editor.innerHTML()).toBe(before);
+		expect(await nativeSelection(editor)).toEqual(caret);
+		await editor.press("Control+Shift+z");
+		expect(await editor.innerHTML()).toBe(expected);
+		expect(await nativeSelection(editor)).toEqual(caret);
+		await editor.press("Shift+Tab");
+		expect(await editor.innerHTML()).toBe(before);
+		expect(await nativeSelection(editor)).toEqual(caret);
+		await editor.press("Tab");
+		await editor.press("Escape");
+		await expect(app.locator(".canvas-save-status-label")).toHaveText("Saved");
+		await page.reload();
+		await expect(editor).toHaveJSProperty("innerHTML", expected);
+	});
+}
+
+test("native list Undo and Redo restore backward selections without stealing ordinary typing undo", async ({ context, page }) => {
+	const html = "<div>// Notes tool</div><div><br></div><ul><li>Alpha</li><li>Beta</li><li>Gamma</li></ul>";
+	const { editor } = await open(context, page, html);
+	await selectText(editor, "Beta", 3, 1);
+	const selected = await nativeSelection(editor);
+	await editor.press("Tab");
+	await editor.press("Control+z");
+	expect(await nativeSelection(editor)).toEqual(selected);
+	expect(await editor.innerHTML()).toBe(html);
+	await editor.press("Control+Shift+z");
+	expect(await nativeSelection(editor)).toEqual(selected);
+	await selectText(editor, "Beta", 2);
+	const nested = await editor.innerHTML();
+	await page.keyboard.insertText("X");
+	await editor.press("Control+z");
+	expect(await editor.innerHTML()).toBe(nested);
+	expect(await nativeSelection(editor)).toMatchObject({ collapsed: true, focus: "Beta", focusOffset: 2 });
+	await editor.press("Control+z");
+	expect(await nativeSelection(editor)).toEqual(selected);
+	await editor.evaluate(element => {
+		const list = element.querySelector("ul");
+		if (!list) throw new Error("Missing native list paste fixture.");
+		const range = document.createRange();
+		range.selectNode(list);
+		range.setEnd(list, list.childNodes.length);
+		window.getSelection()?.removeAllRanges();
+		window.getSelection()?.addRange(range);
+		document.execCommand("insertHTML", false, "<ul><li>Alpha</li><li>Pasted</li><li>Gamma</li></ul>");
+	});
+	await selectText(editor, "Pasted", 3);
+	await page.keyboard.insertText("X");
+	await editor.press("Control+z");
+	await editor.press("Control+z");
+	expect(await editor.innerHTML()).toBe(html);
+	expect(await nativeSelection(editor)).not.toEqual(selected);
+	expect(await editor.evaluate(() => window.getSelection()?.toString())).toContain("Alpha");
+});
+
+test("list nesting retains a native selection crossing its enclosing inline heading", async ({ context, page }) => {
+	const html = '<font color="#60a5fa">// Notes tool<br><br><ul><li>Alpha</li><li>Beta</li><li>Gamma</li></ul><br></font>';
+	const { editor } = await open(context, page, html);
+	await editor.evaluate(element => {
+		const heading = element.querySelector("font")?.firstChild;
+		const beta = element.querySelectorAll("li")[1].firstChild;
+		if (!heading || !beta) throw new Error("Missing mixed inline selection fixture.");
+		window.getSelection()?.setBaseAndExtent(heading, 2, beta, 3);
+	});
+	const selected = await nativeSelection(editor);
+	await editor.press("Tab");
+	expect(await nativeSelection(editor)).toEqual(selected);
+	expect((await rows(editor)).find(row => row.text === "Beta")?.parent).toBe("Alpha");
+	await editor.press("Control+z");
+	expect(await editor.innerHTML()).toBe(html);
+	expect(await nativeSelection(editor)).toEqual(selected);
+	await editor.press("Control+Shift+z");
+	expect(await nativeSelection(editor)).toEqual(selected);
 });
 
 for (const [marked, zoom] of [[true, 0.5], [false, 2]] as const) {
@@ -446,6 +570,24 @@ for (const failure of ["rejected", "throwing"]) {
 		expect(environment.attempts).toHaveLength(0);
 	});
 }
+
+test("an unexpected native row replacement reports its changed state and remains undoable", async ({ context, page }) => {
+	const html = "<ul><li>Alpha</li><li>Beta</li></ul>";
+	const { editor, app } = await open(context, page, html);
+	await selectText(editor, "Beta", 2);
+	await page.evaluate(() => {
+		const execute = document.execCommand.bind(document);
+		document.execCommand = (command, ui, value) => execute(command, ui,
+			command === "insertHTML" ? "<ul><li>Alpha</li></ul>" : value);
+	});
+	await editor.press("Tab");
+	await expect(app.locator("#canvas-source-status"))
+		.toHaveText("The list changed, but its native selection could not be restored.");
+	await expect(editor.locator("li")).toHaveCount(1);
+	await editor.press("Control+z");
+	expect(await editor.innerHTML()).toBe(html);
+	await expect(editor).toBeFocused();
+});
 
 test("composition cannot mutate list nesting", async ({ context, page }) => {
 	const html = "<ul><li>Alpha</li><li>Beta</li></ul>";

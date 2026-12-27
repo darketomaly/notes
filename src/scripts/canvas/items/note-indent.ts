@@ -4,6 +4,7 @@ import { getNoteParagraphRange, NOTE_PARAGRAPH_TAGS } from "./note-paragraph-sel
 import { applyNoteIndent, getNoteIndentLevel } from "./note-indent-format";
 import { getNoteContentWidth, getNoteIndentLength } from "./note-indent-spacing";
 import { changeNoteListIndent } from "./note-list-indent";
+import { attachNativeListEdit } from "./native-list-edit";
 
 function hasIndentRoom(editor: HTMLElement, paragraph: Range, level: number): boolean {
 	const start = paragraph.startContainer;
@@ -24,6 +25,7 @@ export function attachNoteIndent(
 ): { dispose: () => void } {
 	const document = editor.ownerDocument;
 	const events = new AbortController();
+	const nativeEdit = attachNativeListEdit(editor, { canEdit, onError });
 	const changeIndent = (
 		event: KeyboardEvent | InputEvent, outdent: boolean, backspace = false, emptyEnter = false,
 	): void => {
@@ -37,7 +39,7 @@ export function attachNoteIndent(
 		caret.collapse(true);
 		const row = listRowAtCaret(caret);
 		if (row) {
-			changeNoteListIndent(editor, row, caret, event, { outdent, backspace, emptyEnter, onError });
+			changeNoteListIndent(editor, row, caret, event, { outdent, backspace, emptyEnter, nativeEdit, onError });
 			return;
 		}
 		if (emptyEnter) return;
@@ -82,5 +84,5 @@ export function attachNoteIndent(
 		if (event.inputType === "deleteContentBackward") changeIndent(event, true, true);
 		else if (event.inputType === "insertParagraph") changeIndent(event, true, false, true);
 	}, { signal: events.signal });
-	return { dispose: () => events.abort() };
+	return { dispose: () => { events.abort(); nativeEdit.dispose(); } };
 }

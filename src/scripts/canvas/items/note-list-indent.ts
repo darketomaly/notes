@@ -1,5 +1,6 @@
 import { getNoteListParentRow, getPreviousNoteListRow, listRowAtCaret } from "./note-list-format";
 import { hasNoteListIndentRoom } from "./note-indent-spacing";
+import type { attachNativeListEdit } from "./native-list-edit";
 import {
 	captureNativeTextPosition, restoreNativeTextPosition, captureNativeTypingFormat, restoreNativeTypingFormat,
 } from "./native-edit-selection";
@@ -36,8 +37,9 @@ export function changeNoteListIndent(
 	row: HTMLLIElement,
 	caret: Range,
 	event: KeyboardEvent | InputEvent,
-	{ outdent, backspace, emptyEnter, onError }: {
+	{ outdent, backspace, emptyEnter, nativeEdit, onError }: {
 		outdent: boolean; backspace: boolean; emptyEnter: boolean; onError: (error: Error) => void;
+		nativeEdit: ReturnType<typeof attachNativeListEdit>;
 	},
 ): void {
 	const document = editor.ownerDocument;
@@ -125,53 +127,49 @@ export function changeNoteListIndent(
 		range.setStart(node, offset);
 		range.collapse(true);
 		const pointRow = listRowAtCaret(range);
-		if (!pointRow || !editor.contains(pointRow)) return { range, position: null };
+		if (!pointRow || !editor.contains(pointRow)) {
+			const bounds = document.createRange();
+			bounds.selectNodeContents(editor);
+			return { range, position: null, outside: { node, offset, text: captureNativeTextPosition(bounds, node, offset) } };
+		}
 		const bounds = document.createRange();
 		bounds.selectNodeContents(pointRow);
 		const side = bounds.comparePoint(node, offset);
 		const position = side === 0 ? captureNativeTextPosition(bounds, node, offset)
 			: { offset: side < 0 ? 0 : (pointRow.textContent?.length ?? 0), next: side < 0 };
-		return { range, position: { row: rows.indexOf(pointRow), ...position } };
+		return { range, position: { row: rows.indexOf(pointRow), ...position }, outside: null };
 	};
 	const anchor = capturePoint(selection.anchorNode, selection.anchorOffset);
 	const focus = capturePoint(selection.focusNode, selection.focusOffset);
 	const collapsed = selection.isCollapsed;
 	const typingFormat = captureNativeTypingFormat(document);
-	const changed = document.createRange();
-	changed.selectNode(list);
-	const editability = list.getAttribute("contenteditable");
-	const style = list.getAttribute("style");
-	let inserted = false;
-	let insertionError: unknown;
-	// An atomic inline boundary prevents native deletion from retaining an empty ancestor list item.
-	list.contentEditable = "false";
-	list.style.display = "inline-block";
+	let change: NonNullable<ReturnType<typeof nativeEdit.replace>>;
 	try {
-		selection.removeAllRanges();
-		selection.addRange(changed);
-		inserted = document.execCommand("insertHTML", false, copy.outerHTML);
+		const result = nativeEdit.replace(list, copy);
+		if (!result) return;
+		change = result;
 	} catch (error) {
-		insertionError = error;
-	} finally {
-		if (editability === null) list.removeAttribute("contenteditable");
-		else list.setAttribute("contenteditable", editability);
-		if (style === null) list.removeAttribute("style");
-		else list.setAttribute("style", style);
-	}
-	if (!inserted) {
-		selection.setBaseAndExtent(anchor.range.startContainer, anchor.range.startOffset,
-			focus.range.startContainer, focus.range.startOffset);
-		onError(new Error("Could not change the list indentation. Your text has been kept.", { cause: insertionError }));
+		if (editor.contains(list)) {
+			selection.setBaseAndExtent(anchor.range.startContainer, anchor.range.startOffset,
+				focus.range.startContainer, focus.range.startOffset);
+		}
+		onError(new Error("Could not change the list indentation. Your text has been kept.", { cause: error }));
 		return;
 	}
 	const nextRows = Array.from(editor.querySelectorAll<HTMLLIElement>("li"));
 	if (nextRows.length !== rows.length ||
 		[anchor, focus].some(point => point.position && !nextRows[point.position.row])) {
 		onError(new Error("The list changed, but its native selection could not be restored."));
+		editor.dispatchEvent(new Event("input", { bubbles: true }));
 		return;
 	}
-	const restorePoint = (point: ReturnType<typeof capturePoint>) => point.position
-		? restoreNativeTextPosition(nextRows[point.position.row], point.position) : point.range;
+	const restorePoint = (point: ReturnType<typeof capturePoint>) => {
+		if (point.position) return restoreNativeTextPosition(nextRows[point.position.row], point.position);
+		if (point.outside && !editor.contains(point.outside.node)) {
+			return restoreNativeTextPosition(editor, point.outside.text);
+		}
+		return point.range;
+	};
 	const restoredAnchor = restorePoint(anchor);
 	const restoredFocus = restorePoint(focus);
 	selection.setBaseAndExtent(restoredAnchor.startContainer, restoredAnchor.startOffset,
@@ -179,5 +177,6 @@ export function changeNoteListIndent(
 	if (collapsed && !restoreNativeTypingFormat(document, typingFormat)) {
 		onError(new Error("The list indentation changed, but its typing format could not be restored."));
 	}
+	nativeEdit.remember(change);
 	editor.dispatchEvent(new Event("input", { bubbles: true }));
 }
